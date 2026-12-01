@@ -266,6 +266,10 @@ func (app *App) envCreate(ctx context.Context, g *globals, o *envCreateOptions) 
 	}
 	defer sess.Close()
 
+	if s.cfg.Reserve != nil && !app.envReserve(ctx, s, sess) {
+		return app.finish(res, s.ci, g)
+	}
+
 	env, cerr := s.envs.CreateEnv(ctx, sess, providers.EnvRequest{
 		Name:           name,
 		DefinitionFile: s.cfg.Definition,
@@ -325,6 +329,33 @@ func (app *App) envCreate(ctx context.Context, g *globals, o *envCreateOptions) 
 		}
 	}
 	return app.finish(res, s.ci, g)
+}
+
+// envReserve reads the hub's limits once when the environment configures a reserve, and
+// records the named check "reserve". It returns false when env create must stop before it
+// creates anything. A reserve that is reached is a refused precondition, so the check fails
+// and env create exits 1. A read that fails, or a provider that cannot read, is an error and
+// exits 2. Neither is ever a pass.
+func (app *App) envReserve(ctx context.Context, s *envSetup, hub providers.Session) bool {
+	rv, can := s.proj.provider.(providers.EnvReserver)
+	if !can {
+		s.res.AddCheck("reserve", run.StatusError, fmt.Sprintf("provider %s cannot check the Dev Hub reserve, so remove environments.*.reserve or use a provider that can", s.proj.provider.Name()))
+		return false
+	}
+	r, err := rv.CheckReserve(ctx, hub, providers.ReserveRequest{APIRequests: s.cfg.Reserve.APIRequests})
+	for k, v := range r.Facts {
+		s.res.Facts[k] = v
+	}
+	switch {
+	case err != nil:
+		s.res.AddCheck("reserve", run.StatusError, err.Error())
+		return false
+	case r.Reached:
+		s.res.AddCheck("reserve", run.StatusFail, r.Detail+". Nothing was created")
+		return false
+	}
+	s.res.AddCheck("reserve", run.StatusPass, r.Detail)
+	return true
 }
 
 func (app *App) envDelete(ctx context.Context, g *globals, o *envDeleteOptions) error {
