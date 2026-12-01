@@ -120,6 +120,11 @@ func Check(c *Config) []string {
 		if _, ok := c.Targets[e.DevHub]; !ok {
 			add("environments.%s.devhub: %q is not a configured target", name, e.DevHub)
 		}
+		if e.Reserve != nil {
+			if p := e.Reserve.Problem(); p != "" {
+				add("environments.%s.reserve.%s", name, p)
+			}
+		}
 	}
 
 	for _, name := range sortedKeys(c.Pipelines) {

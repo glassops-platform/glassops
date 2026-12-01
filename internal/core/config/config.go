@@ -146,6 +146,9 @@ type Environment struct {
 	Shape string `yaml:"shape,omitempty" json:"shape,omitempty"`
 	// Prefix starts every environment name. Use NamePrefix to read it with the default.
 	Prefix string `yaml:"prefix,omitempty" json:"prefix,omitempty"`
+	// Reserve, when set, makes env create read the hub's limits first and refuse when too
+	// little is left. Nil means no check and no extra call.
+	Reserve *Reserve `yaml:"reserve,omitempty" json:"reserve,omitempty"`
 }
 
 // Days returns TTLDays, or DefaultEnvTTLDays when it is not set.

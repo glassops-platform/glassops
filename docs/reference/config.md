@@ -153,6 +153,7 @@ One entry per ephemeral environment, keyed by the target name the environment re
 | `ttl_days` | Days the environment lives. The default is `1` |
 | `shape` | Source org Id for an org shape, or a `$VAR` holding one |
 | `prefix` | Starts every environment name. The default is `glassops` |
+| `reserve.api_requests` | Makes `env create` check the Dev Hub's limits before it creates anything. See below. Not set by default, and then no check and no extra call happen |
 
 ```yaml
 environments:
@@ -160,7 +161,11 @@ environments:
     devhub: devhub
     definition: config/project-scratch-def.json
     ttl_days: 1
+    reserve:
+      api_requests: 0.4
 ```
+
+`reserve.api_requests` is how many of the hub's daily API requests must stay left. A value above `0` and below `1` is a share of the daily cap, rounded up, so `0.4` keeps 40 percent. A value of `1` or more is a whole number of requests. `0`, a negative number, a fraction above `1` such as `1.5`, and text are refused when the config loads. The check also needs one daily and one active scratch org left. See [`env create`](cli.md#glassops-env-create).
 
 ### `test`
 

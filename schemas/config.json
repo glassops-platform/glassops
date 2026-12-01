@@ -272,7 +272,21 @@
         "definition": { "type": "string", "minLength": 1 },
         "ttl_days": { "type": "integer", "minimum": 1 },
         "shape": { "anyOf": [{ "$ref": "#/$defs/orgId" }, { "$ref": "#/$defs/envRef" }] },
-        "prefix": { "type": "string", "minLength": 1 }
+        "prefix": { "type": "string", "minLength": 1 },
+        "reserve": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api_requests"],
+          "properties": {
+            "api_requests": {
+              "description": "A share of the daily API cap above 0 and below 1, or a whole number of requests of 1 or more.",
+              "anyOf": [
+                { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+                { "type": "integer", "minimum": 1 }
+              ]
+            }
+          }
+        }
       }
     },
     "percent": { "type": "integer", "minimum": 0, "maximum": 100 },

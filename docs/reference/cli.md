@@ -247,6 +247,8 @@ For Salesforce it does not run `sf org create scratch`. It creates a `ScratchOrg
 
 **How later steps use the org.** `env create` writes `env.json` and a login file. `env.json` records the environment name, Id, expiry and the path of the login file, and holds no secret. The login file holds an `sfdx-url` login, is readable only by the current user, and lives in the operating system's temporary directory. When each command runs in its own container, set `TMPDIR` to a mount they share. A later command that resolves a target named under `environments`, such as `validate --target ephemeral`, finds `env.json` and logs in with that file instead of the `$VAR` settings. With no `env.json`, the target falls back to its `targets` entry, and `--fallback-target` applies if that is not configured. An `env.json` that records a failed create (`ready: false`) counts as not configured. On GitHub, `env create` also sets the step outputs `env_id`, `env_file` and `auth_file`.
 
+**Dev Hub reserve.** When `environments.<target>.reserve` is set, `env create` reads the hub's limits once, after the login and the guard and before it creates anything. For Salesforce that is one `sf org list limits` call, which counts as one API request. It refuses, and creates nothing, when `DailyApiRequests` remaining is below the reserve, when `DailyScratchOrgs` or `ActiveScratchOrgs` has none left, or when the hub refuses the read because its daily API cap is spent. The refusal is the check `reserve`, with status `fail`, and the result facts `env.reserve.api_remaining`, `env.reserve.api_max`, `env.reserve.api_reserve`, `env.reserve.scratch_daily_remaining`, `env.reserve.scratch_daily_max`, `env.reserve.scratch_active_remaining` and `env.reserve.scratch_active_max`. They are counts only. A limits read that fails for another reason, or whose answer lacks one of the three figures, is an error and never a pass. Without `reserve`, `env create` makes no limits call.
+
 `env create` refuses to run when `env.json` already exists, so run `env delete` first. If the create fails after the signup was requested, `env.json` is still written so `env delete` can remove the org.
 
 Writes `.glassops/results/env-create.json` with the facts `env.file`, `env.id`, `env.record_id`, `env.name`, `env.auth_file` and `env.expires_at`, plus the provider's own.
@@ -254,7 +256,8 @@ Writes `.glassops/results/env-create.json` with the facts `env.file`, `env.id`, 
 | Exit | When |
 |---|---|
 | `0` | The environment is active |
-| `2` | `environments.<target>` is not configured, `env.json` already exists, the hub login or guard failed, or the signup failed or timed out |
+| `1` | The Dev Hub reserve is reached (the `reserve` check failed), so nothing was created |
+| `2` | `environments.<target>` is not configured, `env.json` already exists, the hub login or guard failed, the limits could not be read, or the signup failed or timed out |
 
 ### `glassops env delete`
 
