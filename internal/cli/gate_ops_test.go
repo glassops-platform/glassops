@@ -109,7 +109,7 @@ func TestGateOpsAllowedOnDefaultBranchCleanTree(t *testing.T) {
 	if p.Target.Name != "prod" || p.Commit != gateSHA {
 		t.Fatalf("target %+v commit %s", p.Target, p.Commit)
 	}
-	// The default ops_ttl is 15 minutes.
+	// The default policy.operations.ttl is 15 minutes.
 	if got := p.ExpiresAt.Sub(p.IssuedAt); got != 15*time.Minute {
 		t.Fatalf("lifetime %s", got)
 	}
@@ -128,14 +128,14 @@ func TestGateOpsAllowedOnDefaultBranchCleanTree(t *testing.T) {
 	if c, ok := findCheck(p.Checks, "blackout"); !ok || c.Outcome != policy.Skipped {
 		t.Fatalf("blackout = %+v", c)
 	}
-	if c, ok := findCheck(p.Checks, "window"); !ok || c.Outcome != policy.Skipped || !strings.Contains(c.Detail, "operations_window is off") {
+	if c, ok := findCheck(p.Checks, "window"); !ok || c.Outcome != policy.Skipped || !strings.Contains(c.Detail, "policy.operations.window is off") {
 		t.Fatalf("window = %+v", c)
 	}
 	if c, ok := findCheck(p.Checks, "default_branch"); !ok || c.Outcome != policy.Pass {
 		t.Fatalf("default_branch = %+v", c)
 	}
-	if k, _ := readFacts(t, h).String("permit_kind"); k != "operations" {
-		t.Fatalf("permit_kind fact = %q", k)
+	if k, _ := readFacts(t, h).String("permit.kind"); k != "operations" {
+		t.Fatalf("permit.kind fact = %q", k)
 	}
 	r := h.result(t, "gate")
 	if r.Facts["gate.kind"] != "operations" || r.Target != "prod" {
@@ -199,7 +199,7 @@ func TestGateOpsDefaultBranchFromTheEventPayload(t *testing.T) {
 }
 
 func TestGateOpsBranchFromConfigWhenCIReportsNone(t *testing.T) {
-	h, _ := opsHarness(t, "policy:\n  permit:\n    operations_branch: trunk\n")
+	h, _ := opsHarness(t, "policy:\n  operations:\n    branch: trunk\n")
 	if code := h.ops("heartbeat"); code != exitcode.Fail {
 		t.Fatalf("main: exit %d, want 1. output:\n%s", code, h.out)
 	}
@@ -207,7 +207,7 @@ func TestGateOpsBranchFromConfigWhenCIReportsNone(t *testing.T) {
 	if code := h.ops("heartbeat"); code != exitcode.OK {
 		t.Fatalf("trunk: exit %d, output:\n%s", code, h.out)
 	}
-	if c, _ := findCheck(readPermit(t, h).Checks, "default_branch"); !strings.Contains(c.Detail, "policy.permit.operations_branch") {
+	if c, _ := findCheck(readPermit(t, h).Checks, "default_branch"); !strings.Contains(c.Detail, "policy.operations.branch") {
 		t.Fatalf("detail %q", c.Detail)
 	}
 }
@@ -328,11 +328,11 @@ func TestGateOpsBlackoutDeniesByDefault(t *testing.T) {
 }
 
 func TestGateOpsBlackoutCanBeSwitchedOff(t *testing.T) {
-	h, _ := opsHarness(t, blackoutToday+"  permit:\n    operations_blackout: false\n")
+	h, _ := opsHarness(t, blackoutToday+"  operations:\n    blackout: false\n")
 	if code := h.ops("heartbeat"); code != exitcode.OK {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
-	if c, ok := findCheck(readPermit(t, h).Checks, "blackout"); !ok || c.Outcome != policy.Skipped || !strings.Contains(c.Detail, "operations_blackout is off") {
+	if c, ok := findCheck(readPermit(t, h).Checks, "blackout"); !ok || c.Outcome != policy.Skipped || !strings.Contains(c.Detail, "policy.operations.blackout is off") {
 		t.Fatalf("blackout = %+v", c)
 	}
 }
@@ -367,7 +367,7 @@ func TestGateOpsWindowIgnoredByDefault(t *testing.T) {
 }
 
 func TestGateOpsWindowAppliedWhenSwitchedOn(t *testing.T) {
-	h, _ := opsHarness(t, saturdayWindow+"  permit:\n    operations_window: true\n")
+	h, _ := opsHarness(t, saturdayWindow+"  operations:\n    window: true\n")
 	if code := h.ops("heartbeat"); code != exitcode.Fail {
 		t.Fatalf("exit %d, want 1. output:\n%s", code, h.out)
 	}
@@ -379,7 +379,7 @@ func TestGateOpsWindowAppliedWhenSwitchedOn(t *testing.T) {
 
 // Inside a window that is switched on, the PERMIT expires when the window closes.
 func TestGateOpsLifetimeCappedByWindowEnd(t *testing.T) {
-	h, _ := opsHarness(t, "policy:\n  windows:\n    prod:\n      - { days: [mon], from: \"11:00\", to: \"12:10\", tz: UTC }\n  permit:\n    operations_window: true\n")
+	h, _ := opsHarness(t, "policy:\n  windows:\n    prod:\n      - { days: [mon], from: \"11:00\", to: \"12:10\", tz: UTC }\n  operations:\n    window: true\n")
 	if code := h.ops("heartbeat"); code != exitcode.OK {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
@@ -393,12 +393,12 @@ func TestGateOpsLifetimeCappedByWindowEnd(t *testing.T) {
 }
 
 func TestGateOpsTTLApplied(t *testing.T) {
-	h, _ := opsHarness(t, "policy:\n  permit_ttl: 90m\n  permit:\n    ops_ttl: 20m\n")
+	h, _ := opsHarness(t, "policy:\n  permit_ttl: 90m\n  operations:\n    ttl: 20m\n")
 	if code := h.ops("heartbeat"); code != exitcode.OK {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
 	if got := readPermit(t, h).ExpiresAt.Sub(h.app.Now()); got != 20*time.Minute {
-		t.Fatalf("lifetime %s, want ops_ttl and not permit_ttl", got)
+		t.Fatalf("lifetime %s, want policy.operations.ttl and not permit_ttl", got)
 	}
 }
 
@@ -455,15 +455,15 @@ func TestGateOpsRemovesEarlierPermit(t *testing.T) {
 	noPermitFile(t, h)
 }
 
-// A deploy gate writes permit_kind deploy into the facts, and no kind into the PERMIT.
+// A deploy gate writes permit.kind deploy into the facts, and no kind into the PERMIT.
 func TestDeployGateRecordsPermitKindFactOnly(t *testing.T) {
 	installGateFakes(t, fixedRule("plan_not_empty", policy.Pass))
 	h, _ := gateHarness(t, gateConfig)
 	if code := h.gate("--target", "prod"); code != exitcode.OK {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
-	if k, _ := readFacts(t, h).String("permit_kind"); k != "deploy" {
-		t.Fatalf("permit_kind fact = %q", k)
+	if k, _ := readFacts(t, h).String("permit.kind"); k != "deploy" {
+		t.Fatalf("permit.kind fact = %q", k)
 	}
 	data, err := os.ReadFile(filepath.Join(h.dir, ".glassops", "permit.json"))
 	if err != nil {

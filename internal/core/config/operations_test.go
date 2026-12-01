@@ -90,12 +90,15 @@ func TestOperationsRefusals(t *testing.T) {
 		{"missing target", strings.Replace(opsBase, "  heartbeat:\n    target: prod\n", "  heartbeat:\n", 1), ""},
 		{"unknown operation key", strings.Replace(opsBase, "writes: true", "writes: true\n    retries: 3", 1), ""},
 		{"bad operation name", strings.Replace(opsBase, "  heartbeat:", "  Heart_Beat:", 1), ""},
-		{"ops_ttl not a duration", opsBase + "policy:\n  permit: { ops_ttl: soon }\n", "policy.permit.ops_ttl"},
-		{"ops_ttl too short", opsBase + "policy:\n  permit: { ops_ttl: 10s }\n", "policy.permit.ops_ttl: 10s is outside"},
-		{"ops_ttl too long", opsBase + "policy:\n  permit: { ops_ttl: 48h }\n", "policy.permit.ops_ttl: 48h is outside"},
-		{"operations_signing unknown", opsBase + "policy:\n  permit: { operations_signing: pgp }\n", ""},
-		{"operations_signing sigstore without identity", opsBase + "policy:\n  permit: { operations_signing: sigstore }\n", "operations_signing sigstore needs both identity and issuer"},
-		{"operations_branch with a space", opsBase + "policy:\n  permit: { operations_branch: my branch }\n", "policy.permit.operations_branch"},
+		{"ttl not a duration", opsBase + "policy:\n  operations: { ttl: soon }\n", "policy.operations.ttl"},
+		{"ttl too short", opsBase + "policy:\n  operations: { ttl: 10s }\n", "policy.operations.ttl: 10s is outside"},
+		{"ttl too long", opsBase + "policy:\n  operations: { ttl: 48h }\n", "policy.operations.ttl: 48h is outside"},
+		{"signing unknown", opsBase + "policy:\n  operations: { signing: pgp }\n", ""},
+		{"signing sigstore without identity", opsBase + "policy:\n  operations: { signing: sigstore }\n", "policy.operations.signing: sigstore needs both identity and issuer"},
+		{"branch with a space", opsBase + "policy:\n  operations: { branch: my branch }\n", "policy.operations.branch"},
+		{"unknown policy.operations key", opsBase + "policy:\n  operations: { retries: 3 }\n", ""},
+		{"old ops_ttl under policy.permit", opsBase + "policy:\n  permit: { ops_ttl: 20m }\n", "ops_ttl"},
+		{"old operations_branch under policy.permit", opsBase + "policy:\n  permit: { operations_branch: trunk }\n", "operations_branch"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,30 +118,31 @@ func TestOperationsPermitKeysAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := c.Policy.Permit
-	if p.OpsTTLDuration() != 15*time.Minute || p.OperationsBranchName() != "main" ||
-		p.ApplyOperationsWindow() || !p.ApplyOperationsBlackout() || p.OperationsSigningMethod() != SigningHMAC {
+	o := c.Policy.Operations
+	if o.TTLDuration() != 15*time.Minute || o.BranchName() != "main" ||
+		o.ApplyWindow() || !o.ApplyBlackout() || c.Policy.OperationsSigningMethod() != SigningHMAC {
 		t.Fatalf("defaults wrong: ttl %s branch %s window %v blackout %v signing %s",
-			p.OpsTTLDuration(), p.OperationsBranchName(), p.ApplyOperationsWindow(), p.ApplyOperationsBlackout(), p.OperationsSigningMethod())
+			o.TTLDuration(), o.BranchName(), o.ApplyWindow(), o.ApplyBlackout(), c.Policy.OperationsSigningMethod())
 	}
 	c, err = Parse([]byte(opsBase + `policy:
   permit:
     signing: hmac
     identity: https://github.com/acme/app/.github/workflows/ops.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
-    ops_ttl: 20m
-    operations_signing: sigstore
-    operations_branch: trunk
-    operations_window: true
-    operations_blackout: false
+  operations:
+    ttl: 20m
+    signing: sigstore
+    branch: trunk
+    window: true
+    blackout: false
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p = c.Policy.Permit
-	if p.OpsTTLDuration() != 20*time.Minute || p.OperationsBranchName() != "trunk" ||
-		!p.ApplyOperationsWindow() || p.ApplyOperationsBlackout() || p.OperationsSigningMethod() != SigningSigstore || p.Method() != SigningHMAC {
-		t.Fatalf("configured values wrong: %+v", p)
+	o = c.Policy.Operations
+	if o.TTLDuration() != 20*time.Minute || o.BranchName() != "trunk" || !o.ApplyWindow() || o.ApplyBlackout() ||
+		c.Policy.OperationsSigningMethod() != SigningSigstore || c.Policy.Permit.Method() != SigningHMAC {
+		t.Fatalf("configured values wrong: %+v", o)
 	}
 }
 

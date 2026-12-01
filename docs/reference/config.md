@@ -105,7 +105,8 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `blackouts` | Date ranges (`from`, `to`, optional `tiers` and `reason`) when no deploy is allowed |
 | `rules` | `coverage_min`, `analyzer_max_severity`, `separation_of_duties`, `destructive_needs_label`, `validate_passed` (default `{ tiers: [prod] }`, `{ tiers: [] }` to switch it off) |
 | `permit_ttl` | How long a PERMIT stays valid, from `5m` to `24h`. The default is `2h` |
-| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md). It also holds the settings for [operations PERMITs](#policypermit-keys-for-operations) |
+| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md). Operations PERMITs share its `identity`, `issuer` and `repository` |
+| `operations` | Settings for [operations PERMITs](#policyoperations) |
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
 | `actors` | Accepted by the schema. No command reads it yet |
 
@@ -125,26 +126,27 @@ policy:
       approval: { environment: glassops-deploy }
 ```
 
-#### `policy.permit` keys for operations
+#### `policy.operations`
 
-These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops-gate). The calendar itself stays in `windows` and `blackouts`, and these switches say whether it applies to operations.
+These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops-gate). The calendar itself stays in `windows` and `blackouts`, and these switches say whether it applies to operations. The Sigstore `identity`, `issuer` and `repository` come from `policy.permit`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ops_ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `operations_window` is on |
-| `operations_signing` | the value of `signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs `identity` and `issuer`. An HMAC PERMIT is then refused. Deploys keep using `signing` |
-| `operations_branch` | `main` | The branch an operations run must be on, used only when the CI does not report the repository's default branch. GitHub Actions and GitLab report it |
-| `operations_window` | `false` | Whether the `window` rule applies to operations. A heartbeat at 3am is normal, so it does not by default |
-| `operations_blackout` | `true` | Whether the `blackout` rule applies to operations. A freeze should stop writes |
+| `ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `window` is on |
+| `signing` | the value of `policy.permit.signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs `identity` and `issuer` under `policy.permit`. An HMAC PERMIT is then refused. Deploys keep using `policy.permit.signing` |
+| `branch` | `main` | The branch an operations run must be on, used only when the CI does not report the repository's default branch. GitHub Actions and GitLab report it |
+| `window` | `false` | Whether the `window` rule applies to operations. A heartbeat at 3am is normal, so it does not by default |
+| `blackout` | `true` | Whether the `blackout` rule applies to operations. A freeze should stop writes |
 
 ```yaml
 policy:
   permit:
-    ops_ttl: 10m
-    operations_signing: sigstore
     identity: https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
-    operations_blackout: true
+  operations:
+    ttl: 10m
+    signing: sigstore
+    blackout: true
 ```
 
 ### `operations`

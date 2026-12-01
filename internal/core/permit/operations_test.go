@@ -65,7 +65,7 @@ func TestVerifyOperationsRefusals(t *testing.T) {
 		is   error
 	}{
 		{"expired", nil, func(w *ExpectOps) { w.Now = opsNow.Add(16 * time.Minute) }, ErrExpired},
-		{"lifetime above ops_ttl", func(p *Permit) { p.ExpiresAt = opsNow.Add(time.Hour) }, nil, ErrLifetime},
+		{"lifetime above policy.operations.ttl", func(p *Permit) { p.ExpiresAt = opsNow.Add(time.Hour) }, nil, ErrLifetime},
 		{"another target", nil, func(w *ExpectOps) { w.TargetName = "qa" }, ErrMismatch},
 		{"another commit", nil, func(w *ExpectOps) { w.Commit = "beef" }, ErrMismatch},
 		{"another config", nil, func(w *ExpectOps) { w.ConfigSHA256 = "other" }, ErrMismatch},
@@ -177,19 +177,19 @@ func TestDeployPermitWithoutKindVerifies(t *testing.T) {
 func TestForKind(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Policy.Permit.Signing = config.SigningHMAC
-	cfg.Policy.Permit.OperationsSigning = config.SigningSigstore
+	cfg.Policy.Operations.Signing = config.SigningSigstore
 	if Method(ForKind(cfg, KindDeploy)) != config.SigningHMAC {
 		t.Fatal("a deploy PERMIT must keep the normal signing")
 	}
 	if Method(ForKind(cfg, KindOperations)) != config.SigningSigstore {
-		t.Fatal("an operations PERMIT must use operations_signing")
+		t.Fatal("an operations PERMIT must use policy.operations.signing")
 	}
 	if cfg.Policy.Permit.Signing != config.SigningHMAC {
 		t.Fatal("ForKind changed the config it was given")
 	}
-	cfg.Policy.Permit.OperationsSigning = ""
+	cfg.Policy.Operations.Signing = ""
 	if ForKind(cfg, KindOperations) != cfg {
-		t.Fatal("with no operations_signing the config is returned as is")
+		t.Fatal("with no policy.operations.signing the config is returned as is")
 	}
 }
 

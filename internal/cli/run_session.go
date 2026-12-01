@@ -242,7 +242,7 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 		Operation:         s.Op,
 		ExecCommandSHA256: permit.ExecCommandDigest(s.Exec),
 		Now:               app.Now(),
-		MaxTTL:            proj.cfg.Policy.Permit.OpsTTLDuration(),
+		MaxTTL:            proj.cfg.Policy.Operations.TTLDuration(),
 	})
 	if err != nil {
 		return fail("permit", fmt.Errorf("PERMIT %s does not allow operation %s: %w", pm.ID, s.Op, err))

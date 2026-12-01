@@ -25,65 +25,84 @@ type Operation struct {
 	ScheduleOK bool `yaml:"schedule_ok,omitempty" json:"schedule_ok,omitempty"`
 }
 
-// Defaults and bounds for the operations keys under policy.permit.
+// OperationsPolicy is policy.operations, the settings for an operations PERMIT. The signing
+// identity, issuer and repository are shared with every PERMIT under policy.permit.
+type OperationsPolicy struct {
+	// TTL is how long an operations PERMIT stays valid, as a Go duration. Use TTLDuration to
+	// read it with the default applied.
+	TTL string `yaml:"ttl,omitempty" json:"ttl,omitempty"`
+	// Signing is hmac or sigstore. Empty means policy.permit.signing. Use
+	// Policy.OperationsSigningMethod to read it.
+	Signing string `yaml:"signing,omitempty" json:"signing,omitempty"`
+	// Branch is the default branch gate --ops requires when the CI does not report one. Use
+	// BranchName to read it with the default applied.
+	Branch string `yaml:"branch,omitempty" json:"branch,omitempty"`
+	// Window applies the deploy window rule to operations. Off unless set to true.
+	Window *bool `yaml:"window,omitempty" json:"window,omitempty"`
+	// Blackout applies the blackout rule to operations. On unless set to false.
+	Blackout *bool `yaml:"blackout,omitempty" json:"blackout,omitempty"`
+}
+
+// Defaults and bounds for policy.operations.
 const (
-	// DefaultOpsTTL is the lifetime of an operations PERMIT when policy.permit.ops_ttl is not set.
+	// DefaultOpsTTL is the lifetime of an operations PERMIT when policy.operations.ttl is not set.
 	DefaultOpsTTL = 15 * time.Minute
-	// MinOpsTTL and MaxOpsTTL bound policy.permit.ops_ttl.
+	// MinOpsTTL and MaxOpsTTL bound policy.operations.ttl.
 	MinOpsTTL = 1 * time.Minute
 	MaxOpsTTL = 24 * time.Hour
 	// DefaultOperationsBranch is the default branch an operations PERMIT is issued from when
-	// the CI does not report one and policy.permit.operations_branch is not set.
+	// the CI does not report one and policy.operations.branch is not set.
 	DefaultOperationsBranch = "main"
 )
 
-// OpsTTLDuration returns the lifetime of an operations PERMIT: ops_ttl, or DefaultOpsTTL. An
+// TTLDuration returns the lifetime of an operations PERMIT: ttl, or DefaultOpsTTL. An
 // unparsable value gives the default, and Check rejects one, so a loaded config never has it.
-func (p PermitSigning) OpsTTLDuration() time.Duration {
-	if p.OpsTTL == "" {
+func (o OperationsPolicy) TTLDuration() time.Duration {
+	if o.TTL == "" {
 		return DefaultOpsTTL
 	}
-	d, err := time.ParseDuration(p.OpsTTL)
+	d, err := time.ParseDuration(o.TTL)
 	if err != nil {
 		return DefaultOpsTTL
 	}
 	return d
 }
 
-// OperationsSigningMethod returns the signing method for an operations PERMIT: operations_signing
-// when it is set, else the method for every PERMIT (see Method).
-func (p PermitSigning) OperationsSigningMethod() string {
-	if p.OperationsSigning != "" {
-		return p.OperationsSigning
-	}
-	return p.Method()
-}
-
-// OperationsBranchName returns operations_branch, or DefaultOperationsBranch.
-func (p PermitSigning) OperationsBranchName() string {
-	if p.OperationsBranch == "" {
+// BranchName returns branch, or DefaultOperationsBranch.
+func (o OperationsPolicy) BranchName() string {
+	if o.Branch == "" {
 		return DefaultOperationsBranch
 	}
-	return p.OperationsBranch
+	return o.Branch
 }
 
-// ApplyOperationsWindow reports whether the deploy window rule applies to operations. It is
-// false unless operations_window is true.
-func (p PermitSigning) ApplyOperationsWindow() bool {
-	return p.OperationsWindow != nil && *p.OperationsWindow
+// ApplyWindow reports whether the deploy window rule applies to operations. It is false
+// unless window is true.
+func (o OperationsPolicy) ApplyWindow() bool {
+	return o.Window != nil && *o.Window
 }
 
-// ApplyOperationsBlackout reports whether the blackout rule applies to operations. It is true
-// unless operations_blackout is false.
-func (p PermitSigning) ApplyOperationsBlackout() bool {
-	return p.OperationsBlackout == nil || *p.OperationsBlackout
+// ApplyBlackout reports whether the blackout rule applies to operations. It is true unless
+// blackout is false.
+func (o OperationsPolicy) ApplyBlackout() bool {
+	return o.Blackout == nil || *o.Blackout
+}
+
+// OperationsSigningMethod returns the signing method for an operations PERMIT:
+// policy.operations.signing when it is set, else the method for every PERMIT (see
+// PermitSigning.Method).
+func (p Policy) OperationsSigningMethod() string {
+	if p.Operations.Signing != "" {
+		return p.Operations.Signing
+	}
+	return p.Permit.Method()
 }
 
 // OperationNames returns the names under operations, sorted.
 func (c *Config) OperationNames() []string { return sortedKeys(c.Operations) }
 
-// checkOperations applies the rules for operations, the op of an exec step and the operations
-// keys under policy.permit.
+// checkOperations applies the rules for operations, the op of an exec step and
+// policy.operations.
 func checkOperations(c *Config) []string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
@@ -131,27 +150,27 @@ func checkOperations(c *Config) []string {
 		}
 	}
 
-	p := c.Policy.Permit
-	if p.OpsTTL != "" {
-		d, err := time.ParseDuration(p.OpsTTL)
+	o, p := c.Policy.Operations, c.Policy.Permit
+	if o.TTL != "" {
+		d, err := time.ParseDuration(o.TTL)
 		switch {
 		case err != nil:
-			add("policy.permit.ops_ttl: %q is not a duration, such as 15m or 1h", p.OpsTTL)
+			add("policy.operations.ttl: %q is not a duration, such as 15m or 1h", o.TTL)
 		case d < MinOpsTTL || d > MaxOpsTTL:
-			add("policy.permit.ops_ttl: %s is outside %s to %s", p.OpsTTL, MinOpsTTL, MaxOpsTTL)
+			add("policy.operations.ttl: %s is outside %s to %s", o.TTL, MinOpsTTL, MaxOpsTTL)
 		}
 	}
-	switch p.OperationsSigning {
+	switch o.Signing {
 	case "", SigningHMAC:
 	case SigningSigstore:
 		if p.Identity == "" || p.Issuer == "" {
-			add("policy.permit: operations_signing sigstore needs both identity and issuer")
+			add("policy.operations.signing: sigstore needs both identity and issuer under policy.permit")
 		}
 	default:
-		add("policy.permit.operations_signing: %q is not hmac or sigstore", p.OperationsSigning)
+		add("policy.operations.signing: %q is not hmac or sigstore", o.Signing)
 	}
-	if p.OperationsBranch != "" && strings.ContainsAny(p.OperationsBranch, " \t\r\n") {
-		add("policy.permit.operations_branch: %q is not a branch name", p.OperationsBranch)
+	if o.Branch != "" && strings.ContainsAny(o.Branch, " \t\r\n") {
+		add("policy.operations.branch: %q is not a branch name", o.Branch)
 	}
 	return problems
 }

@@ -127,8 +127,8 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 | `plan_sha256`, `change_set_sha256` | the plan and change set hashes | empty |
 | `exec_commands_sha256` | the commands named with `--exec-command`, if any | the SHA-256 of each named operation's `run` text |
 | `operations` | absent | the operation names |
-| Lifetime | `policy.permit_ttl` | `policy.permit.ops_ttl`, default 15 minutes |
-| Signing | `policy.permit.signing` | `policy.permit.operations_signing` when set, else `policy.permit.signing` |
+| Lifetime | `policy.permit_ttl` | `policy.operations.ttl`, default 15 minutes |
+| Signing | `policy.permit.signing` | `policy.operations.signing` when set, else `policy.permit.signing` |
 | Run from | any ref | the default branch only |
 | Approval | separation of duties, as configured | a `schedule_ok` operation is approved by the reviewed config. Any other operation needs the approval a deploy needs |
 
@@ -138,17 +138,17 @@ What `gate --ops` checks, in the PERMIT's `checks`:
 - `default_branch`: the run's ref is the repository's default branch. See [`glassops gate`](cli.md#glassops-gate) for where the default branch comes from. A pull request, a tag or any other branch is denied, so a branch cannot add an operation and run it.
 - `tree`: git `HEAD` is the run's commit and no tracked file is modified, the check `deploy` makes. The script a command runs is then the reviewed one.
 - `config_commit`: `glassops.yaml` is committed. The commit that last changed it is recorded.
-- `blackout`, unless `policy.permit.operations_blackout` is `false`. `window`, only when `policy.permit.operations_window` is `true`. Each is recorded as skipped, with the reason, when it does not apply. The PERMIT also expires at a blackout start, and at a window end when the window rule applies, when either is before `ops_ttl`.
+- `blackout`, unless `policy.operations.blackout` is `false`. `window`, only when `policy.operations.window` is `true`. Each is recorded as skipped, with the reason, when it does not apply. The PERMIT also expires at a blackout start, and at a window end when the window rule applies, when either is before `policy.operations.ttl`.
 - `separation_of_duties`: for operations that are all `schedule_ok`, a pass whose mechanism is `config_commit`. The PERMIT's `separation_of_duties` block has `mode` `reviewed_config` and the mechanism `config_commit:<sha>`. Otherwise the configured rule applies, as it does to a deploy.
 - `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are skipped with the detail `operations PERMIT, no plan`.
 
-An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `ops_ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
+An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `policy.operations.ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
 
 A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. Update the verifying side first.
 
-An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.permit.operations_signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm.
+An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm.
 
-Rego rules see `permit_kind` in the facts, `deploy` or `operations`, so a team can write rules of its own for operations.
+Rego rules see `permit.kind` in the facts, `deploy` or `operations`, so a team can write rules of its own for operations.
 
 ---
 

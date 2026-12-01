@@ -22,10 +22,10 @@ import (
 	"github.com/glassops-platform/glassops/internal/providers"
 )
 
-// Fact keys gate --ops adds to the facts document. permit_kind is what a Rego rule reads to
+// Fact keys gate --ops adds to the facts document. permit.kind is what a Rego rule reads to
 // tell an operations PERMIT from a deploy.
 const (
-	factPermitKind    = "permit_kind"
+	factPermitKind    = "permit.kind"
 	factOpsNames      = "ops.names"
 	factOpsBranch     = "ops.default_branch"
 	factOpsConfigSHA  = "ops.config_commit"
@@ -78,17 +78,17 @@ func opsRules(cfg *config.Config, all []policy.Rule, reviewed *opsReviewed) []po
 	for _, n := range []string{"plan_not_empty", "coverage_min", "destructive_needs_label", "analyzer_max_severity"} {
 		rules = append(rules, opsSkip{n, opsNoPlanDetail})
 	}
-	p := cfg.Policy.Permit
+	p := cfg.Policy.Operations
 	for _, sw := range []struct {
 		rule string
 		on   bool
 		key  string
 	}{
-		{"window", p.ApplyOperationsWindow(), "operations_window"},
-		{"blackout", p.ApplyOperationsBlackout(), "operations_blackout"},
+		{"window", p.ApplyWindow(), "window"},
+		{"blackout", p.ApplyBlackout(), "blackout"},
 	} {
 		if !sw.on {
-			rules = append(rules, opsSkip{sw.rule, fmt.Sprintf("policy.permit.%s is off, so the %s rule does not apply to operations", sw.key, sw.rule)})
+			rules = append(rules, opsSkip{sw.rule, fmt.Sprintf("policy.operations.%s is off, so the %s rule does not apply to operations", sw.key, sw.rule)})
 		} else if r := named(sw.rule); r != nil {
 			rules = append(rules, r)
 		}
@@ -351,7 +351,7 @@ func knownOperations(cfg *config.Config) string {
 
 // opsBranchCheck requires the run's ref to be the default branch. The default branch is what the
 // CI reports, which is the repository's default branch in the GitHub event payload and
-// CI_DEFAULT_BRANCH on GitLab, or else policy.permit.operations_branch, which defaults to main.
+// CI_DEFAULT_BRANCH on GitLab, or else policy.operations.branch, which defaults to main.
 // A pull request, a tag and any other branch fail. It returns the check and the branch it used.
 func (app *App) opsBranchCheck(cfg *config.Config, c ci.Context) (policy.Result, string) {
 	branch, source := app.opsDefaultBranch(cfg, c)
@@ -379,7 +379,7 @@ func refBranch(c ci.Context) (string, bool) {
 
 // opsDefaultBranch is the default branch operations must run from, and where it came from. It
 // reads what the CI already gives without an API call: the event payload file GitHub Actions
-// writes, and GitLab's CI_DEFAULT_BRANCH. Any other CI uses policy.permit.operations_branch.
+// writes, and GitLab's CI_DEFAULT_BRANCH. Any other CI uses policy.operations.branch.
 func (app *App) opsDefaultBranch(cfg *config.Config, c ci.Context) (branch, source string) {
 	switch c.CI {
 	case "github":
@@ -393,10 +393,10 @@ func (app *App) opsDefaultBranch(cfg *config.Config, c ci.Context) (branch, sour
 			return b, "CI_DEFAULT_BRANCH"
 		}
 	}
-	if cfg.Policy.Permit.OperationsBranch != "" {
-		return cfg.Policy.Permit.OperationsBranch, "policy.permit.operations_branch"
+	if cfg.Policy.Operations.Branch != "" {
+		return cfg.Policy.Operations.Branch, "policy.operations.branch"
 	}
-	return cfg.Policy.Permit.OperationsBranchName(), "the default, " + config.DefaultOperationsBranch
+	return cfg.Policy.Operations.BranchName(), "the default, " + config.DefaultOperationsBranch
 }
 
 // githubDefaultBranch reads repository.default_branch from the event payload GitHub Actions
@@ -443,18 +443,18 @@ func (app *App) configCommit(g *globals, loaded *config.Loaded) (string, policy.
 	return sha, policy.Result{Rule: "config_commit", Outcome: policy.Pass, Detail: fmt.Sprintf("%s was last changed by commit %s", filepath.ToSlash(rel), short(sha))}
 }
 
-// opsExpiry is when an operations PERMIT issued at now expires: after ops_ttl, or when the deploy
-// window of tier closes when operations_window is on, or when the next blackout for the tier
-// starts when operations_blackout is on, whichever is first.
+// opsExpiry is when an operations PERMIT issued at now expires: after policy.operations.ttl, or
+// when the deploy window of tier closes when policy.operations.window is on, or when the next
+// blackout for the tier starts when policy.operations.blackout is on, whichever is first.
 func opsExpiry(cfg *config.Config, tier string, now time.Time) (expires time.Time, windowCapped, blackoutCapped bool) {
-	p := cfg.Policy.Permit
-	expires = now.Add(p.OpsTTLDuration())
-	if p.ApplyOperationsWindow() {
+	p := cfg.Policy.Operations
+	expires = now.Add(p.TTLDuration())
+	if p.ApplyWindow() {
 		if end, inside, err := policy.WindowEnd(cfg, tier, now); err == nil && inside && end.Before(expires) {
 			expires, windowCapped = end.UTC(), true
 		}
 	}
-	if p.ApplyOperationsBlackout() {
+	if p.ApplyBlackout() {
 		if start, ok := policy.BlackoutStart(cfg, tier, now); ok && start.Before(expires) {
 			expires, windowCapped, blackoutCapped = start.UTC(), false, true
 		}
@@ -463,7 +463,7 @@ func opsExpiry(cfg *config.Config, tier string, now time.Time) (expires time.Tim
 }
 
 // permitVerifyOps is permit verify for an operations PERMIT. It reads no plan. It checks the
-// signature, expiry, lifetime against ops_ttl, target, commit and config hash, and that each
+// signature, expiry, lifetime against policy.operations.ttl, target, commit and config hash, and that each
 // operation the PERMIT lists is still declared, on this target, with the command the PERMIT binds.
 func (app *App) permitVerifyOps(g *globals, o *permitVerifyOptions, res *run.Result, c ci.CI, proj *project,
 	loaded *config.Loaded, t providers.Target, p permit.Permit, stop func(string, error) error) error {
@@ -513,7 +513,7 @@ func (app *App) permitVerifyOps(g *globals, o *permitVerifyOptions, res *run.Res
 			Operation:         name,
 			ExecCommandSHA256: permit.ExecCommandDigest(op.Run),
 			Now:               app.Now(),
-			MaxTTL:            proj.cfg.Policy.Permit.OpsTTLDuration(),
+			MaxTTL:            proj.cfg.Policy.Operations.TTLDuration(),
 		})
 		if err != nil {
 			if isPermitRefusal(err) {

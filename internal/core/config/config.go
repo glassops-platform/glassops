@@ -298,6 +298,8 @@ type Policy struct {
 	PermitTTL string `yaml:"permit_ttl,omitempty" json:"permit_ttl,omitempty"`
 	// Permit chooses how PERMITs are signed.
 	Permit PermitSigning `yaml:"permit,omitempty" json:"permit,omitempty"`
+	// Operations holds the settings for an operations PERMIT, made by gate --ops.
+	Operations OperationsPolicy `yaml:"operations,omitempty" json:"operations,omitempty"`
 	// Rego adds Rego rules that run after the built-in rules.
 	Rego Rego `yaml:"rego,omitempty" json:"rego,omitempty"`
 }
@@ -321,14 +323,6 @@ type PermitSigning struct {
 	// identity, so verifying pins the repository too. It defaults to GITHUB_REPOSITORY on
 	// GitHub Actions and is required anywhere else.
 	Repository string `yaml:"repository,omitempty" json:"repository,omitempty"`
-	// The keys below apply to an operations PERMIT, made by gate --ops. See OpsTTL,
-	// OperationsSigningMethod, OperationsBranchName, ApplyOperationsWindow and
-	// ApplyOperationsBlackout for the defaults.
-	OpsTTL             string `yaml:"ops_ttl,omitempty" json:"ops_ttl,omitempty"`
-	OperationsSigning  string `yaml:"operations_signing,omitempty" json:"operations_signing,omitempty"`
-	OperationsBranch   string `yaml:"operations_branch,omitempty" json:"operations_branch,omitempty"`
-	OperationsWindow   *bool  `yaml:"operations_window,omitempty" json:"operations_window,omitempty"`
-	OperationsBlackout *bool  `yaml:"operations_blackout,omitempty" json:"operations_blackout,omitempty"`
 }
 
 // Method returns Signing, or SigningHMAC when it is not set.

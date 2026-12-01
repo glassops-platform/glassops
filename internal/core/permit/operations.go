@@ -34,15 +34,15 @@ func refuseKind(p Permit, want string) error {
 }
 
 // ForKind returns the config to sign or verify a PERMIT of the given kind with. For
-// KindOperations it is a copy with policy.permit.signing replaced by operations_signing when
+// KindOperations it is a copy with policy.permit.signing replaced by policy.operations.signing when
 // that is set, so operations can require Sigstore while deploys keep HMAC, or the reverse. For
-// any other kind, or when operations_signing is not set, it returns cfg itself.
+// any other kind, or when policy.operations.signing is not set, it returns cfg itself.
 func ForKind(cfg *config.Config, kind string) *config.Config {
-	if cfg == nil || kind != KindOperations || cfg.Policy.Permit.OperationsSigning == "" {
+	if cfg == nil || kind != KindOperations || cfg.Policy.Operations.Signing == "" {
 		return cfg
 	}
 	c := *cfg
-	c.Policy.Permit.Signing = cfg.Policy.Permit.OperationsSigning
+	c.Policy.Permit.Signing = cfg.Policy.Operations.Signing
 	return &c
 }
 
@@ -59,7 +59,7 @@ type ExpectOps struct {
 	// ExecCommandSHA256 is ExecCommandDigest of the operation's run text. The PERMIT must list it.
 	ExecCommandSHA256 string
 	Now               time.Time
-	// MaxTTL is the longest lifetime the PERMIT may have, which is policy.permit.ops_ttl. Zero
+	// MaxTTL is the longest lifetime the PERMIT may have, which is policy.operations.ttl. Zero
 	// means config.MaxOpsTTL.
 	MaxTTL time.Duration
 }

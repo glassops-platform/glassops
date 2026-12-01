@@ -77,7 +77,7 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"With --ops it makes an operations PERMIT instead, for the named operations of\n" +
 			"glassops.yaml, on one target and with no plan. It requires the run to be on the\n" +
 			"default branch, the tree to be the commit, and each operation to be declared there.\n" +
-			"It runs the blackout rule, and the window rule when policy.permit.operations_window\n" +
+			"It runs the blackout rule, and the window rule when policy.operations.window\n" +
 			"is true.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
