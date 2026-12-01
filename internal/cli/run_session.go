@@ -101,13 +101,17 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	if !ok {
 		return fail("session", fmt.Errorf("provider %s cannot hand a session to an exec step, so target %s is not allowed on it", proj.provider.Name(), s.Target))
 	}
-	t, err := app.target(proj.cfg, s.Target)
+	t, err := app.targetWithLogin(proj.cfg, s.Target, s.Login)
 	if err != nil {
 		return fail("target", err)
 	}
 	res.Target = t.Name
 	res.Facts["exec.target"] = t.Name
 	res.Facts["exec.tier"] = t.Tier
+	if s.Login != "" {
+		// The name only. A login's username, key and token never reach a result.
+		res.Facts["exec.login"] = s.Login
+	}
 
 	if t.Tier == guard.TierEphemeral {
 		res.AddCheck("permit", run.StatusSkipped, fmt.Sprintf("target %s is tier %s, which needs only the guard", t.Name, guard.TierEphemeral))
@@ -158,7 +162,11 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	if err != nil {
 		return fail("guard", err)
 	}
-	res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s, tier %s, kind %s", t.Name, t.Tier, info.Kind))
+	as := ""
+	if s.Login != "" {
+		as = " as login " + s.Login
+	}
+	res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s%s, tier %s, kind %s", t.Name, as, t.Tier, info.Kind))
 	env, err := enver.SessionEnv(sess)
 	if err != nil {
 		_ = sess.Close()

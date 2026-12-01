@@ -40,6 +40,9 @@ type Step struct {
 	ExecN int
 	// Target is the target an exec step runs logged in to, or "" for a step with no session.
 	Target string
+	// Login is the named login of the target an exec step logs in with, or "" for the target's
+	// default auth.
+	Login string
 	// When is the step's condition, never empty.
 	When When
 	// Raw is the step as written in the config.
@@ -121,9 +124,12 @@ func parseStep(cs config.Step) (Step, error) {
 		}
 		s.Exec = cs.Exec
 		s.Target = cs.Target
+		s.Login = cs.Login
 		return s, nil
 	case cs.Exec != "":
 		return Step{}, errors.New("run is only for exec steps")
+	case cs.Login != "":
+		return Step{}, errors.New("login is only for exec steps")
 	case cs.Target != "":
 		return Step{}, errors.New("target is only for exec steps, a glassops step takes --target")
 	case strings.HasPrefix(argv[0], "-"):

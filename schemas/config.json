@@ -52,6 +52,11 @@
         "tier": { "$ref": "#/$defs/name" },
         "branch": { "type": "string", "minLength": 1 },
         "auth": { "$ref": "#/$defs/auth" },
+        "logins": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "$ref": "#/$defs/auth" }
+        },
         "plan": {
           "type": "object",
           "additionalProperties": false,
@@ -381,11 +386,12 @@
             "step": { "type": "string", "minLength": 1 },
             "run": { "type": "string", "minLength": 1 },
             "when": { "enum": ["success", "failure", "always"] },
-            "target": { "$ref": "#/$defs/name" }
+            "target": { "$ref": "#/$defs/name" },
+            "login": { "$ref": "#/$defs/name" }
           },
           "if": { "properties": { "step": { "const": "exec" } } },
           "then": { "required": ["run"] },
-          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }] } }
+          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }] } }
         }
       ]
     }

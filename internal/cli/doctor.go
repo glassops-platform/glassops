@@ -211,22 +211,34 @@ func (app *App) doctorAuth(ctx context.Context, res *run.Result, cfg *config.Con
 	}
 	for _, name := range names {
 		check := "auth." + name
-		t, err := app.target(cfg, name)
-		if err != nil {
+		if _, err := app.target(cfg, name); err != nil {
 			res.AddCheck(check, run.StatusError, err.Error())
 			continue
 		}
-		s, info, err := app.connect(ctx, p, t)
-		if errors.Is(err, execprovider.ErrNoDescribe) {
-			res.AddCheck(check, run.StatusSkipped, fmt.Sprintf("tier %s: %s", t.Tier, err))
-			continue
+		// The default login first, then each named login, so each one gets the same login and
+		// guard run against the target's own org Id.
+		for _, login := range append([]string{""}, cfg.Targets[name].LoginNames()...) {
+			lcheck := check
+			if login != "" {
+				lcheck += "." + login
+			}
+			t, err := app.targetWithLogin(cfg, name, login)
+			if err != nil {
+				res.AddCheck(lcheck, run.StatusError, err.Error())
+				continue
+			}
+			s, info, err := app.connect(ctx, p, t)
+			if errors.Is(err, execprovider.ErrNoDescribe) {
+				res.AddCheck(lcheck, run.StatusSkipped, fmt.Sprintf("tier %s: %s", t.Tier, err))
+				continue
+			}
+			if err != nil {
+				res.AddCheck(lcheck, run.StatusError, err.Error())
+				continue
+			}
+			_ = s.Close()
+			res.AddCheck(lcheck, run.StatusPass, string(info.Kind)+" "+info.ID)
 		}
-		if err != nil {
-			res.AddCheck(check, run.StatusError, err.Error())
-			continue
-		}
-		_ = s.Close()
-		res.AddCheck(check, run.StatusPass, string(info.Kind)+" "+info.ID)
 	}
 }
 

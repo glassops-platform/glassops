@@ -230,6 +230,10 @@ type Target struct {
 	Tier   string `yaml:"tier,omitempty" json:"tier,omitempty"`
 	Branch string `yaml:"branch,omitempty" json:"branch,omitempty"`
 	Auth   Auth   `yaml:"auth,omitempty" json:"auth,omitempty"`
+	// Logins are extra named logins to the same target, for a second user of the same org.
+	// Auth stays the default login. Every login must reach the target's own org Id, because
+	// the guard runs on each. Read one with LoginAuth.
+	Logins map[string]Auth `yaml:"logins,omitempty" json:"logins,omitempty"`
 	// Plan holds what plan does for this target. Use Config.PlanScope to read the scope with
 	// the project default applied.
 	// It is a pointer so a target without it encodes as it did before the field existed.
@@ -507,6 +511,9 @@ type Step struct {
 	// Target, for an exec step only, names the target the command runs logged in to. On any
 	// tier but ephemeral the command also needs a PERMIT that binds it (gate --exec-command).
 	Target string `yaml:"target,omitempty" json:"target,omitempty"`
+	// Login, for an exec step with a Target, names one of the target's logins. Empty means the
+	// target's default auth. It must be defined under targets.<target>.logins.
+	Login string `yaml:"login,omitempty" json:"login,omitempty"`
 }
 
 // UnmarshalYAML accepts both "plan" and {step: plan, when: always}.

@@ -58,6 +58,7 @@ One entry per org. The key is the target name that `--target` takes.
 | `tier` | A name that policy windows, rules and test levels key on. `prod`, `devhub` and `ephemeral` have fixed meaning in the guard |
 | `branch` | The git branch that deploys to this target. `plan --from auto` uses its merge base when the target has no deployed tag |
 | `auth` | The login. See [Authentication](cli.md#authentication) |
+| `logins` | Extra named logins to the same org, a map of name to an `auth` block. `auth` stays the default login. A name is a lower case letter, then lower case letters, digits, `_` or `-`. See below |
 | `plan.scope` | `full` or `delta`, for `plan --target` with this target. It wins over `salesforce.delta.enabled`. See [plan scope](cli.md#glassops-plan) |
 
 A name under `environments` can also have an entry here, to set its `tier` or `plan.scope`. Its org Id and login still come from `env create`.
@@ -76,6 +77,22 @@ targets:
     branch: main
     auth: { method: jwt, username: $SF_PROD_USERNAME, client_id: $SF_CLIENT_ID, key: $SF_JWT_KEY }
 ```
+
+**Named logins.** Two targets cannot share an org Id, so a project that signs in to one org as several users, such as a deploy user, a site build user and an integration user, defines the extra users under `logins` on that one target. An [exec step](cli.md#glassops-run) picks one with `login`. Each login takes the same fields as `auth`, and `$VAR` references are resolved when it logs in. Every login runs the [guard](cli.md#the-guard) against the target's own org Id, so a login that reaches another org is refused. `glassops doctor --auth` checks each one. The choice of login is part of `glassops.yaml`, so a PERMIT, which binds the config hash, binds it too.
+
+```yaml
+targets:
+  prod:
+    id: $SF_PROD_ORG_ID
+    tier: prod
+    auth: { method: jwt, username: $SF_DEPLOY_USER, client_id: $SF_CLIENT_ID, key: $SF_JWT_KEY }
+    logins:
+      site-build:
+        { method: jwt, username: $SF_SITE_USER, client_id: $SF_CLIENT_ID, key: $SF_SITE_KEY }
+      integration: { method: sfdx-url, url: $SF_INTEGRATION_URL }
+```
+
+A login is defined only under `targets`. A name that is only under `environments` has no `logins`, because its login comes from `env create`.
 
 ### `policy`
 
@@ -192,9 +209,20 @@ analyze:
 
 ### `pipelines`
 
-Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command and an optional `target`. A pipeline needs at least one step.
+Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command, an optional `target` and, with a `target`, an optional `login`. A pipeline needs at least one step.
 
 An exec step with `target` runs its command logged in to that target, a name under `targets` or `environments`. See [exec steps with a target](cli.md#glassops-run). On any tier but `ephemeral` it needs a PERMIT from `gate --exec-command` that binds the command.
+
+An exec step with `login` logs in with that [named login](#targets) of the target instead of the target's own `auth`. `login` needs `target`, and the name must be one the target defines under `logins`, which the config check enforces when the config loads. A `login` on a step whose target is only under `environments`, or on a step that is not `exec`, is refused. The guard still runs, so the org must be the target's org Id, and the PERMIT check is the same as without `login`.
+
+```yaml
+pipelines:
+  site:
+    - step: exec
+      run: node scripts/build-site.js
+      target: prod
+      login: site-build
+```
 
 ```yaml
 pipelines:
