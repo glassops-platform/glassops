@@ -25,6 +25,12 @@
         "items": { "$ref": "#/$defs/step" }
       }
     },
+    "operations": {
+      "description": "Named commands for a long lived target that are not a deploy. An exec step names one with op, and gate --ops issues the PERMIT that binds it.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/operation" }
+    },
     "environments": {
       "description": "Ephemeral environments, keyed by the target name each one registers as.",
       "type": "object",
@@ -44,6 +50,18 @@
     "envRef": { "type": "string", "pattern": "^\\$[A-Z_][A-Z0-9_]*$" },
     "orgId": { "type": "string", "pattern": "^00D[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$" },
     "targetId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$" },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "run"],
+      "properties": {
+        "target": { "$ref": "#/$defs/name" },
+        "run": { "type": "string", "minLength": 1 },
+        "login": { "$ref": "#/$defs/name" },
+        "writes": { "type": "boolean" },
+        "schedule_ok": { "type": "boolean" }
+      }
+    },
     "target": {
       "type": "object",
       "additionalProperties": false,
@@ -133,6 +151,28 @@
               "description": "The GitHub repository, as owner/name, a sigstore signature must come from. Defaults to GITHUB_REPOSITORY on GitHub Actions.",
               "type": "string",
               "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+            },
+            "ops_ttl": {
+              "description": "How long an operations PERMIT stays valid, as a Go duration between 1m and 24h. Default 15m.",
+              "type": "string",
+              "minLength": 1
+            },
+            "operations_signing": {
+              "description": "How an operations PERMIT is signed. Empty means the same as signing.",
+              "enum": ["hmac", "sigstore"]
+            },
+            "operations_branch": {
+              "description": "The default branch gate --ops requires when the CI does not report one. Default main.",
+              "type": "string",
+              "minLength": 1
+            },
+            "operations_window": {
+              "description": "Apply the deploy window rule to operations. Default false.",
+              "type": "boolean"
+            },
+            "operations_blackout": {
+              "description": "Apply the blackout rule to operations. Default true.",
+              "type": "boolean"
             }
           }
         },
@@ -401,11 +441,17 @@
             "run": { "type": "string", "minLength": 1 },
             "when": { "enum": ["success", "failure", "always"] },
             "target": { "$ref": "#/$defs/name" },
-            "login": { "$ref": "#/$defs/name" }
+            "login": { "$ref": "#/$defs/name" },
+            "op": { "$ref": "#/$defs/name" }
           },
           "if": { "properties": { "step": { "const": "exec" } } },
-          "then": { "required": ["run"] },
-          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }] } }
+          "then": {
+            "oneOf": [
+              { "required": ["run"], "not": { "required": ["op"] } },
+              { "required": ["op"], "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }] } }
+            ]
+          },
+          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }, { "required": ["op"] }] } }
         }
       ]
     }

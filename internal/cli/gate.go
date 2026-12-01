@@ -54,6 +54,8 @@ type gateOptions struct {
 	// execCommands are the run texts of pipeline exec steps that may run with a session on the
 	// target. The PERMIT binds their sha256, never the text.
 	execCommands []string
+	// ops names the operations of an operations PERMIT, from --ops. Empty means a deploy gate.
+	ops []string
 }
 
 func newGateCommand(app *App, g *globals) *cobra.Command {
@@ -71,7 +73,12 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"covers the tier begins. Either applies only when it is before the configured TTL.\n" +
 			"With provider exec, --deploy-command binds the command deploy -- will run.\n" +
 			"--exec-command binds the run text of a pipeline exec step that runs with a\n" +
-			"session on the target. Repeat it for each such step.",
+			"session on the target. Repeat it for each such step.\n" +
+			"With --ops it makes an operations PERMIT instead, for the named operations of\n" +
+			"glassops.yaml, on one target and with no plan. It requires the run to be on the\n" +
+			"default branch, the tree to be the commit, and each operation to be declared there.\n" +
+			"It runs the blackout rule, and the window rule when policy.permit.operations_window\n" +
+			"is true.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.gate(cmd.Context(), g, o)
@@ -84,7 +91,7 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 	f.BoolVar(&o.noConnect, "no-connect", false, "do not log in to the target, and use its configured Id")
 	f.StringVar(&o.deployCommand, "deploy-command", "", `provider exec only: the command deploy -- will run, as a JSON array of strings such as '["./deploy.sh","--prod"]'. The PERMIT binds its sha256, never the text`)
 	f.StringArrayVar(&o.execCommands, "exec-command", nil, "the run text of a pipeline exec step that may run with a session on the target, exactly as written. Repeat for each step. The PERMIT binds its sha256, never the text")
-	_ = cmd.MarkFlagRequired("target")
+	f.StringSliceVar(&o.ops, "ops", nil, "operation names from glassops.yaml, comma separated, to make an operations PERMIT with no plan")
 	return cmd
 }
 
@@ -125,6 +132,12 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	cfg := loaded.Config
 	rememberProjectDir(cfg, g.dir)
+	if len(o.ops) > 0 {
+		return app.gateOps(ctx, g, o, c, proj, loaded)
+	}
+	if o.target == "" {
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("gate needs --target, or --ops to make an operations PERMIT")}
+	}
 
 	res := run.New("gate", app.Now)
 	res.Provider = proj.provider.Name()
@@ -179,6 +192,8 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	res.Facts["target.source"] = targetSource(t)
 
 	gr := &gateRun{app: app, cfg: cfg, proj: proj, doc: facts.New()}
+	// A Rego rule reads this to tell a deploy PERMIT from an operations PERMIT.
+	gr.doc.Set(factPermitKind, permit.KindDeploy)
 	cictx := c.Context()
 	if cictx.SHA == "" {
 		gr.evidenceFail("commit", "the CI reported no commit, so the PERMIT cannot be bound to one")
