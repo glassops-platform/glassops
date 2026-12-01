@@ -50,7 +50,7 @@ Runs these checks and fails if any of them fails:
 
 ### `glassops doctor --auth`
 
-Adds a login to each target in the config, or only the one named by `--target`, and runs the [guard](#the-guard) on it. Without `--auth`, `doctor` never logs in. The environment check covers every `$VAR` the config names. With `--auth --target`, it covers only that target's variables, so a target that does not exist yet, such as a scratch org that a later step creates, does not fail the check.
+Adds a login to each target in the config, or only the one named by `--target`, and runs the [guard](#the-guard) on it. A target with [named logins](config.md#targets) gets one more check for each, named `auth.<target>.<login>`, with the same login and guard run against the same org Id as the target. A login that fails or reaches another org is an error. Without `--auth`, `doctor` never logs in. The environment check covers every `$VAR` the config names. With `--auth --target`, it covers only that target's variables, so a target that does not exist yet, such as a scratch org that a later step creates, does not fail the check.
 
 | Flag | Meaning |
 |---|---|
@@ -344,7 +344,9 @@ A step has failed when its exit code is not 0. After a `plan` step that exits 0,
 4. On Linux and macOS, runs the command in its own process group and kills the group when the command ends, so nothing it started keeps the login.
 5. Revokes the session's access token at the target, so a copy the command made stops working, then removes the session's directory. For Salesforce it uses the OAuth revoke endpoint. That ends the access token only, so the login the session came from works for the next step. A revoke that fails is a warning, not a failure, because the command has already run and the token still expires on its own.
 
-The result `exec.<n>.json` also has the checks `permit`, `tree`, `guard` and `revoke`, and the facts `exec.target`, `exec.tier`, `exec.session`, `exec.permit_id` and `exec.token_revoked`. A refusal is an error (exit 2) and runs nothing. A provider that cannot hand out a session, such as `exec`, refuses a step with a target.
+An exec step can also set `login` to one of the [named logins](config.md#targets) of its target, for a project that signs in to one org as more than one user. Step 2 then logs in with that login's `auth` instead of the target's own, and everything else is the same: the guard checks the target's own org Id, the PERMIT check and the output masking do not change, and the PERMIT binds the choice through the config hash.
+
+The result `exec.<n>.json` also has the checks `permit`, `tree`, `guard` and `revoke`, and the facts `exec.target`, `exec.tier`, `exec.session`, `exec.permit_id` and `exec.token_revoked`. A step with `login` also has the fact `exec.login`, the login's name. It is absent for the default login, and never holds a user name, key, token or URL. A refusal is an error (exit 2) and runs nothing. A provider that cannot hand out a session, such as `exec`, refuses a step with a target.
 
 **Global flags.** Every glassops step receives this run's `--dir`, `--config`, `--results-dir` and `--ci`, so all steps read one project and write to one results directory.
 
