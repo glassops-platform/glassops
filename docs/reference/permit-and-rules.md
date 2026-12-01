@@ -21,6 +21,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `deploy_command_sha256` | Provider exec only, when `gate` ran with `--deploy-command`. The SHA-256 of the command as a JSON array of strings. The command text is never stored |
 | `exec_commands_sha256` | Only when `gate` ran with `--exec-command`. The sorted SHA-256 of each exec step command that may run logged in to the target, each as a one element JSON array of strings. The text is never stored |
 | `validation` | Optional. The deploy Id of a passed check-only validation, its test level and `passed` |
+| `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
 | `separation_of_duties` | How the separation of duties rule was met. See below |
 | `checks` | Every rule result, each with its rule name, outcome and detail |
 | `signature` | The algorithm, the key id and the signature value |
@@ -70,7 +71,7 @@ Missing evidence is never a pass.
 
 ### The ephemeral automatic PERMIT
 
-A target whose login the guard accepted as a scratch org gets an automatic PERMIT. Only the org Id guard applies. The rules are not run, no GitHub API call is made, and the PERMIT carries an `ephemeral` check and a `not_applicable` separation of duties record. It is issued only when the guard really ran and saw a scratch org, so `--no-connect` on an ephemeral target runs the full rule set instead. The result fact `gate.ephemeral` says which happened.
+A target of tier `ephemeral` whose login the guard accepted as a scratch org gets an automatic PERMIT. Only the org Id guard applies. The rules are not run, no GitHub API call is made, and the PERMIT carries an `ephemeral` check and a `not_applicable` separation of duties record. The tier decides, not the kind of org. A target of any other tier, such as `drill` or `uat`, gets every rule of its tier, the blackout cap on its expiry and the GitHub evidence, even when its org is a scratch org. The org kind is still recorded in the PERMIT's `target.kind` and in the `target.kind` fact. A target that names no tier but is listed under `environments` counts as tier `ephemeral`. The guard refuses a tier `ephemeral` target that is not a scratch org. The automatic PERMIT is issued only when the guard really ran and passed, so `--no-connect` on an ephemeral target runs the full rule set instead. The result fact `gate.ephemeral` says which happened.
 
 ---
 

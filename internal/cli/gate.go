@@ -197,8 +197,11 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	gr.doc.Merge("", facts.FromChangeSet(cs).Facts)
 	tgt, guardCheck, connected := gr.targetFacts(ctx, t, o.noConnect)
 	// Design 7a: an ephemeral target gets an automatic PERMIT with only the org Id guard
-	// applied. It is issued only when the guard really ran and saw a scratch target.
-	ephemeral := connected && tgt.Kind == string(providers.KindScratch)
+	// applied. The tier decides (D29-2): a target of any other tier runs every rule of its
+	// tier, even when it points at a scratch org. The org kind stays in target.kind. The guard
+	// refuses a tier ephemeral target that is not a scratch org, and the kind is checked here
+	// too, so the PERMIT is issued only when the guard really ran and passed.
+	ephemeral := connected && tgt.Tier == guard.TierEphemeral && tgt.Kind == string(providers.KindScratch)
 	gr.ciFacts(ctx, cictx, !ephemeral)
 
 	factsPath := filepath.Join(g.dir, ".glassops", "facts.json")
@@ -266,6 +269,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		DeployCommandSHA256: commandSHA,
 		ExecCommandsSHA256:  execSHAs,
 		Validation:          validated,
+		ValidateResult:      gr.validateResult(t, cs),
 		Checks:              checks,
 	}
 	if p.ID == "" {
@@ -444,6 +448,28 @@ func (r *gateRun) validatePassed(t providers.Target, cs providers.ChangeSet) pol
 		return policy.Result{Rule: rule, Outcome: policy.Pass, Detail: fmt.Sprintf("the validate of this plan for %s passed", t.Name)}
 	}
 	return policy.Result{Rule: rule, Outcome: policy.Fail, Detail: fmt.Sprintf("the validate of this plan for %s is %s, not pass. Fix it and validate again before a deploy", t.Name, rr.Status)}
+}
+
+// validateResult describes the validate result gate read in this run for the PERMIT, or nil
+// when it read none. It copies identifiers and hashes only. Matches is true when the result is
+// for this target and this plan, whatever its status.
+func (r *gateRun) validateResult(t providers.Target, cs providers.ChangeSet) *permit.ValidateResult {
+	rr := r.validate
+	if rr == nil {
+		return nil
+	}
+	prefix := r.proj.provider.Name() + "."
+	id, _ := rr.Facts[prefix+"deploy_id"].(string)
+	level, _ := rr.Facts["validate.test_level"].(string)
+	planHash, _ := rr.Facts["validate.plan_sha256"].(string)
+	return &permit.ValidateResult{
+		DeployID:   id,
+		Status:     string(rr.Status),
+		TestLevel:  level,
+		Target:     rr.Target,
+		PlanSHA256: planHash,
+		Matches:    rr.Target == t.Name && planHash != "" && planHash == cs.SHA256,
+	}
 }
 
 // validation returns the validation a validate result proves for target t and plan cs, or nil

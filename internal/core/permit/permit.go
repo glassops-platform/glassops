@@ -81,8 +81,12 @@ type Permit struct {
 	DeployCommandSHA256 string `json:"deploy_command_sha256,omitempty"`
 	// ExecCommandsSHA256 lists, sorted and without repeats, ExecCommandDigest of each pipeline
 	// exec step command gate was told may run with a session on this target. Never the text.
-	ExecCommandsSHA256 []string        `json:"exec_commands_sha256,omitempty"`
-	Validation         *Validation     `json:"validation,omitempty"`
+	ExecCommandsSHA256 []string    `json:"exec_commands_sha256,omitempty"`
+	Validation         *Validation `json:"validation,omitempty"`
+	// ValidateResult records the validate result gate read for this run, whatever it said, so
+	// the evidence shows which validation stood behind the decision. It is absent when gate
+	// read none. A reader older than v1.3 refuses a PERMIT that carries it.
+	ValidateResult     *ValidateResult `json:"validate_result,omitempty"`
 	SeparationOfDuties *SoD            `json:"separation_of_duties,omitempty"`
 	Checks             []policy.Result `json:"checks"`
 	Signature          Signature       `json:"signature"`
@@ -101,6 +105,23 @@ type Validation struct {
 	DeployID  string `json:"deploy_id"`
 	TestLevel string `json:"test_level,omitempty"`
 	Passed    bool   `json:"passed"`
+}
+
+// ValidateResult is what gate read from results/validate.json. Unlike Validation it is recorded
+// for a failed or unrelated validate too. It holds identifiers and hashes only, never a token,
+// a user name, a URL or any file content.
+type ValidateResult struct {
+	// DeployID is the validate's deploy Id, when the result recorded one.
+	DeployID string `json:"deploy_id,omitempty"`
+	// Status is the validate result's status as written: pass, fail, error or skipped.
+	Status    string `json:"status"`
+	TestLevel string `json:"test_level,omitempty"`
+	// Target is the target name in the validate result.
+	Target string `json:"target"`
+	// PlanSHA256 is the plan hash the validate result recorded.
+	PlanSHA256 string `json:"plan_sha256,omitempty"`
+	// Matches is true when the result's target and plan are this PERMIT's target and plan.
+	Matches bool `json:"matches"`
 }
 
 // SoD records how separation of duties was met.
