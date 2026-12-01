@@ -19,7 +19,7 @@ The [GitHub deploy guide](../docs/guides/deploy-with-github.md) explains each pa
 
 ## Opt-in policy
 
-- [`rego/`](rego/README.md): a Rego policy with tests that denies production deploys of protected profiles and permission sets. See [Rego rules](../docs/reference/rego-rules.md). Not in a published release yet.
+- [`rego/`](rego/README.md): a Rego policy with tests that denies production deploys of protected profiles and permission sets. See [Rego rules](../docs/reference/rego-rules.md). Opt-in, since v1.1.0.
 
 ## Other CI systems
 

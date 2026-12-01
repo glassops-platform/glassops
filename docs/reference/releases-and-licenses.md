@@ -4,7 +4,7 @@ This page describes how a GlassOps release is cut, which image tags exist, and h
 
 ## What is in which release
 
-v1.0.0 is the first final release, v1.0.1 is a patch release and v1.1.0 is the first minor release. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3 and v1.1.0-rc.1 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.1.0.
+v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0 and v1.2.0 are minor releases. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1 and v1.2.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.2.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.2.0 too.
 
 | Command or feature | First release |
 |---|---|
@@ -36,6 +36,13 @@ v1.0.0 is the first final release, v1.0.1 is a patch release and v1.1.0 is the f
 | [OpenTelemetry export](pr-comment-and-telemetry.md#opentelemetry-export), with `telemetry.otlp` | v1.1.0-rc.1 |
 | `cosign` and `opa` in both images | v1.1.0-rc.1 |
 | The reusable workflows asking for `id-token: write` (deploy) and `pull-requests: write` (PR), which the calling job [must grant](../guides/deploy-with-github.md) | v1.1.0-rc.1 |
+| [`validate_passed`](permit-and-rules.md#validate_passed): `gate` denies the PERMIT when the validate of this plan for this target did not pass, on `prod` by default | v1.0.2 |
+| `coverage_min` reading `skipped` when the change set has no Apex class with coverage to measure | v1.0.2 |
+| [`targets.<name>.plan.scope`](config.md#targets) and `plan --scope`, to plan the whole source or a delta per target, and `doctor` printing each target's plan scope | v1.2.0-rc.1 |
+| `plan --target` accepting a name that is only under `environments` | v1.2.0-rc.1 |
+| `deploy` leaving `glassops/deployed/<target>` alone for a tier `ephemeral` target | v1.2.0-rc.1 |
+| [Exec steps with a target](cli.md#glassops-run): a pipeline exec step that runs logged in to a target, bound by the PERMIT with `gate --exec-command` | v1.2.0-rc.2 |
+| The session's access token revoked at the target when an exec step with a target ends | v1.2.0-rc.2 |
 
 ## Release tags
 
