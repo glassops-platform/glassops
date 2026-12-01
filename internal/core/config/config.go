@@ -27,6 +27,9 @@ type Config struct {
 	Policy     Policy            `yaml:"policy,omitempty" json:"policy,omitempty"`
 	Salesforce Salesforce        `yaml:"salesforce,omitempty" json:"salesforce,omitempty"`
 	Pipelines  map[string][]Step `yaml:"pipelines,omitempty" json:"pipelines,omitempty"`
+	// Operations are named commands for a long lived target that are not a deploy. A pipeline
+	// exec step names one with op, and gate --ops issues the PERMIT that binds it.
+	Operations map[string]Operation `yaml:"operations,omitempty" json:"operations,omitempty"`
 	// Environments maps the target name an ephemeral environment registers as to how it is
 	// created.
 	Environments map[string]Environment `yaml:"environments,omitempty" json:"environments,omitempty"`
@@ -318,6 +321,14 @@ type PermitSigning struct {
 	// identity, so verifying pins the repository too. It defaults to GITHUB_REPOSITORY on
 	// GitHub Actions and is required anywhere else.
 	Repository string `yaml:"repository,omitempty" json:"repository,omitempty"`
+	// The keys below apply to an operations PERMIT, made by gate --ops. See OpsTTL,
+	// OperationsSigningMethod, OperationsBranchName, ApplyOperationsWindow and
+	// ApplyOperationsBlackout for the defaults.
+	OpsTTL             string `yaml:"ops_ttl,omitempty" json:"ops_ttl,omitempty"`
+	OperationsSigning  string `yaml:"operations_signing,omitempty" json:"operations_signing,omitempty"`
+	OperationsBranch   string `yaml:"operations_branch,omitempty" json:"operations_branch,omitempty"`
+	OperationsWindow   *bool  `yaml:"operations_window,omitempty" json:"operations_window,omitempty"`
+	OperationsBlackout *bool  `yaml:"operations_blackout,omitempty" json:"operations_blackout,omitempty"`
 }
 
 // Method returns Signing, or SigningHMAC when it is not set.
@@ -517,6 +528,9 @@ type Step struct {
 	// Login, for an exec step with a Target, names one of the target's logins. Empty means the
 	// target's default auth. It must be defined under targets.<target>.logins.
 	Login string `yaml:"login,omitempty" json:"login,omitempty"`
+	// Op, for an exec step only, names an operation under operations. The step then takes its
+	// target, login and command from the operation, so Exec, Target and Login must be empty.
+	Op string `yaml:"op,omitempty" json:"op,omitempty"`
 }
 
 // UnmarshalYAML accepts both "plan" and {step: plan, when: always}.

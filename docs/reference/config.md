@@ -30,6 +30,7 @@ Names (targets, tiers, environments, pipelines) are lowercase letters, digits, `
 | `provider` | no | `salesforce` or `exec`. Detected from the project files when absent, except `exec`, which is never detected |
 | `targets` | no | Orgs that changes go to, with their login |
 | `policy` | no | Deploy windows, blackouts and the rules `gate` evaluates |
+| `operations` | no | Named production commands that are not a deploy, run under an [operations PERMIT](permit-and-rules.md#operations-permit). See [`operations`](#operations) |
 | `salesforce` | no | Salesforce provider settings |
 | `environments` | no | Ephemeral environments that `env create` makes |
 | `test` | no | Test levels and coverage minimums for `test` |
@@ -104,7 +105,7 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `blackouts` | Date ranges (`from`, `to`, optional `tiers` and `reason`) when no deploy is allowed |
 | `rules` | `coverage_min`, `analyzer_max_severity`, `separation_of_duties`, `destructive_needs_label`, `validate_passed` (default `{ tiers: [prod] }`, `{ tiers: [] }` to switch it off) |
 | `permit_ttl` | How long a PERMIT stays valid, from `5m` to `24h`. The default is `2h` |
-| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md) |
+| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md). It also holds the settings for [operations PERMITs](#policypermit-keys-for-operations) |
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
 | `actors` | Accepted by the schema. No command reads it yet |
 
@@ -123,6 +124,61 @@ policy:
       tiers: [prod]
       approval: { environment: glassops-deploy }
 ```
+
+#### `policy.permit` keys for operations
+
+These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops-gate). The calendar itself stays in `windows` and `blackouts`, and these switches say whether it applies to operations.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ops_ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `operations_window` is on |
+| `operations_signing` | the value of `signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs `identity` and `issuer`. An HMAC PERMIT is then refused. Deploys keep using `signing` |
+| `operations_branch` | `main` | The branch an operations run must be on, used only when the CI does not report the repository's default branch. GitHub Actions and GitLab report it |
+| `operations_window` | `false` | Whether the `window` rule applies to operations. A heartbeat at 3am is normal, so it does not by default |
+| `operations_blackout` | `true` | Whether the `blackout` rule applies to operations. A freeze should stop writes |
+
+```yaml
+policy:
+  permit:
+    ops_ttl: 10m
+    operations_signing: sigstore
+    identity: https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+    operations_blackout: true
+```
+
+### `operations`
+
+Named commands for a long lived target that are not part of a deploy, such as a heartbeat query or a cache refresh. Each is declared once, so `config_sha256` binds its command and the change that added it went through the repository's normal review. [`gate --ops`](cli.md#glassops-gate) issues the PERMIT for them, and an exec step names one with `op`. Names follow the same rule as every other name: lowercase letters, digits, `_` and `-`, starting with a letter.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `target` | yes | A name under `targets`. A name that is only under `environments` is refused, because an operation is for a long lived org. A target of tier `ephemeral` is refused by `gate --ops` |
+| `run` | yes | The shell command, not empty. The PERMIT binds its SHA-256, never the text |
+| `login` | no | One of the target's [named logins](#targets). It must be defined under `targets.<target>.logins` |
+| `writes` | no | `true` when the command may change records. It is evidence only, because GlassOps cannot see what a command does to the org |
+| `schedule_ok` | no | `true` when the operation may run with no person approving at run time, such as from a cron job. The reviewed config on the default branch is its approval |
+
+```yaml
+operations:
+  heartbeat:
+    target: prod
+    run: node scripts/heartbeat.js
+    writes: true
+    schedule_ok: true
+  refresh-docs-cache:
+    target: prod
+    run: sf apex run --target-org glassops-target --file scripts/refresh-docs-cache.apex --json
+    login: integration
+    writes: true
+pipelines:
+  keepalive:
+    - gate --ops heartbeat
+    - step: exec
+      op: heartbeat
+```
+
+The config check refuses an operation with no `run` or `target`, a `target` that is not a configured target, a `login` the target does not define, and a step that names an operation that is not declared.
 
 ### `salesforce`
 
@@ -217,6 +273,8 @@ analyze:
 Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command, an optional `target` and, with a `target`, an optional `login`. A pipeline needs at least one step.
 
 An exec step with `target` runs its command logged in to that target, a name under `targets` or `environments`. See [exec steps with a target](cli.md#glassops-run). On any tier but `ephemeral` it needs a PERMIT from `gate --exec-command` that binds the command.
+
+An exec step may set `op: <name>` instead of `run`, `target` and `login`. It then takes its command, target and login from that [operation](#operations), so the gate binding and the step text cannot drift apart. `op` cannot be combined with `run`, `target` or `login`, and the name must be declared under `operations`, which the config check enforces when the config loads. A step with `op` runs with an [operations PERMIT](permit-and-rules.md#operations-permit), from `gate --ops`.
 
 An exec step with `login` logs in with that [named login](#targets) of the target instead of the target's own `auth`. `login` needs `target`, and the name must be one the target defines under `logins`, which the config check enforces when the config loads. A `login` on a step whose target is only under `environments`, or on a step that is not `exec`, is refused. The guard still runs, so the org must be the target's org Id, and the PERMIT check is the same as without `login`.
 
