@@ -136,6 +136,7 @@ func Check(c *Config) []string {
 			}
 		}
 	}
+	problems = append(problems, checkLogins(c)...)
 	return problems
 }
 
@@ -159,6 +160,11 @@ func EnvRefs(c *Config) []string {
 	for _, t := range c.Targets {
 		for _, v := range []string{t.ID, t.Auth.Username, t.Auth.ClientID, t.Auth.Key, t.Auth.URL, t.Auth.Token} {
 			note(v)
+		}
+		for _, a := range t.Logins {
+			for _, v := range []string{a.Username, a.ClientID, a.Key, a.URL, a.Token} {
+				note(v)
+			}
 		}
 	}
 	for _, e := range c.Environments {

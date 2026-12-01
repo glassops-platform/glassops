@@ -105,6 +105,9 @@ func (app *App) runPipeline(ctx context.Context, g *globals, o *runOptions, name
 				on := ""
 				if s.Target != "" {
 					on = " logged in to " + s.Target
+					if s.Login != "" {
+						on += " as login " + s.Login
+					}
 				}
 				fmt.Fprintf(app.Stdout, "%2d. [%s] exec: sh -c %q%s (result exec.%d.json)\n", s.Index, s.When, s.Exec, on, s.ExecN)
 				continue
