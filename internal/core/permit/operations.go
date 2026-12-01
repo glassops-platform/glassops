@@ -34,15 +34,17 @@ func refuseKind(p Permit, want string) error {
 }
 
 // ForKind returns the config to sign or verify a PERMIT of the given kind with. For
-// KindOperations it is a copy with policy.permit.signing replaced by policy.operations.signing when
-// that is set, so operations can require Sigstore while deploys keep HMAC, or the reverse. For
-// any other kind, or when policy.operations.signing is not set, it returns cfg itself.
+// KindOperations it is a copy whose policy.permit takes the signing method, identity and issuer
+// from policy.operations where those are set (see config.Policy.OperationsPermit). Operations
+// can then require Sigstore while deploys keep HMAC, or the reverse, and a scheduled
+// operations workflow can carry its own identity. For any other kind, or when
+// policy.operations sets none of them, it returns cfg itself.
 func ForKind(cfg *config.Config, kind string) *config.Config {
-	if cfg == nil || kind != KindOperations || cfg.Policy.Operations.Signing == "" {
+	if cfg == nil || kind != KindOperations || !cfg.Policy.OperationsSigningOverride() {
 		return cfg
 	}
 	c := *cfg
-	c.Policy.Permit.Signing = cfg.Policy.Operations.Signing
+	c.Policy.Permit = cfg.Policy.OperationsPermit()
 	return &c
 }
 

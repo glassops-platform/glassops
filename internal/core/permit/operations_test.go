@@ -188,6 +188,16 @@ func TestForKind(t *testing.T) {
 		t.Fatal("ForKind changed the config it was given")
 	}
 	cfg.Policy.Operations.Signing = ""
+	// An operations identity alone is an override, and deploys keep theirs.
+	cfg.Policy.Permit.Identity = "deploy"
+	cfg.Policy.Operations.Identity = "keepalive"
+	if got := ForKind(cfg, KindOperations).Policy.Permit; got.Identity != "keepalive" || got.Signing != config.SigningHMAC {
+		t.Fatalf("operations signing %+v", got)
+	}
+	if ForKind(cfg, KindDeploy).Policy.Permit.Identity != "deploy" || cfg.Policy.Permit.Identity != "deploy" {
+		t.Fatal("ForKind changed the deploy identity")
+	}
+	cfg.Policy.Operations.Identity = ""
 	if ForKind(cfg, KindOperations) != cfg {
 		t.Fatal("with no policy.operations.signing the config is returned as is")
 	}

@@ -52,6 +52,9 @@ var (
 	// ErrNoRepository means there is no source repository to pin a signature to. It is a
 	// config error: set policy.permit.repository.
 	ErrNoRepository = errors.New("permit: sigstore verifying needs policy.permit.repository")
+	// ErrIdentityMismatch means gate signed, but the signature does not verify against the
+	// configured identity, issuer and repository. No PERMIT is written.
+	ErrIdentityMismatch = errors.New("permit: the signing workflow is not the configured identity")
 )
 
 // RepositoryEnv is the variable GitHub Actions sets to the running repository, as owner/name.
@@ -209,6 +212,13 @@ func (s *sigstoreSigner) Sign(canonical []byte) (string, error) {
 	if err := checkBundle(data); err != nil {
 		return "", fmt.Errorf("cosign sign-blob wrote a bundle GlassOps cannot read: %w", err)
 	}
+	// Check the new signature the way permit verify, deploy and an op step will, so a
+	// workflow that is not the configured identity stops here and not at the first deploy or
+	// scheduled run. The signature is already in the public log, but no PERMIT is written.
+	if err := s.verifyBundle(blob, bundle); err != nil {
+		return "", fmt.Errorf("%w: this job signed, but its certificate is not identity %s from issuer %s in repository %s, so the PERMIT would never verify. Run gate in the workflow the identity names, or change the identity: %v",
+			ErrIdentityMismatch, s.identity, s.issuer, s.repository, err)
+	}
 	return base64.StdEncoding.EncodeToString(data), nil
 }
 
@@ -236,6 +246,12 @@ func (s *sigstoreSigner) Verify(canonical []byte, value string) error {
 	if err := os.WriteFile(bundle, data, 0o600); err != nil {
 		return fmt.Errorf("write the bundle for cosign: %w", err)
 	}
+	return s.verifyBundle(blob, bundle)
+}
+
+// verifyBundle runs cosign verify-blob on the files blob and bundle, accepting only a
+// certificate for the configured identity, issuer and repository.
+func (s *sigstoreSigner) verifyBundle(blob, bundle string) error {
 	return s.run("verify-blob", "--bundle", bundle,
 		"--certificate-identity", s.identity,
 		"--certificate-oidc-issuer", s.issuer,

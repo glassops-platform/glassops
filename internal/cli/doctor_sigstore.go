@@ -18,18 +18,26 @@ func init() {
 	doctorExtras = append(doctorExtras, doctorSigstore)
 }
 
-// doctorSigstore checks what sigstore PERMIT signing needs when policy.permit.signing is
-// sigstore: cosign on PATH, a CI where sigstore works, the job's OIDC token on GitHub Actions,
-// an identity and issuer shaped like a GitHub workflow's (the reusable deploy workflow's when
-// the project calls it), and the source repository verifying pins. It is silent for hmac. It
+// doctorSigstore checks what sigstore PERMIT signing needs when deploys (policy.permit) or
+// declared operations (policy.operations) are signed with sigstore: cosign on PATH, a CI where
+// sigstore works, the job's OIDC token on GitHub Actions, an identity and issuer shaped like a
+// GitHub workflow's for each kind (the reusable deploy workflow's for deploys when the project
+// calls it), and the source repository verifying pins. It is silent when both use hmac. It
 // reads only whether the OIDC variables are set, never their values.
 func doctorSigstore(app *App, cfg *config.Config) []run.Check {
-	if permit.Method(cfg) != config.SigningSigstore {
+	deploy := permit.Method(cfg) == config.SigningSigstore
+	ops := len(cfg.Operations) > 0 && cfg.Policy.OperationsSigningMethod() == config.SigningSigstore
+	if !deploy && !ops {
 		return nil
 	}
-	return []run.Check{app.cosignCheck(), app.sigstoreCICheck(),
-		sigstoreIdentityCheck(cfg.Policy.Permit, reusableWorkflowRefs(projectDirOf(cfg))),
-		app.sigstoreRepositoryCheck(cfg.Policy.Permit)}
+	checks := []run.Check{app.cosignCheck(), app.sigstoreCICheck()}
+	if deploy {
+		checks = append(checks, sigstoreIdentityCheck("permit.identity", cfg.Policy.Permit, reusableWorkflowRefs(projectDirOf(cfg))))
+	}
+	if ops {
+		checks = append(checks, sigstoreIdentityCheck("operations.identity", cfg.Policy.OperationsPermit(), nil))
+	}
+	return append(checks, app.sigstoreRepositoryCheck(cfg.Policy.Permit))
 }
 
 // ReusableDeployWorkflow is the GlassOps reusable deploy workflow a consumer repository calls
@@ -133,8 +141,7 @@ func (app *App) sigstoreCICheck() run.Check {
 // GitHub Actions workflow certificate, which every signature would then fail to match. When
 // the project calls the reusable deploy workflow at refs, the identity must name that
 // workflow, because the certificate carries the called workflow, not the caller.
-func sigstoreIdentityCheck(p config.PermitSigning, refs []string) run.Check {
-	name := "permit.identity"
+func sigstoreIdentityCheck(name string, p config.PermitSigning, refs []string) run.Check {
 	var warn []string
 	if p.Issuer != permit.GitHubIssuer {
 		warn = append(warn, fmt.Sprintf("issuer is not %s", permit.GitHubIssuer))

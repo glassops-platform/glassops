@@ -25,8 +25,8 @@ type Operation struct {
 	ScheduleOK bool `yaml:"schedule_ok,omitempty" json:"schedule_ok,omitempty"`
 }
 
-// OperationsPolicy is policy.operations, the settings for an operations PERMIT. The signing
-// identity, issuer and repository are shared with every PERMIT under policy.permit.
+// OperationsPolicy is policy.operations, the settings for an operations PERMIT. The source
+// repository a Sigstore signature must come from is shared with deploys under policy.permit.
 type OperationsPolicy struct {
 	// TTL is how long an operations PERMIT stays valid, as a Go duration. Use TTLDuration to
 	// read it with the default applied.
@@ -34,6 +34,12 @@ type OperationsPolicy struct {
 	// Signing is hmac or sigstore. Empty means policy.permit.signing. Use
 	// Policy.OperationsSigningMethod to read it.
 	Signing string `yaml:"signing,omitempty" json:"signing,omitempty"`
+	// Identity and Issuer are the certificate identity and OIDC issuer a Sigstore signature on
+	// an operations PERMIT must carry. Each empty one means the value under policy.permit. A
+	// scheduled operations workflow is usually not the deploy workflow, and the deploy may run
+	// in the GlassOps reusable workflow, so the two kinds often need different identities.
+	Identity string `yaml:"identity,omitempty" json:"identity,omitempty"`
+	Issuer   string `yaml:"issuer,omitempty" json:"issuer,omitempty"`
 	// Branch is the default branch gate --ops requires when the CI does not report one. Use
 	// BranchName to read it with the default applied.
 	Branch string `yaml:"branch,omitempty" json:"branch,omitempty"`
@@ -98,6 +104,28 @@ func (p Policy) OperationsSigningMethod() string {
 	return p.Permit.Method()
 }
 
+// OperationsPermit returns the signing settings for an operations PERMIT: policy.permit with
+// the signing method, identity and issuer from policy.operations where those are set. The
+// repository always comes from policy.permit.
+func (p Policy) OperationsPermit() PermitSigning {
+	s := p.Permit
+	s.Signing = p.OperationsSigningMethod()
+	if p.Operations.Identity != "" {
+		s.Identity = p.Operations.Identity
+	}
+	if p.Operations.Issuer != "" {
+		s.Issuer = p.Operations.Issuer
+	}
+	return s
+}
+
+// OperationsSigningOverride reports whether policy.operations sets any signing setting, so
+// an operations PERMIT is signed or checked with settings that differ from policy.permit.
+func (p Policy) OperationsSigningOverride() bool {
+	o := p.Operations
+	return o.Signing != "" || o.Identity != "" || o.Issuer != ""
+}
+
 // OperationNames returns the names under operations, sorted.
 func (c *Config) OperationNames() []string { return sortedKeys(c.Operations) }
 
@@ -150,7 +178,7 @@ func checkOperations(c *Config) []string {
 		}
 	}
 
-	o, p := c.Policy.Operations, c.Policy.Permit
+	o, ops := c.Policy.Operations, c.Policy.OperationsPermit()
 	if o.TTL != "" {
 		d, err := time.ParseDuration(o.TTL)
 		switch {
@@ -161,13 +189,15 @@ func checkOperations(c *Config) []string {
 		}
 	}
 	switch o.Signing {
-	case "", SigningHMAC:
-	case SigningSigstore:
-		if p.Identity == "" || p.Issuer == "" {
-			add("policy.operations.signing: sigstore needs both identity and issuer under policy.permit")
-		}
+	case "", SigningHMAC, SigningSigstore:
 	default:
 		add("policy.operations.signing: %q is not hmac or sigstore", o.Signing)
+	}
+	switch {
+	case ops.Signing == SigningSigstore && (ops.Identity == "" || ops.Issuer == ""):
+		add("policy.operations: sigstore signing for operations needs an identity and an issuer, under policy.operations or policy.permit")
+	case ops.Signing != SigningSigstore && (o.Identity != "" || o.Issuer != ""):
+		add("policy.operations: identity and issuer apply only to sigstore, and operations are signed with %s. Set policy.operations.signing: sigstore or remove them", ops.Signing)
 	}
 	if o.Branch != "" && strings.ContainsAny(o.Branch, " \t\r\n") {
 		add("policy.operations.branch: %q is not a branch name", o.Branch)

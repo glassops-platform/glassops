@@ -128,7 +128,7 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 | `exec_commands_sha256` | the commands named with `--exec-command`, if any | the SHA-256 of each named operation's `run` text |
 | `operations` | absent | the operation names |
 | Lifetime | `policy.permit_ttl` | `policy.operations.ttl`, default 15 minutes |
-| Signing | `policy.permit.signing` | `policy.operations.signing` when set, else `policy.permit.signing` |
+| Signing | `policy.permit.signing`, `identity`, `issuer` | `policy.operations.signing`, `identity` and `issuer` where set, else the `policy.permit` values. The repository is shared |
 | Run from | any ref | the default branch only |
 | Approval | separation of duties, as configured | a `schedule_ok` operation is approved by the reviewed config. Any other operation needs the approval a deploy needs |
 
@@ -146,7 +146,7 @@ An operations PERMIT can never authorize a deploy. `deploy`, and an exec step th
 
 A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. Update the verifying side first.
 
-An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm.
+An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm. When the scheduled job is a different workflow from the deploy, also set `policy.operations.identity` to that workflow, see [`policy.operations`](config.md#policyoperations).
 
 Rego rules see `permit.kind` in the facts, `deploy` or `operations`, so a team can write rules of its own for operations.
 

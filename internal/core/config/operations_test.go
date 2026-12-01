@@ -94,7 +94,9 @@ func TestOperationsRefusals(t *testing.T) {
 		{"ttl too short", opsBase + "policy:\n  operations: { ttl: 10s }\n", "policy.operations.ttl: 10s is outside"},
 		{"ttl too long", opsBase + "policy:\n  operations: { ttl: 48h }\n", "policy.operations.ttl: 48h is outside"},
 		{"signing unknown", opsBase + "policy:\n  operations: { signing: pgp }\n", ""},
-		{"signing sigstore without identity", opsBase + "policy:\n  operations: { signing: sigstore }\n", "policy.operations.signing: sigstore needs both identity and issuer"},
+		{"signing sigstore without identity", opsBase + "policy:\n  operations: { signing: sigstore }\n", "sigstore signing for operations needs an identity and an issuer"},
+		{"sigstore with an identity and no issuer", opsBase + "policy:\n  operations: { signing: sigstore, identity: https://github.com/a/b/.github/workflows/k.yml@refs/heads/main }\n", "needs an identity and an issuer"},
+		{"identity with hmac", opsBase + "policy:\n  operations: { identity: https://github.com/a/b/.github/workflows/k.yml@refs/heads/main }\n", "identity and issuer apply only to sigstore, and operations are signed with hmac"},
 		{"branch with a space", opsBase + "policy:\n  operations: { branch: my branch }\n", "policy.operations.branch"},
 		{"unknown policy.operations key", opsBase + "policy:\n  operations: { retries: 3 }\n", ""},
 		{"old ops_ttl under policy.permit", opsBase + "policy:\n  permit: { ops_ttl: 20m }\n", "ops_ttl"},
@@ -154,5 +156,42 @@ func TestNoOperationsStillLoads(t *testing.T) {
 	}
 	if len(c.Operations) != 0 {
 		t.Fatalf("operations = %v", c.Operations)
+	}
+}
+
+// policy.operations.identity and issuer override policy.permit for operations only, each one
+// on its own, and the repository is always shared.
+func TestOperationsPermitIdentity(t *testing.T) {
+	const deployID = "https://github.com/glassops-platform/glassops/.github/workflows/glassops-deploy.yml@refs/tags/v1"
+	const opsID = "https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main"
+	c, err := Parse([]byte(opsBase + `policy:
+  permit:
+    signing: sigstore
+    identity: ` + deployID + `
+    issuer: https://token.actions.githubusercontent.com
+    repository: acme/app
+  operations:
+    identity: ` + opsID + `
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Policy.OperationsSigningOverride() {
+		t.Fatal("an operations identity is an override")
+	}
+	o := c.Policy.OperationsPermit()
+	if o.Signing != SigningSigstore || o.Identity != opsID || o.Issuer != "https://token.actions.githubusercontent.com" || o.Repository != "acme/app" {
+		t.Fatalf("operations signing %+v", o)
+	}
+	if c.Policy.Permit.Identity != deployID {
+		t.Fatalf("deploy identity changed to %s", c.Policy.Permit.Identity)
+	}
+	// With nothing under policy.operations, operations sign exactly as deploys do.
+	c, err = Parse([]byte(opsBase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Policy.OperationsSigningOverride() || c.Policy.OperationsPermit() != (PermitSigning{Signing: SigningHMAC}) {
+		t.Fatalf("defaults: override %v, %+v", c.Policy.OperationsSigningOverride(), c.Policy.OperationsPermit())
 	}
 }

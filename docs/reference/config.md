@@ -128,12 +128,14 @@ policy:
 
 #### `policy.operations`
 
-These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops-gate). The calendar itself stays in `windows` and `blackouts`, and these switches say whether it applies to operations. The Sigstore `identity`, `issuer` and `repository` come from `policy.permit`.
+These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops-gate). The calendar itself stays in `windows` and `blackouts`, and these switches say whether it applies to operations. The Sigstore `repository` always comes from `policy.permit`.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `window` is on |
-| `signing` | the value of `policy.permit.signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs `identity` and `issuer` under `policy.permit`. An HMAC PERMIT is then refused. Deploys keep using `policy.permit.signing` |
+| `signing` | the value of `policy.permit.signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs an identity and an issuer, here or under `policy.permit`. An HMAC PERMIT is then refused. Deploys keep using `policy.permit.signing` |
+| `identity` | the value of `policy.permit.identity` | The certificate identity a Sigstore operations PERMIT must carry. Set it when operations are signed in a different workflow from deploys, such as a scheduled workflow, because one identity names one workflow. Refused when operations are signed with HMAC |
+| `issuer` | the value of `policy.permit.issuer` | The OIDC issuer for `identity`. Refused when operations are signed with HMAC |
 | `branch` | `main` | The branch an operations run must be on, used only when the CI does not report the repository's default branch. GitHub Actions and GitLab report it |
 | `window` | `false` | Whether the `window` rule applies to operations. A heartbeat at 3am is normal, so it does not by default |
 | `blackout` | `true` | Whether the `blackout` rule applies to operations. A freeze should stop writes |
@@ -141,13 +143,17 @@ These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops
 ```yaml
 policy:
   permit:
-    identity: https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main
+    signing: sigstore
+    identity: https://github.com/glassops-platform/glassops/.github/workflows/glassops-deploy.yml@refs/tags/v1
     issuer: https://token.actions.githubusercontent.com
+    repository: acme/app
   operations:
     ttl: 10m
-    signing: sigstore
+    identity: https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main
     blackout: true
 ```
+
+Here deploys run in the GlassOps reusable workflow and operations run in the project's own scheduled workflow, so each kind names its own identity. Both are pinned to `acme/app`.
 
 ### `operations`
 

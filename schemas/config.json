@@ -155,7 +155,7 @@
           }
         },
         "operations": {
-          "description": "Settings for an operations PERMIT, made by gate --ops. Signing identity, issuer and repository come from permit.",
+          "description": "Settings for an operations PERMIT, made by gate --ops. The repository a signature must come from is permit.repository.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -167,6 +167,16 @@
             "signing": {
               "description": "How an operations PERMIT is signed. Empty means the same as permit.signing.",
               "enum": ["hmac", "sigstore"]
+            },
+            "identity": {
+              "description": "The certificate identity a sigstore operations PERMIT must carry, usually the scheduled workflow. Empty means permit.identity.",
+              "type": "string",
+              "minLength": 1
+            },
+            "issuer": {
+              "description": "The OIDC issuer for identity. Empty means permit.issuer.",
+              "type": "string",
+              "minLength": 1
             },
             "branch": {
               "description": "The default branch gate --ops requires when the CI does not report one. Default main.",

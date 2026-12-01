@@ -49,6 +49,8 @@ v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.
 | The [Dev Hub reserve](cli.md#glassops-env-create) check in `env create`, set with `environments.<name>.reserve.api_requests` | v1.3.0-rc.1 |
 | [Operations](config.md#operations): the `operations` block, [`policy.operations`](config.md#policyoperations), [`gate --ops`](permit-and-rules.md#operations-permit), `op` on exec steps, and `deploy` refusing an operations PERMIT | v1.3.0-rc.1 |
 | `permit.kind` in the facts document, `deploy` or `operations`, for [Rego rules](rego-rules.md) | v1.3.0-rc.1 |
+| `policy.operations.identity` and `issuer`, so operations signed with Sigstore in their own workflow verify | v1.3.0-rc.1 |
+| `gate` refusing to sign with Sigstore when its own signature would not verify against the configured identity, issuer and repository | v1.3.0-rc.1 |
 
 ## Release tags
 
