@@ -445,12 +445,7 @@
             "op": { "$ref": "#/$defs/name" }
           },
           "if": { "properties": { "step": { "const": "exec" } } },
-          "then": {
-            "oneOf": [
-              { "required": ["run"], "not": { "required": ["op"] } },
-              { "required": ["op"], "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }] } }
-            ]
-          },
+          "then": { "anyOf": [{ "required": ["run"] }, { "required": ["op"] }] },
           "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }, { "required": ["op"] }] } }
         }
       ]
