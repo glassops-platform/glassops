@@ -31,13 +31,13 @@
         "husky": "^9.1.7",
         "prettier": "^3.10.1",
         "prettier-plugin-apex": "^2.4.0",
-        "secretlint": "^14.0.1",
+        "secretlint": "^14.1.0",
         "shx": "^0.4.0"
     },
     "author": "Ryan Bumstead",
     "license": "Apache-2.0",
     "dependencies": {
         "fast-levenshtein": "^3.0.0",
-        "ignore": "^7.0.16"
+        "ignore": "^7.0.17"
     }
 }
