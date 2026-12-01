@@ -107,7 +107,8 @@ Reads the change set, the earlier results in the results directory and the CI co
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--target` | | Target name from `glassops.yaml` (required) |
+| `--target` | | Target name from `glassops.yaml`. Required unless `--ops` is given |
+| `--ops` | | Operation names from `operations` in `glassops.yaml`, comma separated or repeated. Makes an [operations PERMIT](permit-and-rules.md#operations-permit) with no plan. See below |
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--permit` | `<dir>/.glassops/permit.json` | Where the PERMIT is written |
 | `--no-connect` | `false` | Do not log in. The PERMIT records the configured Id and the kind the guard requires for the tier, and the `guard` check is `skipped` |
@@ -118,15 +119,25 @@ When the target's tier has deploy windows and the gate's clock is inside one, th
 
 A blackout shortens the PERMIT too. When a blackout that covers the target's tier has not ended by today (UTC), the PERMIT expires when it begins, at 00:00 UTC on its first day, if that is before the TTL and before any window end. A PERMIT issued before a blackout can never be valid inside it. An ephemeral target is not checked against blackouts, so its PERMIT is not shortened. `deploy` needs no separate blackout check, because the config is bound by hash and the expiry is checked at deploy.
 
+**`gate --ops`.** A mode of `gate` for production commands that are not a deploy, such as a heartbeat query or a cache refresh. `glassops gate --ops heartbeat,unfreeze-owner` issues one PERMIT, of kind `operations`, for the named operations. It needs no plan, and the PERMIT binds the SHA-256 of each operation's `run` text in `exec_commands_sha256`. The operations must be declared under `operations` in the `glassops.yaml` at the commit being run, and must all be on one target. `--target` is optional with `--ops`, and when given it must be that target. `--ops` cannot be combined with `--plan`, `--deploy-command` or `--exec-command`. It logs in to the target with its default login and runs the [guard](#the-guard), unless `--no-connect` is set. Then:
+
+1. The run must be on the default branch. On GitHub Actions the default branch is `repository.default_branch` in the event payload file (`GITHUB_EVENT_PATH`), which needs no API call. On GitLab it is `CI_DEFAULT_BRANCH`. Anywhere else, or when the CI reports none, it is `policy.permit.operations_branch`, which defaults to `main`. A pull request, a tag or another branch is denied.
+2. Git `HEAD` must be the run's commit and no tracked file may be modified, the same tree check `deploy` makes. `glassops.yaml` must be committed.
+3. The rules `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are recorded as skipped with the detail `operations PERMIT, no plan`. The `blackout` rule runs unless `policy.permit.operations_blackout` is `false`. The `window` rule runs only when `policy.permit.operations_window` is `true`.
+4. Separation of duties. When every named operation has `schedule_ok: true`, the reviewed config on the default branch is the approval. The PERMIT records `separation_of_duties.mode` as `reviewed_config`, with the mechanism `config_commit:<sha>`, the commit that last changed `glassops.yaml`. An operation without `schedule_ok` needs the same approval evidence a deploy needs, so `policy.rules.separation_of_duties` applies to it.
+5. The PERMIT lives `policy.permit.ops_ttl` (default 15 minutes), shortened to a blackout start when the blackout rule applies and to the window end when the window rule applies. It is signed with `policy.permit.operations_signing` when that is set, else with `policy.permit.signing`.
+
+A target of tier `ephemeral` is refused, because operations are for long lived orgs. A name that is not declared, operations on different targets and a flag that belongs to a plan based gate are exit 2 and write no PERMIT. A run off the default branch, a modified tree, a blackout or a failed guard write a signed PERMIT that denies, with exit 1. `deploy` refuses an operations PERMIT by name before it logs in. See [Operations PERMIT](permit-and-rules.md#operations-permit).
+
 Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then it needs a GitHub Actions job with `id-token: write` and `cosign` instead, see [Sigstore signing](sigstore-signing.md). With `policy.rego` set it also runs your [Rego rules](rego-rules.md) with `opa`. Reads `.glassops/plan.json`, `.glassops/results/plan.json` and `.glassops/results/validate.json` when they exist, and the CI context. Writes `.glassops/permit.json`, `.glassops/facts.json` and `.glassops/results/gate.json`.
 
 | Exit | When |
 |---|---|
 | `0` | The PERMIT allows the deploy |
 | `1` | Policy denies the deploy. The signed PERMIT is still written |
-| `2` | `GLASSOPS_PERMIT_KEY` is missing or unusable, the plan file is missing or unreadable, the target is not in the config, or evidence could not be gathered. A missing key, plan or target writes no PERMIT. Evidence that could not be gathered writes a signed PERMIT that denies |
+| `2` | `GLASSOPS_PERMIT_KEY` is missing or unusable, the plan file is missing or unreadable, the target is not in the config, or evidence could not be gathered. A missing key, plan or target writes no PERMIT. Evidence that could not be gathered writes a signed PERMIT that denies. With `--ops`, an operation that is not declared, operations on different targets, a tier `ephemeral` target and a plan flag also exit 2 and write no PERMIT |
 
-Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` was given.
+Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` or `--ops` was given. With `--ops` there are also `gate.kind` (`operations`) and `gate.operations`. The facts document carries `permit_kind` (`deploy` or `operations`), which a [Rego rule](rego-rules.md) can read.
 
 ### `glassops permit verify`
 
