@@ -131,6 +131,11 @@ func (app *App) permitVerify(g *globals, o *permitVerifyOptions) error {
 	}
 	res.Facts["permit.id"] = p.ID
 	res.Facts["permit.expires_at"] = p.ExpiresAt.UTC()
+	if vr := p.ValidateResult; vr != nil {
+		// Identifiers only. The signature check below decides whether the record is trusted.
+		res.Facts["permit.validate_result.status"] = vr.Status
+		res.Facts["permit.validate_result.matches"] = vr.Matches
+	}
 
 	if err := providers.CheckDigest(g.dir, cs); err != nil {
 		res.AddCheck("plan", run.StatusFail, err.Error())
