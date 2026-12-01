@@ -120,4 +120,21 @@ How `run` treats the steps:
 - **Stale results.** A real run first removes `run.json` and the glassops result files left in the results directory by an earlier run, and keeps everything else. A `report` step cannot read an old run as evidence for this one.
 - **Cancel.** Ctrl+C or SIGTERM stops the current step, skips the rest, and still runs the `when: always` steps. The run exits at least 2.
 
+**A scheduled operation.** A production job that is not a deploy, such as a heartbeat, has no plan. Declare the command under `operations`, issue an [operations PERMIT](../reference/permit-and-rules.md#operations-permit) with `gate --ops`, then name the operation in an exec step:
+
+```yaml
+operations:
+  heartbeat:
+    target: prod
+    run: node scripts/heartbeat.js
+    schedule_ok: true
+pipelines:
+  keepalive:
+    - gate --ops heartbeat
+    - step: exec
+      op: heartbeat
+```
+
+The pipeline has no `plan` step, and it runs from a schedule on the default branch. The `op` step takes its target, command and login from the operation and refuses to run unless the PERMIT from the step before lists that operation. See [`glassops run`](../reference/cli.md#glassops-run) for what it checks.
+
 A created environment is used automatically by later steps. `env create` writes `.glassops/env/ephemeral/env.json` and a login file, and `validate --target ephemeral` finds them. See [`env create`](../reference/cli.md#glassops-env-create).

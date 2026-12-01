@@ -336,7 +336,7 @@ glassops run deploy --dry-run
 |---|---|---|
 | `--dry-run` | `false` | Print the steps and the global flags each one gets. Runs nothing and removes nothing |
 
-A step is a glassops command line such as `validate --target prod`, or a map with `step`, `when` and, for an `exec` step, `run`.
+A step is a glassops command line such as `validate --target prod`, or a map with `step`, `when` and, for an `exec` step, `run` (with optional `target` and `login`) or `op`.
 
 **When a step runs.** `when` decides what happens after an earlier step failed.
 
@@ -361,6 +361,14 @@ A step has failed when its exit code is not 0. After a `plan` step that exits 0,
 An exec step can also set `login` to one of the [named logins](config.md#targets) of its target, for a project that signs in to one org as more than one user. Step 2 then logs in with that login's `auth` instead of the target's own, and everything else is the same: the guard checks the target's own org Id, the PERMIT check and the output masking do not change, and the PERMIT binds the choice through the config hash.
 
 The result `exec.<n>.json` also has the checks `permit`, `tree`, `guard` and `revoke`, and the facts `exec.target`, `exec.tier`, `exec.session`, `exec.permit_id` and `exec.token_revoked`. A step with `login` also has the fact `exec.login`, the login's name. It is absent for the default login, and never holds a user name, key, token or URL. A refusal is an error (exit 2) and runs nothing. A provider that cannot hand out a session, such as `exec`, refuses a step with a target.
+
+**Operation steps.** An exec step with `op: <name>` runs an [operation](config.md#operations) declared under `operations` in `glassops.yaml`. The step takes `target`, `run` and `login` from the operation, so it cannot set them itself, and it runs through the same session path as an exec step with a target (login, guard, masking, process group, token revoke, session directory removed). Its permit check differs from a plain exec step:
+
+1. Before any login, it reads `.glassops/permit.json` and requires an [operations PERMIT](permit-and-rules.md#operations-permit) made by [`gate --ops`](#glassops-gate) that lists this operation and the SHA-256 of its `run` text, for this target, commit and config, and not expired. The PERMIT is checked with `policy.permit.operations_signing` when that is set, else `policy.permit.signing`, and its lifetime may not exceed `policy.permit.ops_ttl`. It reads no plan, so a pipeline made only of operations needs no `plan` step and runs with no plan file.
+2. It checks that the working tree is the PERMIT's commit with no tracked file modified, as a plain exec step does.
+3. An operation on a target of tier `ephemeral` is refused, because `gate --ops` issues no PERMIT for that tier.
+
+A step is refused, as an error (exit 2) that runs nothing and logs in nowhere, when there is no PERMIT, the PERMIT is a deploy PERMIT, its signature, target, commit, config hash, operation name or command digest do not match, it has expired, or the tree check fails. An operation name that is not declared fails when the config loads. A plain exec step with `run` and `target` keeps its rules above and refuses an operations PERMIT by name. The result `exec.<n>.json` has the same checks and facts as an exec step with a target, plus the facts `exec.op` (the operation's name) and `exec.permit_kind` (`operations`). `exec.run` holds the operation's command. With `--dry-run` the step prints as `exec: operation <name>` with the command, the target and the login.
 
 **Global flags.** Every glassops step receives this run's `--dir`, `--config`, `--results-dir` and `--ci`, so all steps read one project and write to one results directory.
 
