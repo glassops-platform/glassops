@@ -30,6 +30,7 @@ func newDoctorCommand(app *App, g *globals) *cobra.Command {
 		Long: "doctor checks that this project is ready for glassops:\n" +
 			"  - glassops.yaml (when present) against the schema and its rules\n" +
 			"  - the provider and the tools it needs, with their versions\n" +
+			"  - each sf plugin under tools.sf.plugins, installed against configured\n" +
 			"  - that the checkout is not shallow, which silently empties a delta\n" +
 			"  - that every $VAR the config refers to is set (presence only, never values)\n" +
 			"With --auth it also logs in to each target (or only --target) and runs the org Id\n" +
@@ -131,7 +132,12 @@ func (app *App) doctor(ctx context.Context, g *globals, o *doctorOptions) error 
 		}
 	}
 
-	// 4a. Checks other files register.
+	// 4a. The sf plugins tools.sf.plugins lists, installed against configured.
+	if cfg != nil {
+		app.doctorPlugins(res, cfg, p)
+	}
+
+	// 4b. Checks other files register.
 	if cfg != nil {
 		for _, extra := range doctorExtras {
 			for _, ch := range extra(app, cfg) {

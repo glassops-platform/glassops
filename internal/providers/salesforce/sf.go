@@ -41,7 +41,7 @@ type Exec func(ctx context.Context, c Cmd) (Output, error)
 func osExec(ctx context.Context, c Cmd) (Output, error) {
 	cmd := exec.CommandContext(ctx, c.Name, c.Args...)
 	cmd.Dir = c.Dir
-	cmd.Env = unsetEnv(mergeEnv(os.Environ(), c.Env), c.Unset)
+	cmd.Env = childEnv(c)
 	if c.Stdin != nil {
 		cmd.Stdin = bytes.NewReader(c.Stdin)
 	}
@@ -61,6 +61,26 @@ func osExec(ctx context.Context, c Cmd) (Output, error) {
 		return out, fmt.Errorf("run %s: %w", c.Name, err)
 	}
 	return out, nil
+}
+
+// ProtectedEnv names the variables no program the provider runs may see: the PERMIT key and
+// the two GitHub Actions variables that let a job request an OIDC token, which Sigstore signing
+// uses. An sf plugin can run code on every sf command, so neither must reach it.
+var ProtectedEnv = []string{"GLASSOPS_PERMIT_KEY", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"}
+
+// childEnv is the environment c runs with: the process environment with c.Env applied, then
+// c.Unset and ProtectedEnv removed.
+func childEnv(c Cmd) []string {
+	unset := append(append([]string{}, c.Unset...), ProtectedEnv...)
+	return unsetEnv(mergeEnv(os.Environ(), c.Env), unset)
+}
+
+// runTool runs a tool check command with the process environment less ProtectedEnv and returns
+// its stdout.
+func runTool(name string, args ...string) ([]byte, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Env = unsetEnv(os.Environ(), ProtectedEnv)
+	return cmd.Output()
 }
 
 // mergeEnv returns base with extra applied. Keys compare case-insensitively on Windows,

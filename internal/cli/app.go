@@ -40,6 +40,11 @@ func NewApp(version string) *App {
 		Run: func(dir, name string, args ...string) ([]byte, error) {
 			cmd := exec.Command(name, args...)
 			cmd.Dir = dir
+			if name == "sf" {
+				// An sf plugin's hooks run on every sf command, so sf never sees the PERMIT
+				// key or the OIDC token request variables.
+				cmd.Env = withoutProtectedEnv(os.Environ())
+			}
 			return cmd.Output()
 		},
 		// exec comes after Salesforce and is never detected, only chosen by provider: exec.

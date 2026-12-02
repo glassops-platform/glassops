@@ -4,7 +4,7 @@ This page describes how a GlassOps release is cut, which image tags exist, and h
 
 ## What is in which release
 
-v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0 and v1.2.0 are minor releases. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1 and v1.2.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything up to v1.2.0 in it is in v1.2.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.2.0 too. The rows for v1.3.0-rc.1 are in that prerelease and come to a final release with v1.3.0.
+v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0 and v1.2.0 are minor releases. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1 and v1.2.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything up to v1.2.0 in it is in v1.2.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.2.0 too. The rows for v1.3.0-rc.1 are in that prerelease and come to a final release with v1.3.0. The rows for v1.4.0-rc.1 are not released yet and come with that prerelease.
 
 | Command or feature | First release |
 |---|---|
@@ -52,6 +52,10 @@ v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.
 | `policy.operations.identity` and `issuer`, so operations signed with Sigstore in their own workflow verify | v1.3.0-rc.1 |
 | `gate` refusing to sign with Sigstore when its own signature would not verify against the configured identity, issuer and repository | v1.3.0-rc.1 |
 | The Salesforce community plugin (`sf community publish`) installed in the `glassops` image, so an exec step never installs it on first use | v1.3.0-rc.1 |
+| [Operation params](config.md#operation-params): a list `run` that runs with no shell, `params` with `enum`, `pattern`, `file` and `default`, and `gate --ops --param` | v1.4.0-rc.1 |
+| `operation_params` in the [PERMIT](permit-and-rules.md#param-values), the `argv:v1` digest of a list `run`, the `permit.params.<operation>.<param>` facts, and the values in the PR comment and `permit verify` | v1.4.0-rc.1 |
+| [`glassops op`](cli.md#glassops-op), to run one operation that `gate --ops` has already allowed | v1.4.0-rc.1 |
+| [`tools.sf.plugins`](config.md#tools) at exact versions, [`glassops setup`](cli.md#glassops-setup) to install them, `doctor` reporting their versions, and steps with a target refusing when one is missing | v1.4.0-rc.1 |
 
 ## Release tags
 

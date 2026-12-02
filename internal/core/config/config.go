@@ -41,6 +41,8 @@ type Config struct {
 	Exec      Exec      `yaml:"exec,omitempty" json:"exec,omitempty"`
 	Telemetry Telemetry `yaml:"telemetry,omitempty" json:"telemetry,omitempty"`
 	Report    Report    `yaml:"report,omitempty" json:"report,omitempty"`
+	// Tools lists what glassops setup installs, such as sf plugins at exact versions.
+	Tools Tools `yaml:"tools,omitempty" json:"tools,omitzero"`
 }
 
 // Modes for verify.foreign_deploys and verify.flows.

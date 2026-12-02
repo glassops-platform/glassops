@@ -97,8 +97,13 @@ type Permit struct {
 	ExecCommandsSHA256 []string `json:"exec_commands_sha256,omitempty"`
 	// Operations names the operations an operations PERMIT was issued for, sorted. It is
 	// evidence. The command digests above are what bind.
-	Operations []string    `json:"operations,omitempty"`
-	Validation *Validation `json:"validation,omitempty"`
+	Operations []string `json:"operations,omitempty"`
+	// OperationParams records, for each operation whose run takes params, the value gate bound
+	// for each param, and for a file param the file's blob at the commit. The exec step reads
+	// the values from here, never from flags, and rebuilds the command its digest above binds.
+	// A reader older than v1.4 refuses a PERMIT that carries it.
+	OperationParams map[string]map[string]ParamValue `json:"operation_params,omitempty"`
+	Validation      *Validation                      `json:"validation,omitempty"`
 	// ValidateResult records the validate result gate read for this run, whatever it said, so
 	// the evidence shows which validation stood behind the decision. It is absent when gate
 	// read none. A reader older than v1.3 refuses a PERMIT that carries it.
@@ -265,6 +270,9 @@ func Verify(p Permit, s Signer, want Expect) error {
 	}
 	if err := verifyEnvelope(p, s, want); err != nil {
 		return err
+	}
+	if len(p.OperationParams) > 0 {
+		return fmt.Errorf("%w: a deploy permit records no operation params, and this one does", ErrMismatch)
 	}
 	for _, c := range []struct{ name, got, want string }{
 		{"commit", p.Commit, want.Commit},

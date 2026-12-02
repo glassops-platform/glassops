@@ -32,6 +32,7 @@ const (
 	opsNoPlanDetail   = "operations PERMIT, no plan"
 	configCommitMech  = "config_commit"
 	gateOpsFlagDetail = "--ops makes an operations PERMIT and reads no plan, so it cannot be combined with --plan, --deploy-command or --exec-command"
+	gateParamDetail   = "--param gives a value to an operation, so it needs --ops"
 )
 
 // opsSkip is a rule that is not part of an operations PERMIT. It records a skipped result so the
@@ -171,6 +172,17 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		return stop("ops", fmt.Errorf("target %s is tier %s. Operations are for long lived targets, and an ephemeral target needs no PERMIT", targetName, guard.TierEphemeral))
 	}
 
+	// Each value is checked against its limits before any rule runs, and a bad or missing one
+	// stops gate here, with no PERMIT written.
+	given, err := parseParamFlags(o.params, names)
+	if err != nil {
+		return stop("params", err)
+	}
+	bindings, err := app.bindOperations(g, cfg, names, given, strings.TrimSpace(c.Context().SHA))
+	if err != nil {
+		return stop("params", err)
+	}
+
 	signer, err := permit.SignerFor(permit.ForKind(cfg, permit.KindOperations), permit.Keys{
 		HMACKey: func() ([]byte, error) { return gateHMACKey(app.Getenv(permit.KeyEnv)) },
 		NewHMAC: gateSigner,
@@ -185,18 +197,21 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		gr.evidenceFail("commit", "the CI reported no commit, so the PERMIT cannot be bound to one")
 	}
 	reviewedOnly := true
-	var execDigests []string
 	for _, n := range names {
-		op := cfg.Operations[n]
-		if !op.ScheduleOK {
+		if !cfg.Operations[n].ScheduleOK {
 			reviewedOnly = false
 		}
-		execDigests = append(execDigests, op.Run)
 	}
-	execSHAs := permit.ExecCommandDigests(execDigests)
+	execSHAs := execDigests(bindings)
+	opParams := operationParams(bindings)
 
 	gr.doc.Set(factPermitKind, permit.KindOperations)
 	gr.doc.Set(factOpsNames, names)
+	for op, ps := range opParams {
+		for name, v := range ps {
+			gr.doc.Set(factPermitParams+op+"."+name, v.Value)
+		}
+	}
 	tgt, guardCheck, _ := gr.targetFacts(ctx, t, o.noConnect)
 	// The API is read only for approval evidence, which an operation that every reviewed
 	// config approves does not need.
@@ -204,6 +219,18 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 
 	checks := []policy.Result{guardCheck}
 	allow := guardCheck.Outcome != policy.Fail
+	// The exact argument list of each list run goes into the signed checks, so whoever reads
+	// the PERMIT or the report sees what will run.
+	for _, b := range bindings {
+		if b.cmd.Argv == nil {
+			continue
+		}
+		detail := "runs " + argvText(b.cmd.Argv) + " as an argument list, with no shell"
+		if len(b.params) > 0 {
+			detail += ", with " + paramsText(b.params)
+		}
+		checks = append(checks, policy.Result{Rule: "command." + b.name, Outcome: policy.Pass, Detail: detail})
+	}
 
 	branchCheck, branch := app.opsBranchCheck(cfg, cictx)
 	gr.doc.Set(factOpsBranch, branch)
@@ -271,6 +298,7 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		ConfigSHA256:       loaded.SHA256(),
 		ExecCommandsSHA256: execSHAs,
 		Operations:         names,
+		OperationParams:    opParams,
 		Checks:             checks,
 	}
 	if p.ID == "" {
@@ -300,6 +328,9 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	res.Facts["gate.expires_at_window_end"] = capped
 	res.Facts["gate.expires_at_blackout_start"] = blackoutCapped
 	res.Facts["gate.exec_commands_sha256"] = execSHAs
+	if pp := plainParams(opParams); pp != nil {
+		res.Facts["gate.operation_params"] = pp
+	}
 	verdict := "deny"
 	if allow {
 		verdict = "allow"
@@ -505,15 +536,15 @@ func (app *App) permitVerifyOps(g *globals, o *permitVerifyOptions, res *run.Res
 			return app.finish(res, c, g)
 		}
 		err := permit.VerifyOperations(p, signer, permit.ExpectOps{
-			TargetName:        o.target,
-			TargetID:          proj.provider.CanonicalID(t.ID),
-			CanonicalID:       proj.provider.CanonicalID,
-			Commit:            commit,
-			ConfigSHA256:      loaded.SHA256(),
-			Operation:         name,
-			ExecCommandSHA256: permit.ExecCommandDigest(op.Run),
-			Now:               app.Now(),
-			MaxTTL:            proj.cfg.Policy.Operations.TTLDuration(),
+			TargetName:      o.target,
+			TargetID:        proj.provider.CanonicalID(t.ID),
+			CanonicalID:     proj.provider.CanonicalID,
+			Commit:          commit,
+			ConfigSHA256:    loaded.SHA256(),
+			Operation:       name,
+			OperationConfig: &op,
+			Now:             app.Now(),
+			MaxTTL:          proj.cfg.Policy.Operations.TTLDuration(),
 		})
 		if err != nil {
 			if isPermitRefusal(err) {
@@ -523,7 +554,21 @@ func (app *App) permitVerifyOps(g *globals, o *permitVerifyOptions, res *run.Res
 			return stop("permit", err)
 		}
 	}
-	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("operations permit %s allows %s on %s until %s", p.ID, strings.Join(p.Operations, ", "), o.target, p.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z")))
+	allows := strings.Join(p.Operations, ", ")
+	if pp := plainParams(p.OperationParams); pp != nil {
+		res.Facts["permit.params"] = pp
+		var parts []string
+		for _, name := range p.Operations {
+			op := proj.cfg.Operations[name]
+			if cmd, err := permit.ResolveOperation(op, p.OperationParams[name]); err == nil && cmd.Argv != nil {
+				parts = append(parts, fmt.Sprintf("%s (%s) as %s", name, paramsText(p.OperationParams[name]), argvText(cmd.Argv)))
+				continue
+			}
+			parts = append(parts, name)
+		}
+		allows = strings.Join(parts, ", ")
+	}
+	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("operations permit %s allows %s on %s until %s", p.ID, allows, o.target, p.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z")))
 	return app.finish(res, c, g)
 }
 

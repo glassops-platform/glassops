@@ -17,6 +17,7 @@ import (
 	"github.com/glassops-platform/glassops/internal/ci"
 	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
+	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/pipeline"
 	"github.com/glassops-platform/glassops/internal/core/redact"
 	"github.com/glassops-platform/glassops/internal/core/run"
@@ -197,6 +198,12 @@ func describeOp(cfg *config.Config, name string) string {
 		return " (not declared in operations)"
 	}
 	d := fmt.Sprintf(": sh -c %q logged in to %s", op.Run, op.Target)
+	if op.IsList() {
+		d = fmt.Sprintf(": argv %s logged in to %s", argvText(op.Argv), op.Target)
+		if names := sortedNames(op.Params); len(names) > 0 {
+			d = fmt.Sprintf(": argv %s, values from the PERMIT for %s, logged in to %s", argvText(op.Argv), strings.Join(names, ", "), op.Target)
+		}
+	}
 	if op.Login != "" {
 		d += " as login " + op.Login
 	}
@@ -264,6 +271,12 @@ func (app *App) execStep(ctx context.Context, g *globals, c ci.CI, s pipeline.St
 	res := run.New(step, app.Now)
 	res.Facts["exec.index"] = s.Index
 	path := filepath.Join(g.results(), step+".json")
+	return app.runExec(ctx, g, c, s, res), path
+}
+
+// runExec runs the command of an exec step, or of the operation an op step or glassops op
+// names, and writes res. It returns the exit code.
+func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Step, res *run.Result) int {
 	if s.Op != "" {
 		// An op step takes its target, command and login from operations.<name>. From here
 		// it runs the same path as a step that names a target, under an operations PERMIT.
@@ -271,19 +284,26 @@ func (app *App) execStep(ctx context.Context, g *globals, c ci.CI, s pipeline.St
 		resolved, err := app.resolveOp(g, s)
 		if err != nil {
 			res.AddCheck("operation", run.StatusError, err.Error())
-			return app.finishCode(res, c, g), path
+			return app.finishCode(res, c, g)
 		}
 		s = resolved
 	}
-	res.Facts["exec.run"] = s.Exec
+	// The label names the command in check details: the run text, or the operation's name for
+	// a list run, whose arguments are known only once its PERMIT is read.
+	label := s.Exec
+	if label == "" {
+		label = "operation " + s.Op
+	} else {
+		res.Facts["exec.run"] = s.Exec
+	}
 
 	results, err := filepath.Abs(g.results())
 	if err == nil {
 		err = os.MkdirAll(results, 0o755)
 	}
 	if err != nil {
-		res.AddCheck("command", run.StatusError, fmt.Sprintf("%s: results dir: %v", s.Exec, err))
-		return app.finishCode(res, c, g), path
+		res.AddCheck("command", run.StatusError, fmt.Sprintf("%s: results dir: %v", label, err))
+		return app.finishCode(res, c, g)
 	}
 	// The exec step sees the process environment, not app.Getenv, because App has no way
 	// to list the environment. Tests replace shellRunner instead.
@@ -291,14 +311,26 @@ func (app *App) execStep(ctx context.Context, g *globals, c ci.CI, s pipeline.St
 	runner := shellRunner
 	var stdout, stderr io.Writer = app.Stdout, app.Stderr
 	var afterCommand func()
+	var argv []string
 	if s.Target != "" {
 		ss, err := app.execSession(ctx, g, c, s, res)
 		if err != nil {
-			return app.finishCode(res, c, g), path
+			return app.finishCode(res, c, g)
+		}
+		if ss.op != nil {
+			if len(ss.op.params) > 0 {
+				res.Facts["op.params"] = permit.Values(ss.op.params)
+			}
+			if ss.op.cmd.Argv != nil {
+				argv = ss.op.cmd.Argv
+				label = argvText(argv)
+				res.Facts["exec.argv"] = argv
+				res.Facts["exec.argv_sha256"] = ss.op.cmd.Digest
+			}
 		}
 		defer func() { _ = ss.sess.Close() }()
 		// The session's variables come last, so they win over any the job already set.
-		env = append(withoutPermitKey(env), ss.env...)
+		env = append(withoutProtectedEnv(env), ss.env...)
 		ow, ew := redact.NewLineWriter(app.Stdout), redact.NewLineWriter(app.Stderr)
 		stdout, stderr = ow, ew
 		// After the command, whatever its exit: flush the masked output, then end the token
@@ -310,17 +342,23 @@ func (app *App) execStep(ctx context.Context, g *globals, c ci.CI, s pipeline.St
 		}
 		runner = sessionShellRunner
 	}
-	code, err := runner(ctx, g.dir, env, s.Exec, stdout, stderr)
+	var code int
+	if argv != nil {
+		// A list run goes to the program as an argument list. No shell reads the values.
+		code, err = sessionArgvRunner(ctx, g.dir, env, argv, stdout, stderr)
+	} else {
+		code, err = runner(ctx, g.dir, env, s.Exec, stdout, stderr)
+	}
 	if afterCommand != nil {
 		afterCommand()
 	}
 	if err != nil {
-		res.AddCheck("command", run.StatusError, fmt.Sprintf("%s: %v", s.Exec, err))
-		return app.finishCode(res, c, g), path
+		res.AddCheck("command", run.StatusError, fmt.Sprintf("%s: %v", label, err))
+		return app.finishCode(res, c, g)
 	}
 	res.Facts["exec.exit_code"] = code
-	res.AddCheck("command", execStatus(code), fmt.Sprintf("%s: exit %d", s.Exec, code))
-	return app.finishCode(res, c, g), path
+	res.AddCheck("command", execStatus(code), fmt.Sprintf("%s: exit %d", label, code))
+	return app.finishCode(res, c, g)
 }
 
 // finishCode is finish for a step inside run. It prints any error and returns only the

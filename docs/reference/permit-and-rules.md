@@ -20,8 +20,9 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `config_sha256` | The hash of `glassops.yaml` |
 | `change_set_sha256` | The hash of `plan_sha256` and the change set fields that say how the plan files are used: `provider`, `dir`, `manifest`, the `destructive` list in order, `empty` and `full` |
 | `deploy_command_sha256` | Provider exec only, when `gate` ran with `--deploy-command`. The SHA-256 of the command as a JSON array of strings. The command text is never stored |
-| `exec_commands_sha256` | Only when `gate` ran with `--exec-command` or `--ops`. The sorted SHA-256 of each exec step command that may run logged in to the target, each as a one element JSON array of strings. The text is never stored |
+| `exec_commands_sha256` | Only when `gate` ran with `--exec-command` or `--ops`. The sorted SHA-256 of each exec step command that may run logged in to the target. A run text is hashed as a one element JSON array of strings. An operation whose `run` is a list is hashed as `argv:v1`, a newline, then the argument list its values make as a JSON array, so the two kinds of digest can never be equal. The text is never stored |
 | `operations` | Only for an operations PERMIT. The sorted names of the operations it was issued for. It is evidence, and the signature covers it. The command hashes above are what bind |
+| `operation_params` | Only for an operations PERMIT whose operations take [params](config.md#operation-params). For each operation, the value `gate` bound for each param: `{"publish-site": {"site": "Portfolio"}}`. A `file` param records `{"value": "scripts/apex/x.apex", "blob": "<sha>"}`, the file's git blob at the commit. The run takes its values from here and nowhere else. A reader older than v1.4 refuses a PERMIT that carries it |
 | `validation` | Optional. The deploy Id of a passed check-only validation, its test level and `passed` |
 | `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
 | `separation_of_duties` | How the separation of duties rule was met. See below |
@@ -125,8 +126,9 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 |---|---|---|
 | `kind` | absent | `operations` |
 | `plan_sha256`, `change_set_sha256` | the plan and change set hashes | empty |
-| `exec_commands_sha256` | the commands named with `--exec-command`, if any | the SHA-256 of each named operation's `run` text |
+| `exec_commands_sha256` | the commands named with `--exec-command`, if any | the SHA-256 of each named operation's `run` text, or of the argument list a list `run` makes with its values |
 | `operations` | absent | the operation names |
+| `operation_params` | absent | the value of each param, and the blob of each `file` param |
 | Lifetime | `policy.permit_ttl` | `policy.operations.ttl`, default 15 minutes |
 | Signing | `policy.permit.signing`, `identity`, `issuer` | `policy.operations.signing`, `identity` and `issuer` where set, else the `policy.permit` values. The repository is shared |
 | Run from | any ref | the default branch only |
@@ -141,14 +143,21 @@ What `gate --ops` checks, in the PERMIT's `checks`:
 - `blackout`, unless `policy.operations.blackout` is `false`. `window`, only when `policy.operations.window` is `true`. Each is recorded as skipped, with the reason, when it does not apply. The PERMIT also expires at a blackout start, and at a window end when the window rule applies, when either is before `policy.operations.ttl`.
 - `separation_of_duties`: for operations that are all `schedule_ok`, a pass whose mechanism is `config_commit`. The PERMIT's `separation_of_duties` block has `mode` `reviewed_config` and the mechanism `config_commit:<sha>`. Otherwise the configured rule applies, as it does to a deploy.
 - `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are skipped with the detail `operations PERMIT, no plan`.
+- `command.<operation>`: one pass per operation whose `run` is a list, whose detail is the exact argument list and the values, such as `runs ["sf","community","publish","--name","Portfolio","--json"] as an argument list, with no shell, with site="Portfolio"`.
 
 An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `policy.operations.ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
 
 A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. Update the verifying side first.
 
+### Param values
+
+An operation whose `run` is a list can take [params](config.md#operation-params). The values are bound at gate: `gate --ops publish-site --param site=Portfolio` checks each value against its limits before any rule runs, records it in `operation_params`, and binds the digest of the argument list the values make. A bad or missing value stops `gate` with exit 2 and no PERMIT. A `file` value must be tracked in git at the commit and unchanged in the working tree, and the PERMIT records its blob.
+
+The operation step and `glassops op` read the values from the PERMIT only. They rebuild the argument list from the config and those values, check that its digest is bound, check each `file` blob at `HEAD` and in the working tree, and run the program with no shell. A value edited in the PERMIT file fails the signature. A value that no longer fits its limits, or a changed template, no longer gives the bound digest. A new value needs a new gate. The PR comment from [`report`](pr-comment-and-telemetry.md#pull-request-comment) and the `permit verify` output show the values, so whoever approves sees the exact command.
+
 An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm. When the scheduled job is a different workflow from the deploy, also set `policy.operations.identity` to that workflow, see [`policy.operations`](config.md#policyoperations).
 
-Rego rules see `permit.kind` in the facts, `deploy` or `operations`, so a team can write rules of its own for operations.
+Rego rules see `permit.kind` in the facts, `deploy` or `operations`, and one `permit.params.<operation>.<param>` fact per bound value, so a team can write rules of its own for operations and their values.
 
 ---
 
