@@ -511,3 +511,16 @@ type SessionEnver interface {
 type SessionRevoker interface {
 	RevokeSession(ctx context.Context, s Session) error
 }
+
+// PluginManager is implemented by providers whose CLI takes plugins, such as sf. glassops setup
+// installs the plugins tools.sf.plugins lists through it, and doctor and the commands that run
+// configured commands read the installed versions through it.
+type PluginManager interface {
+	// Plugins returns the installed plugins, by package name, with their versions.
+	Plugins() (map[string]string, error)
+	// InstallPlugin installs one plugin at an exact version. It never logs in and holds no
+	// session. unsigned answers yes when the CLI asks to confirm a plugin that is not signed,
+	// and otherwise the answer is no. unset names environment variables the install must not
+	// see.
+	InstallPlugin(ctx context.Context, name, version string, unsigned bool, unset []string) error
+}

@@ -1,0 +1,241 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/glassops-platform/glassops/internal/core/config"
+	"github.com/glassops-platform/glassops/internal/core/permit"
+)
+
+// factPermitParams starts the fact key of each operation param value gate --ops binds:
+// permit.params.<operation>.<param>.
+const factPermitParams = "permit.params."
+
+// opBinding is one operation gate --ops binds: its command, resolved with its values, and the
+// values the PERMIT records. params is nil for an operation that takes none.
+type opBinding struct {
+	name   string
+	cmd    permit.OperationCommand
+	params map[string]permit.ParamValue
+}
+
+// parseParamFlags reads the --param flags of gate --ops. Each is <operation>.<param>=<value>,
+// or <param>=<value> when --ops names one operation. The value is everything after the first =.
+// It returns the values by operation, then by param.
+func parseParamFlags(flags, names []string) (map[string]map[string]string, error) {
+	out := map[string]map[string]string{}
+	for _, f := range flags {
+		key, value, ok := strings.Cut(f, "=")
+		if !ok || key == "" {
+			return nil, fmt.Errorf("--param %q is not <operation>.<param>=<value>", f)
+		}
+		op, param, dotted := strings.Cut(key, ".")
+		if !dotted {
+			if len(names) != 1 {
+				return nil, fmt.Errorf("--param %s: --ops names more than one operation, so write <operation>.%s=<value>", key, key)
+			}
+			op, param = names[0], key
+		}
+		if op == "" || param == "" {
+			return nil, fmt.Errorf("--param %q is not <operation>.<param>=<value>", f)
+		}
+		if !slices.Contains(names, op) {
+			return nil, fmt.Errorf("--param %s.%s: operation %s is not named by --ops", op, param, op)
+		}
+		if out[op] == nil {
+			out[op] = map[string]string{}
+		}
+		if _, dup := out[op][param]; dup {
+			return nil, fmt.Errorf("--param %s.%s is given more than once", op, param)
+		}
+		out[op][param] = value
+	}
+	return out, nil
+}
+
+// bindOperations resolves each named operation with the values from --param, or the param's
+// default when none is given. Every value must pass its limits, and a file value must be a
+// file tracked in git at commit whose copy in the working tree is the committed one. Any
+// problem is an error, so gate stops before any rule runs and writes no PERMIT.
+func (app *App) bindOperations(g *globals, cfg *config.Config, names []string, given map[string]map[string]string, commit string) ([]opBinding, error) {
+	var out []opBinding
+	for _, name := range names {
+		op := cfg.Operations[name]
+		vals := given[name]
+		if len(op.Params) == 0 {
+			if len(vals) > 0 {
+				return nil, fmt.Errorf("--param %s.%s: operation %s takes no params", name, sortedNames(vals)[0], name)
+			}
+			cmd, err := permit.ResolveOperation(op, nil)
+			if err != nil {
+				return nil, fmt.Errorf("operation %s: %w", name, err)
+			}
+			out = append(out, opBinding{name: name, cmd: cmd})
+			continue
+		}
+		declared := sortedNames(op.Params)
+		for _, p := range sortedNames(vals) {
+			if _, ok := op.Params[p]; !ok {
+				return nil, fmt.Errorf("--param %s.%s: operation %s has no param %s. It declares %s", name, p, name, p, strings.Join(declared, ", "))
+			}
+		}
+		params := map[string]permit.ParamValue{}
+		for _, p := range declared {
+			limits := op.Params[p]
+			v, ok := vals[p]
+			source := "--param " + name + "." + p
+			if !ok {
+				if limits.Default == nil {
+					return nil, fmt.Errorf("operation %s needs --param %s.%s=<value>, because the param has no default", name, name, p)
+				}
+				v, source = *limits.Default, "the default of "+name+"."+p
+			}
+			if err := limits.CheckValue(v); err != nil {
+				return nil, fmt.Errorf("%s: %w", source, err)
+			}
+			pv := permit.ParamValue{Value: v}
+			if limits.File {
+				if commit == "" {
+					return nil, fmt.Errorf("%s names a file, and the CI reported no commit to find it at", source)
+				}
+				blob, err := app.fileBlob(g, commit, v)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", source, err)
+				}
+				pv.Blob = blob
+			}
+			params[p] = pv
+		}
+		cmd, err := permit.ResolveOperation(op, params)
+		if err != nil {
+			return nil, fmt.Errorf("operation %s: %w", name, err)
+		}
+		out = append(out, opBinding{name: name, cmd: cmd, params: params})
+	}
+	return out, nil
+}
+
+// fileBlob returns the git blob of the regular file path at rev, after checking that the file
+// in the working tree is that blob. path is relative to the project dir. A path that is not a
+// regular file tracked at rev, or whose working copy differs, is an error.
+func (app *App) fileBlob(g *globals, rev, path string) (string, error) {
+	out, err := app.Run(g.dir, "git", "ls-tree", "-z", rev, "--", path)
+	if err != nil {
+		return "", fmt.Errorf("git ls-tree failed, so file %s cannot be shown to be tracked at %s", path, short(rev))
+	}
+	entry := strings.TrimSuffix(string(out), "\x00")
+	meta, got, _ := strings.Cut(entry, "\t")
+	if entry == "" || got != path {
+		return "", fmt.Errorf("file %s is not tracked in git at %s", path, short(rev))
+	}
+	f := strings.Fields(meta)
+	if len(f) != 3 || f[1] != "blob" || (f[0] != "100644" && f[0] != "100755") {
+		return "", fmt.Errorf("file %s at %s is not a regular file", path, short(rev))
+	}
+	blob := f[2]
+	out, err = app.Run(g.dir, "git", "hash-object", "--", path)
+	if err != nil {
+		return "", fmt.Errorf("git hash-object failed, so the working copy of file %s cannot be read", path)
+	}
+	if strings.TrimSpace(string(out)) != blob {
+		return "", fmt.Errorf("file %s in the working tree differs from %s", path, short(rev))
+	}
+	return blob, nil
+}
+
+// execDigests returns the digests of the bindings' commands, sorted and without repeats.
+func execDigests(bs []opBinding) []string {
+	var out []string
+	for _, b := range bs {
+		if b.cmd.Digest != "" && !slices.Contains(out, b.cmd.Digest) {
+			out = append(out, b.cmd.Digest)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// operationParams is the operation_params block of the PERMIT: the values of each binding
+// that takes params, or nil when none does.
+func operationParams(bs []opBinding) map[string]map[string]permit.ParamValue {
+	var out map[string]map[string]permit.ParamValue
+	for _, b := range bs {
+		if len(b.params) == 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string]map[string]permit.ParamValue{}
+		}
+		out[b.name] = b.params
+	}
+	return out
+}
+
+// plainParams is operation_params with each value as plain text, for a result's facts.
+func plainParams(in map[string]map[string]permit.ParamValue) map[string]map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]map[string]string, len(in))
+	for op, ps := range in {
+		out[op] = permit.Values(ps)
+	}
+	return out
+}
+
+// argvText shows an argument list as a JSON array, so each argument's bounds are plain to see.
+func argvText(argv []string) string {
+	data, err := json.Marshal(argv)
+	if err != nil {
+		return strings.Join(argv, " ")
+	}
+	return string(data)
+}
+
+// paramsText shows the values of one operation as name=value pairs in name order, with the
+// blob of a file value.
+func paramsText(ps map[string]permit.ParamValue) string {
+	var parts []string
+	for _, name := range sortedNames(ps) {
+		v := ps[name]
+		s := fmt.Sprintf("%s=%q", name, v.Value)
+		if v.Blob != "" {
+			s += " (blob " + short(v.Blob) + ")"
+		}
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// checkFileParams checks, for each file param of op, that the file at HEAD and in the working
+// tree is the blob the PERMIT records. The tree check has already tied HEAD to the PERMIT's
+// commit.
+func (app *App) checkFileParams(g *globals, opName string, op config.Operation, ps map[string]permit.ParamValue) error {
+	for _, name := range op.FileParams() {
+		v, ok := ps[name]
+		if !ok || v.Blob == "" {
+			return fmt.Errorf("%w: the permit records no blob for file param %s.%s", permit.ErrMismatch, opName, name)
+		}
+		blob, err := app.fileBlob(g, "HEAD", v.Value)
+		if err != nil {
+			return err
+		}
+		if blob != v.Blob {
+			return fmt.Errorf("file %s at HEAD is blob %s, and the PERMIT bound blob %s", v.Value, short(blob), short(v.Blob))
+		}
+	}
+	return nil
+}
+
+// sortedNames returns the keys of m, sorted.
+func sortedNames[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 
 	"os/exec"
 	"path/filepath"
@@ -23,7 +24,22 @@ import (
 // its own process group, and on Linux and macOS it kills the whole group when the command
 // ends, so nothing the command started keeps the login. Tests replace it.
 var sessionShellRunner = func(ctx context.Context, dir string, env []string, command string, stdout, stderr io.Writer) (int, error) {
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	return runInGroup(ctx, exec.CommandContext(ctx, "sh", "-c", command), dir, env, stdout, stderr)
+}
+
+// sessionArgvRunner runs the argument list of an operation whose run is a list. It is
+// sessionShellRunner with no shell: argv[0] is the program and each later element is one
+// argument, whatever it holds. Tests replace it.
+var sessionArgvRunner = func(ctx context.Context, dir string, env []string, argv []string, stdout, stderr io.Writer) (int, error) {
+	if len(argv) == 0 || argv[0] == "" {
+		return -1, errors.New("the argument list names no program")
+	}
+	return runInGroup(ctx, exec.CommandContext(ctx, argv[0], argv[1:]...), dir, env, stdout, stderr)
+}
+
+// runInGroup runs cmd in its own process group, and on Linux and macOS kills the whole group
+// when the command ends, so nothing the command started keeps the login.
+func runInGroup(ctx context.Context, cmd *exec.Cmd, dir string, env []string, stdout, stderr io.Writer) (int, error) {
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdout = stdout
@@ -60,6 +76,16 @@ type sessionStep struct {
 	// revoker ends the session's token at the target after the command, or is nil when the
 	// provider cannot.
 	revoker providers.SessionRevoker
+	// op is the command an op step runs, resolved with the values its PERMIT records, or nil
+	// for a step that carries its own run.
+	op *opRun
+}
+
+// opRun is what an op step runs once its PERMIT is verified: the command and the values the
+// PERMIT records for it.
+type opRun struct {
+	cmd    permit.OperationCommand
+	params map[string]permit.ParamValue
 }
 
 // revoke ends the session's token so a copy the command made stops working. A failure is a
@@ -115,9 +141,10 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 		res.Facts["exec.login"] = s.Login
 	}
 
+	var op *opRun
 	switch {
 	case s.Op != "":
-		if err := app.verifyOpsPermit(g, c, proj, t, s, res); err != nil {
+		if op, err = app.verifyOpsPermit(g, c, proj, t, s, res); err != nil {
 			return nil, err
 		}
 	case t.Tier == guard.TierEphemeral:
@@ -165,6 +192,10 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 		res.AddCheck("tree", run.StatusPass, fmt.Sprintf("HEAD is %s and no tracked file is modified", short(pm.Commit)))
 	}
 
+	if err := app.checkPlugins(proj); err != nil {
+		return fail("plugins", err)
+	}
+
 	sess, info, err := app.connect(ctx, proj.provider, t)
 	if err != nil {
 		return fail("guard", err)
@@ -181,11 +212,12 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	}
 	res.Facts["exec.session"] = true
 	revoker, _ := proj.provider.(providers.SessionRevoker)
-	return &sessionStep{sess: sess, env: env, revoker: revoker}, nil
+	return &sessionStep{sess: sess, env: env, revoker: revoker, op: op}, nil
 }
 
-// resolveOp returns the exec step an op step stands for: s with the operation's command as
-// Exec and its target and login. The step keeps Op, which is how execSession knows to ask for an
+// resolveOp returns the exec step an op step stands for: s with the operation's target and
+// login, and its run text as Exec when run is a string. A list run is resolved later, with the
+// values its PERMIT records. The step keeps Op, which is how execSession knows to ask for an
 // operations PERMIT. An operation the config does not declare is an error.
 func (app *App) resolveOp(g *globals, s pipeline.Step) (pipeline.Step, error) {
 	proj, err := app.loadProject(g)
@@ -204,11 +236,17 @@ func (app *App) resolveOp(g *globals, s pipeline.Step) (pipeline.Step, error) {
 // refuses a target of tier ephemeral, which gate --ops refuses too, and checks that the PERMIT
 // is an operations PERMIT that binds this operation, its command, this target, commit and
 // config, and has not expired. It reads no plan. Then it checks that the working tree is the
-// PERMIT's commit. It adds each check to res and returns an error on the first failure.
-func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.Target, s pipeline.Step, res *run.Result) error {
-	fail := func(check string, err error) error {
+// PERMIT's commit, and that each file param is the blob the PERMIT records. It adds each check to
+// res and returns an error on the first failure. On success it returns the command to run,
+// resolved with the values the PERMIT records and never with values from anywhere else.
+func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.Target, s pipeline.Step, res *run.Result) (*opRun, error) {
+	fail := func(check string, err error) (*opRun, error) {
 		res.AddCheck(check, run.StatusError, err.Error())
-		return err
+		return nil, err
+	}
+	op, ok := proj.cfg.Operations[s.Op]
+	if !ok {
+		return fail("operation", fmt.Errorf("operation %q is not declared under operations in the config", s.Op))
 	}
 	if t.Tier == guard.TierEphemeral {
 		return fail("permit", fmt.Errorf("operation %s runs on target %s, which is tier %s. Operations are for long lived targets, and an ephemeral target needs no PERMIT, so use an exec step with a target", s.Op, t.Name, guard.TierEphemeral))
@@ -225,7 +263,11 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 	if err != nil {
 		return fail("permit", err)
 	}
-	pm, err := permitFuncs.read(filepath.Join(g.dir, ".glassops", "permit.json"))
+	permitPath := filepath.Join(g.dir, ".glassops", "permit.json")
+	pm, err := permitFuncs.read(permitPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fail("permit", fmt.Errorf("read PERMIT: there is no PERMIT at %s. An operation never gates itself, so run gate --ops %s first", permitPath, s.Op))
+	}
 	if err != nil {
 		return fail("permit", fmt.Errorf("read PERMIT: %w", err))
 	}
@@ -234,27 +276,43 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 	}
 	res.Facts["exec.permit_kind"] = pm.KindOf()
 	err = permit.VerifyOperations(pm, verifier, permit.ExpectOps{
-		TargetName:        t.Name,
-		TargetID:          proj.provider.CanonicalID(t.ID),
-		CanonicalID:       proj.provider.CanonicalID,
-		Commit:            commit,
-		ConfigSHA256:      cfgSHA,
-		Operation:         s.Op,
-		ExecCommandSHA256: permit.ExecCommandDigest(s.Exec),
-		Now:               app.Now(),
-		MaxTTL:            proj.cfg.Policy.Operations.TTLDuration(),
+		TargetName:      t.Name,
+		TargetID:        proj.provider.CanonicalID(t.ID),
+		CanonicalID:     proj.provider.CanonicalID,
+		Commit:          commit,
+		ConfigSHA256:    cfgSHA,
+		Operation:       s.Op,
+		OperationConfig: &op,
+		Now:             app.Now(),
+		MaxTTL:          proj.cfg.Policy.Operations.TTLDuration(),
 	})
 	if err != nil {
 		return fail("permit", fmt.Errorf("PERMIT %s does not allow operation %s: %w", pm.ID, s.Op, err))
 	}
-	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("operations PERMIT %s binds operation %s for %s at %s", pm.ID, s.Op, t.Name, short(commit)))
+	// The values come from the signed PERMIT only, so the command is the one gate bound.
+	params := pm.OperationParams[s.Op]
+	cmd, err := permit.ResolveOperation(op, params)
+	if err != nil {
+		return fail("permit", fmt.Errorf("PERMIT %s does not allow operation %s: %w", pm.ID, s.Op, err))
+	}
+	detail := fmt.Sprintf("operations PERMIT %s binds operation %s for %s at %s", pm.ID, s.Op, t.Name, short(commit))
+	if len(params) > 0 {
+		detail += ", with " + paramsText(params)
+	}
+	res.AddCheck("permit", run.StatusPass, detail)
 	// The command runs from the working tree, so a script file it names is bound only when
 	// the tree is the PERMIT's commit.
 	if err := app.checkTree(g, pm.Commit); err != nil {
 		return fail("tree", err)
 	}
 	res.AddCheck("tree", run.StatusPass, fmt.Sprintf("HEAD is %s and no tracked file is modified", short(pm.Commit)))
-	return nil
+	if files := op.FileParams(); len(files) > 0 {
+		if err := app.checkFileParams(g, s.Op, op, params); err != nil {
+			return fail("files", err)
+		}
+		res.AddCheck("files", run.StatusPass, fmt.Sprintf("file params %s are the blobs the PERMIT bound", strings.Join(files, ", ")))
+	}
+	return &opRun{cmd: cmd, params: params}, nil
 }
 
 // withoutPermitKey drops GLASSOPS_PERMIT_KEY from env, so a command that holds a session can

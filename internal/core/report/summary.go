@@ -2,6 +2,8 @@ package report
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/glassops-platform/glassops/internal/core/redact"
@@ -90,6 +92,26 @@ func writePermit(sb *strings.Builder, b *Bundle) {
 	fmt.Fprintf(sb, "Target: %s (%s). Issued %s, expires %s.\n\n",
 		text(p.Target.Name), text(p.Target.Tier),
 		p.IssuedAt.UTC().Format("2006-01-02 15:04Z"), p.ExpiresAt.UTC().Format("2006-01-02 15:04Z"))
+	if len(p.Operations) > 0 {
+		fmt.Fprintf(sb, "Operations: %s.\n\n", text(strings.Join(p.Operations, ", ")))
+	}
+	if len(p.OperationParams) > 0 {
+		// The values the PERMIT binds, so whoever reads the report sees what each operation
+		// runs with.
+		sb.WriteString("| Operation | Param | Value |\n|---|---|---|\n")
+		for _, op := range sortedKeys(p.OperationParams) {
+			ps := p.OperationParams[op]
+			for _, name := range sortedKeys(ps) {
+				v := ps[name]
+				value := text(strconv.Quote(v.Value))
+				if v.Blob != "" {
+					value += " (blob " + text(shortSHA(v.Blob)) + ")"
+				}
+				fmt.Fprintf(sb, "| %s | %s | %s |\n", text(op), text(name), value)
+			}
+		}
+		sb.WriteString("\n")
+	}
 	if len(p.Checks) > 0 {
 		sb.WriteString("| Rule | Outcome | Detail |\n|---|---|---|\n")
 		for _, c := range p.Checks {
@@ -107,4 +129,22 @@ func writePermit(sb *strings.Builder, b *Bundle) {
 		}
 		sb.WriteString(".\n\n")
 	}
+}
+
+// sortedKeys returns the keys of m, sorted.
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// shortSHA is the first 12 characters of a git object Id.
+func shortSHA(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
 }
