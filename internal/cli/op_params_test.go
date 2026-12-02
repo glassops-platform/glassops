@@ -65,7 +65,7 @@ const (
 )
 
 func lsTreeKey(rev, path string) string { return "git ls-tree -z " + rev + " -- " + path }
-func hashObjectKey(path string) string  { return "git hash-object -- " + path }
+func hashObjectKey(path string) string  { return "git hash-object --no-filters -- " + path }
 func lsTreeLine(blob, path string) string {
 	return "100644 blob " + blob + "\t" + path + "\x00"
 }

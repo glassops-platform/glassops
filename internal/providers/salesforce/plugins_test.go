@@ -2,7 +2,7 @@ package salesforce
 
 import (
 	"context"
-	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -13,18 +13,26 @@ import (
 var _ providers.PluginManager = (*Provider)(nil)
 
 func TestPluginsReadsTheInstalledVersions(t *testing.T) {
-	p := NewWithRunner(func(name string, args ...string) ([]byte, error) {
-		if name+" "+strings.Join(args, " ") != "sf plugins --json" {
-			return nil, errors.New("unexpected command")
-		}
-		return []byte(`[{"name":"@salesforce/plugin-flow","version":"2.0.1"},{"name":"sfdx-git-delta","version":"6.1.0"}]`), nil
-	})
+	var seen []Cmd
+	out := `[{"name":"@salesforce/plugin-flow","version":"2.0.1"},{"name":"sfdx-git-delta","version":"6.1.0"}]`
+	p := NewWithOptions(Options{Exec: func(_ context.Context, c Cmd) (Output, error) {
+		seen = append(seen, c)
+		return Output{Stdout: []byte(out)}, nil
+	}})
 	got, err := p.Plugins()
 	if err != nil || got["@salesforce/plugin-flow"] != "2.0.1" || got["sfdx-git-delta"] != "6.1.0" {
 		t.Fatalf("plugins %v, err %v", got, err)
 	}
-	broken := NewWithRunner(func(string, ...string) ([]byte, error) { return []byte("not json"), nil })
-	if _, err := broken.Plugins(); err == nil {
+	if len(seen) != 1 || seen[0].Name != "sf" || !slices.Equal(seen[0].Args, []string{"plugins", "--json"}) {
+		t.Fatalf("commands %+v", seen)
+	}
+	for _, k := range ProtectedEnv {
+		if !slices.Contains(seen[0].Unset, k) {
+			t.Fatalf("sf plugins --json could see %s: unset %v", k, seen[0].Unset)
+		}
+	}
+	out = "not json"
+	if _, err := p.Plugins(); err == nil {
 		t.Fatal("unreadable output was accepted")
 	}
 }
@@ -45,7 +53,7 @@ func TestInstallPlugin(t *testing.T) {
 	if c.Name != "sf" || !slices.Equal(c.Args, []string{"plugins", "install", "@salesforce/plugin-flow@2.0.1"}) {
 		t.Fatalf("command %s %q", c.Name, c.Args)
 	}
-	if string(c.Stdin) != "n\n" || !slices.Equal(c.Unset, unset) {
+	if string(c.Stdin) != "n\n" || !containsAll(c.Unset, unset) || !containsAll(c.Unset, ProtectedEnv) {
 		t.Fatalf("stdin %q, unset %v", c.Stdin, c.Unset)
 	}
 	if err := p.InstallPlugin(context.Background(), "sfdx-git-delta", "6.1.0", true, nil); err != nil {
@@ -60,4 +68,60 @@ func TestInstallPlugin(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "exited 1: Installation cancelled") || !strings.Contains(err.Error(), "unsigned: true") {
 		t.Fatalf("err %v", err)
 	}
+}
+
+func containsAll(list, want []string) bool {
+	for _, w := range want {
+		if !slices.Contains(list, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// Every program the provider runs, through the exec runner or the tool runner, starts without
+// the PERMIT key and the OIDC token request variables, even when Cmd.Env names one.
+func TestProviderRunnersDropProtectedVariables(t *testing.T) {
+	if os.Getenv("GLASSOPS_ENV_HELPER") == "1" {
+		t.Skip("running as the helper")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range ProtectedEnv {
+		t.Setenv(k, "synthetic-secret")
+	}
+	t.Setenv("GLASSOPS_KEEP_ME", "1")
+	t.Setenv("GLASSOPS_ENV_HELPER", "1")
+	args := []string{"-test.run=^TestEnvHelperProcess$"}
+
+	viaTool, err := runTool(exe, args...)
+	if err != nil {
+		t.Fatalf("tool runner: %v", err)
+	}
+	res, err := osExec(context.Background(), Cmd{Name: exe, Args: args, Env: []string{"GLASSOPS_PERMIT_KEY=again"}})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("exec runner: %v, exit %d", err, res.ExitCode)
+	}
+	for name, out := range map[string]string{"tool runner": string(viaTool), "exec runner": string(res.Stdout)} {
+		if !strings.Contains(out, "GLASSOPS_KEEP_ME=1") {
+			t.Fatalf("%s: the helper printed no environment:\n%s", name, out)
+		}
+		for _, k := range ProtectedEnv {
+			if strings.Contains(out, k+"=") {
+				t.Fatalf("%s: the child saw %s", name, k)
+			}
+		}
+	}
+}
+
+// TestEnvHelperProcess prints its environment, one variable per line, when the test above runs
+// it as a child.
+func TestEnvHelperProcess(t *testing.T) {
+	if os.Getenv("GLASSOPS_ENV_HELPER") != "1" {
+		return
+	}
+	os.Stdout.WriteString(strings.Join(os.Environ(), "\n") + "\n")
+	os.Exit(0)
 }
