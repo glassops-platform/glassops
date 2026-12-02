@@ -34,8 +34,12 @@ const MaxParamValueBytes = 256
 // name in the config.
 var paramNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
-// regexp compiles Pattern anchored at both ends.
+// regexp compiles Pattern anchored at both ends. The pattern is compiled on its own first, so
+// one that closes the group early, such as a)|(b, is refused instead of escaping the anchors.
 func (p Param) regexp() (*regexp.Regexp, error) {
+	if _, err := regexp.Compile(p.Pattern); err != nil {
+		return nil, err
+	}
 	return regexp.Compile(`^(?:` + p.Pattern + `)$`)
 }
 
@@ -209,6 +213,9 @@ func (o Operation) Command(values map[string]string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("run[%d]: %w", i, err)
 		}
+		if i == 0 && slices.ContainsFunc(parts, func(p argPart) bool { return p.param != "" }) {
+			return nil, errors.New("run[0]: the program cannot hold a placeholder")
+		}
 		var b strings.Builder
 		for _, p := range parts {
 			if p.param == "" {
@@ -251,6 +258,13 @@ func checkParams(where string, op Operation) []string {
 	}
 	if len(op.Argv) == 0 || strings.TrimSpace(op.Argv[0]) == "" {
 		add("%s.run: a list run needs the program as its first element", where)
+	} else if parts, err := parseArg(op.Argv[0]); err == nil {
+		for _, p := range parts {
+			if p.param != "" {
+				add("%s.run[0]: the program cannot hold a placeholder, so a value never picks what runs. Found {%s}", where, p.param)
+				break
+			}
+		}
 	}
 	used := map[string]bool{}
 	for i, a := range op.Argv {

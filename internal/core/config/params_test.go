@@ -114,6 +114,8 @@ func TestParamValueRules(t *testing.T) {
 		{"pattern is anchored at the end", pattern, "abc;rm", "does not match"},
 		{"pattern is anchored at the start", pattern, "1abc", "does not match"},
 		{"pattern alternation stays anchored", Param{Pattern: `a|b`}, "ab", "does not match"},
+		{"a pattern that closes the group never matches", Param{Pattern: `scripts/apex/[a-z0-9-]+\.apex)|(.+`}, "etc/passwd", "is not valid RE2"},
+		{"a pattern that closes the group, short form", Param{Pattern: `a)|(b`}, "zzz", "is not valid RE2"},
 		{"256 bytes", Param{Pattern: `.*`}, strings.Repeat("a", 256), ""},
 		{"257 bytes", Param{Pattern: `.*`}, strings.Repeat("a", 257), "the limit is 256"},
 		{"NUL", Param{Pattern: `(?s).*`}, "a\x00b", "NUL"},
@@ -156,6 +158,11 @@ func TestParamsRefusals(t *testing.T) {
 		{"file: false is no limit", op("    run: [sf, \"{site}\"]\n    params:\n      site: { file: false }\n"), "/operations/op1/params/site"},
 		{"empty enum", op("    run: [sf, \"{site}\"]\n    params:\n      site: { enum: [] }\n"), "/operations/op1/params/site/enum"},
 		{"bad pattern", op("    run: [sf, \"{site}\"]\n    params:\n      site: { pattern: '[a-z' }\n"), "is not a valid RE2 expression"},
+		{"pattern closing the group to escape the anchors", op("    run: [sf, \"{site}\"]\n    params:\n      site: { pattern: 'a)|(b' }\n"), "is not a valid RE2 expression"},
+		{"file pattern escaping the anchors", op("    run: [sf, \"{script}\"]\n    params:\n      script: { file: true, pattern: 'scripts/apex/[a-z0-9-]+\\.apex)|(.+' }\n"), "is not a valid RE2 expression"},
+		{"pattern quoting the closing anchor", op("    run: [sf, \"{site}\"]\n    params:\n      site: { pattern: '\\Qabc' }\n"), "is not a valid RE2 expression"},
+		{"placeholder as the program", op("    run: [\"{prog}\", x]\n    params:\n      prog: { enum: [sf] }\n"), "operations.op1.run[0]: the program cannot hold a placeholder"},
+		{"placeholder inside the program", op("    run: [\"./bin/{prog}\", x]\n    params:\n      prog: { enum: [sf] }\n"), "operations.op1.run[0]: the program cannot hold a placeholder"},
 		{"params with a string run", op("    run: sf x {site}\n    params:\n      site: { enum: [a] }\n"), "/operations/op1/run"},
 		{"default outside enum", op("    run: [sf, \"{site}\"]\n    params:\n      site: { enum: [a], default: b }\n"), "operations.op1.params.site.default: it must pass the param's own limits"},
 		{"default outside pattern", op("    run: [sf, \"{site}\"]\n    params:\n      site: { pattern: '[a-z]+', default: 'A1' }\n"), "operations.op1.params.site.default"},
@@ -248,4 +255,12 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// An operation built in code with a placeholder in the program never resolves.
+func TestCommandRefusesAPlaceholderInTheProgram(t *testing.T) {
+	op := Operation{Target: "prod", Argv: []string{"{prog}", "x"}, Params: map[string]Param{"prog": {Enum: []string{"sf"}}}}
+	if _, err := op.Command(map[string]string{"prog": "sf"}); err == nil || !strings.Contains(err.Error(), "run[0]") {
+		t.Fatalf("err %v", err)
+	}
 }
