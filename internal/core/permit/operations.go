@@ -58,9 +58,16 @@ type ExpectOps struct {
 	Commit, ConfigSHA256 string
 	// Operation is the operation's name. The PERMIT must list it.
 	Operation string
-	// ExecCommandSHA256 is ExecCommandDigest of the operation's run text. The PERMIT must list it.
+	// ExecCommandSHA256 is the digest of the operation's command: ExecCommandDigest of a string
+	// run, or ArgvDigest of a list run resolved with the values the PERMIT records (see
+	// ResolveOperation). The PERMIT must list it.
 	ExecCommandSHA256 string
-	Now               time.Time
+	// OperationConfig, when set, is the operation as the config declares it. The digest is then
+	// worked out from it and the values the PERMIT records for the operation (see
+	// ResolveOperation), and ExecCommandSHA256 is not used. Values that do not fit the
+	// operation's params refuse the PERMIT.
+	OperationConfig *config.Operation
+	Now             time.Time
 	// MaxTTL is the longest lifetime the PERMIT may have, which is policy.operations.ttl. Zero
 	// means config.MaxOpsTTL.
 	MaxTTL time.Duration
@@ -99,10 +106,21 @@ func VerifyOperations(p Permit, s Signer, want ExpectOps) error {
 			return fmt.Errorf("%w: the %s differs", ErrMismatch, c.name)
 		}
 	}
+	if err := checkOperationParams(p); err != nil {
+		return err
+	}
 	if want.Operation == "" || !slices.Contains(p.Operations, want.Operation) {
 		return fmt.Errorf("%w: the permit was not issued for operation %q. Run gate --ops with it", ErrMismatch, want.Operation)
 	}
-	if want.ExecCommandSHA256 == "" || !slices.Contains(p.ExecCommandsSHA256, want.ExecCommandSHA256) {
+	digest := want.ExecCommandSHA256
+	if want.OperationConfig != nil {
+		cmd, err := ResolveOperation(*want.OperationConfig, p.OperationParams[want.Operation])
+		if err != nil {
+			return fmt.Errorf("%w: the values the permit records for operation %q do not fit it: %v. Run gate --ops again", ErrMismatch, want.Operation, err)
+		}
+		digest = cmd.Digest
+	}
+	if digest == "" || !slices.Contains(p.ExecCommandsSHA256, digest) {
 		return fmt.Errorf("%w: the permit does not bind this operation's command. Run gate --ops again", ErrMismatch)
 	}
 	return nil
