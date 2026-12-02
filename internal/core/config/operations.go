@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Operation is a named command for a long lived target that is not part of a deploy, such as
@@ -13,8 +15,15 @@ type Operation struct {
 	// Target is the name of a target under targets. An operation never runs on a name that is
 	// only under environments.
 	Target string `yaml:"target" json:"target"`
-	// Run is the shell command, as an exec step's run is.
-	Run string `yaml:"run" json:"run"`
+	// Run is the shell command, as an exec step's run is, when run is written as a string. It
+	// is empty when run is a list.
+	Run string `yaml:"-" json:"run,omitempty"`
+	// Argv is run written as a list: the program and its arguments, run with no shell. An
+	// element may hold {name} placeholders for Params. It is nil when run is a string.
+	Argv []string `yaml:"-" json:"argv,omitempty"`
+	// Params are the values a list run takes, each with its limits. gate --ops binds the values
+	// in the PERMIT.
+	Params map[string]Param `yaml:"params,omitempty" json:"params,omitempty"`
 	// Login names one of the target's logins. Empty means the target's default auth.
 	Login string `yaml:"login,omitempty" json:"login,omitempty"`
 	// Writes says the command may change records. It is evidence only, because GlassOps cannot
@@ -23,6 +32,32 @@ type Operation struct {
 	// ScheduleOK says the operation may run with no person approving at run time. The reviewed
 	// config on the default branch is its approval.
 	ScheduleOK bool `yaml:"schedule_ok,omitempty" json:"schedule_ok,omitempty"`
+}
+
+// UnmarshalYAML reads run as a string or as a list of strings. The schema has already
+// checked its type.
+func (o *Operation) UnmarshalYAML(n *yaml.Node) error {
+	type plain Operation
+	var aux struct {
+		plain `yaml:",inline"`
+		Run   yaml.Node `yaml:"run"`
+	}
+	if err := n.Decode(&aux); err != nil {
+		return err
+	}
+	*o = Operation(aux.plain)
+	switch aux.Run.Kind {
+	case 0:
+	case yaml.SequenceNode:
+		argv := []string{}
+		if err := aux.Run.Decode(&argv); err != nil {
+			return err
+		}
+		o.Argv = argv
+	default:
+		return aux.Run.Decode(&o.Run)
+	}
+	return nil
 }
 
 // OperationsPolicy is policy.operations, the settings for an operations PERMIT. The source
@@ -138,9 +173,10 @@ func checkOperations(c *Config) []string {
 	for _, name := range sortedKeys(c.Operations) {
 		op := c.Operations[name]
 		where := "operations." + name
-		if strings.TrimSpace(op.Run) == "" {
+		if !op.IsList() && strings.TrimSpace(op.Run) == "" {
 			add("%s.run: an operation needs a command", where)
 		}
+		problems = append(problems, checkParams(where, op)...)
 		if op.Target == "" {
 			add("%s.target: an operation needs a target", where)
 			continue

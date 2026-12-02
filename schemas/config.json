@@ -43,7 +43,8 @@
     "verify": { "$ref": "#/$defs/verify" },
     "exec": { "$ref": "#/$defs/exec" },
     "telemetry": { "$ref": "#/$defs/telemetry" },
-    "report": { "$ref": "#/$defs/report" }
+    "report": { "$ref": "#/$defs/report" },
+    "tools": { "$ref": "#/$defs/tools" }
   },
   "$defs": {
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
@@ -56,10 +57,98 @@
       "required": ["target", "run"],
       "properties": {
         "target": { "$ref": "#/$defs/name" },
-        "run": { "type": "string", "minLength": 1 },
+        "run": {
+          "description": "A string runs with sh -c. A list runs as an argument list with no shell, and its elements may hold {name} placeholders for params.",
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string" } }
+          ]
+        },
+        "params": {
+          "description": "The values a list run takes. gate --ops checks each value against its limits and binds it in the PERMIT.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "$ref": "#/$defs/param" }
+        },
         "login": { "$ref": "#/$defs/name" },
         "writes": { "type": "boolean" },
         "schedule_ok": { "type": "boolean" }
+      },
+      "dependentSchemas": {
+        "params": { "properties": { "run": { "type": "array" } } }
+      }
+    },
+    "param": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enum": {
+          "description": "The only values allowed.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 256 }
+        },
+        "pattern": {
+          "description": "A Go RE2 expression the whole value must match. It is anchored at both ends.",
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "description": "The value is a clean relative path to a file tracked in git at the PERMIT's commit. The PERMIT records its blob.",
+          "type": "boolean"
+        },
+        "default": {
+          "description": "The value gate --ops uses when no --param gives one. It must pass the limits.",
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "anyOf": [
+        { "required": ["enum"] },
+        { "required": ["pattern"] },
+        { "required": ["file"], "properties": { "file": { "const": true } } }
+      ]
+    },
+    "pluginVersion": {
+      "description": "One exact version, such as 2.0.1. Ranges are not allowed.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z][0-9A-Za-z.-]*)?$"
+    },
+    "tools": {
+      "description": "What glassops setup installs. config_sha256 binds it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sf": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "plugins": {
+              "description": "sf plugins by npm package name, each at an exact version. An unsigned plugin needs unsigned: true.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "maxLength": 214,
+                "pattern": "^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  { "$ref": "#/$defs/pluginVersion" },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["version"],
+                    "properties": {
+                      "version": { "$ref": "#/$defs/pluginVersion" },
+                      "unsigned": { "type": "boolean" }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "target": {
