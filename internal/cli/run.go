@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/glassops-platform/glassops/internal/ci"
+	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
 	"github.com/glassops-platform/glassops/internal/core/pipeline"
 	"github.com/glassops-platform/glassops/internal/core/redact"
@@ -101,10 +102,17 @@ func (app *App) runPipeline(ctx context.Context, g *globals, o *runOptions, name
 	if o.dryRun {
 		fmt.Fprintf(app.Stdout, "pipeline %s, %d steps, each glassops step also gets: %s\n", name, len(steps), strings.Join(globalArgs, " "))
 		for _, s := range steps {
+			if s.IsExec() && s.Op != "" {
+				fmt.Fprintf(app.Stdout, "%2d. [%s] exec: operation %s%s (result exec.%d.json)\n", s.Index, s.When, s.Op, describeOp(proj.cfg, s.Op), s.ExecN)
+				continue
+			}
 			if s.IsExec() {
 				on := ""
 				if s.Target != "" {
 					on = " logged in to " + s.Target
+					if s.Login != "" {
+						on += " as login " + s.Login
+					}
 				}
 				fmt.Fprintf(app.Stdout, "%2d. [%s] exec: sh -c %q%s (result exec.%d.json)\n", s.Index, s.When, s.Exec, on, s.ExecN)
 				continue
@@ -181,6 +189,20 @@ func (app *App) runPipeline(ctx context.Context, g *globals, o *runOptions, name
 	return err
 }
 
+// describeOp is what a dry run adds to an op step: the operation's command, target and login,
+// or a note that the config declares no such operation.
+func describeOp(cfg *config.Config, name string) string {
+	op, ok := cfg.Operations[name]
+	if !ok {
+		return " (not declared in operations)"
+	}
+	d := fmt.Sprintf(": sh -c %q logged in to %s", op.Run, op.Target)
+	if op.Login != "" {
+		d += " as login " + op.Login
+	}
+	return d
+}
+
 // removeStaleResults removes the glassops results an earlier run left in dir: run.json and
 // every *.json file whose schema is the result schema. It does not recurse and leaves every
 // other file, such as SARIF or JUnit, alone. A missing dir removes nothing. It returns how
@@ -240,9 +262,20 @@ func (g *globals) args() []string {
 func (app *App) execStep(ctx context.Context, g *globals, c ci.CI, s pipeline.Step) (int, string) {
 	step := fmt.Sprintf("exec.%d", s.ExecN)
 	res := run.New(step, app.Now)
-	res.Facts["exec.run"] = s.Exec
 	res.Facts["exec.index"] = s.Index
 	path := filepath.Join(g.results(), step+".json")
+	if s.Op != "" {
+		// An op step takes its target, command and login from operations.<name>. From here
+		// it runs the same path as a step that names a target, under an operations PERMIT.
+		res.Facts["exec.op"] = s.Op
+		resolved, err := app.resolveOp(g, s)
+		if err != nil {
+			res.AddCheck("operation", run.StatusError, err.Error())
+			return app.finishCode(res, c, g), path
+		}
+		s = resolved
+	}
+	res.Facts["exec.run"] = s.Exec
 
 	results, err := filepath.Abs(g.results())
 	if err == nil {
@@ -350,6 +383,9 @@ func recordDetail(rec pipeline.Record) string {
 }
 
 func stepLabel(s pipeline.Step) string {
+	if s.IsExec() && s.Op != "" {
+		return fmt.Sprintf("exec.%d: operation %s", s.ExecN, s.Op)
+	}
 	if s.IsExec() {
 		return fmt.Sprintf("exec.%d: %s", s.ExecN, s.Exec)
 	}

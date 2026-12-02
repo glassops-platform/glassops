@@ -50,7 +50,7 @@ Runs these checks and fails if any of them fails:
 
 ### `glassops doctor --auth`
 
-Adds a login to each target in the config, or only the one named by `--target`, and runs the [guard](#the-guard) on it. Without `--auth`, `doctor` never logs in. The environment check covers every `$VAR` the config names. With `--auth --target`, it covers only that target's variables, so a target that does not exist yet, such as a scratch org that a later step creates, does not fail the check.
+Adds a login to each target in the config, or only the one named by `--target`, and runs the [guard](#the-guard) on it. A target with [named logins](config.md#targets) gets one more check for each, named `auth.<target>.<login>`, with the same login and guard run against the same org Id as the target. A login that fails or reaches another org is an error. Without `--auth`, `doctor` never logs in. The environment check covers every `$VAR` the config names. With `--auth --target`, it covers only that target's variables, so a target that does not exist yet, such as a scratch org that a later step creates, does not fail the check.
 
 | Flag | Meaning |
 |---|---|
@@ -107,7 +107,8 @@ Reads the change set, the earlier results in the results directory and the CI co
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--target` | | Target name from `glassops.yaml` (required) |
+| `--target` | | Target name from `glassops.yaml`. Required unless `--ops` is given |
+| `--ops` | | Operation names from `operations` in `glassops.yaml`, comma separated or repeated. Makes an [operations PERMIT](permit-and-rules.md#operations-permit) with no plan. See below |
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--permit` | `<dir>/.glassops/permit.json` | Where the PERMIT is written |
 | `--no-connect` | `false` | Do not log in. The PERMIT records the configured Id and the kind the guard requires for the tier, and the `guard` check is `skipped` |
@@ -118,15 +119,25 @@ When the target's tier has deploy windows and the gate's clock is inside one, th
 
 A blackout shortens the PERMIT too. When a blackout that covers the target's tier has not ended by today (UTC), the PERMIT expires when it begins, at 00:00 UTC on its first day, if that is before the TTL and before any window end. A PERMIT issued before a blackout can never be valid inside it. An ephemeral target is not checked against blackouts, so its PERMIT is not shortened. `deploy` needs no separate blackout check, because the config is bound by hash and the expiry is checked at deploy.
 
+**`gate --ops`.** A mode of `gate` for production commands that are not a deploy, such as a heartbeat query or a cache refresh. `glassops gate --ops heartbeat,unfreeze-owner` issues one PERMIT, of kind `operations`, for the named operations. It needs no plan, and the PERMIT binds the SHA-256 of each operation's `run` text in `exec_commands_sha256`. The operations must be declared under `operations` in the `glassops.yaml` at the commit being run, and must all be on one target. `--target` is optional with `--ops`, and when given it must be that target. `--ops` cannot be combined with `--plan`, `--deploy-command` or `--exec-command`. It logs in to the target with its default login and runs the [guard](#the-guard), unless `--no-connect` is set. Then:
+
+1. The run must be on the default branch. On GitHub Actions the default branch is `repository.default_branch` in the event payload file (`GITHUB_EVENT_PATH`), which needs no API call. On GitLab it is `CI_DEFAULT_BRANCH`. Anywhere else, or when the CI reports none, it is `policy.operations.branch`, which defaults to `main`. A pull request, a tag or another branch is denied.
+2. Git `HEAD` must be the run's commit and no tracked file may be modified, the same tree check `deploy` makes. `glassops.yaml` must be committed.
+3. The rules `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are recorded as skipped with the detail `operations PERMIT, no plan`. The `blackout` rule runs unless `policy.operations.blackout` is `false`. The `window` rule runs only when `policy.operations.window` is `true`.
+4. Separation of duties. When every named operation has `schedule_ok: true`, the reviewed config on the default branch is the approval. The PERMIT records `separation_of_duties.mode` as `reviewed_config`, with the mechanism `config_commit:<sha>`, the commit that last changed `glassops.yaml`. An operation without `schedule_ok` needs the same approval evidence a deploy needs, so `policy.rules.separation_of_duties` applies to it.
+5. The PERMIT lives `policy.operations.ttl` (default 15 minutes), shortened to a blackout start when the blackout rule applies and to the window end when the window rule applies. It is signed with `policy.operations.signing` when that is set, else with `policy.permit.signing`.
+
+A target of tier `ephemeral` is refused, because operations are for long lived orgs. A name that is not declared, operations on different targets and a flag that belongs to a plan based gate are exit 2 and write no PERMIT. A run off the default branch, a modified tree, a blackout or a failed guard write a signed PERMIT that denies, with exit 1. `deploy` refuses an operations PERMIT by name before it logs in. See [Operations PERMIT](permit-and-rules.md#operations-permit).
+
 Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then it needs a GitHub Actions job with `id-token: write` and `cosign` instead, see [Sigstore signing](sigstore-signing.md). With `policy.rego` set it also runs your [Rego rules](rego-rules.md) with `opa`. Reads `.glassops/plan.json`, `.glassops/results/plan.json` and `.glassops/results/validate.json` when they exist, and the CI context. Writes `.glassops/permit.json`, `.glassops/facts.json` and `.glassops/results/gate.json`.
 
 | Exit | When |
 |---|---|
 | `0` | The PERMIT allows the deploy |
 | `1` | Policy denies the deploy. The signed PERMIT is still written |
-| `2` | `GLASSOPS_PERMIT_KEY` is missing or unusable, the plan file is missing or unreadable, the target is not in the config, or evidence could not be gathered. A missing key, plan or target writes no PERMIT. Evidence that could not be gathered writes a signed PERMIT that denies |
+| `2` | `GLASSOPS_PERMIT_KEY` is missing or unusable, the plan file is missing or unreadable, the target is not in the config, or evidence could not be gathered. A missing key, plan or target writes no PERMIT. Evidence that could not be gathered writes a signed PERMIT that denies. With `--ops`, an operation that is not declared, operations on different targets, a tier `ephemeral` target and a plan flag also exit 2 and write no PERMIT |
 
-Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` was given.
+Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` or `--ops` was given. With `--ops` there are also `gate.kind` (`operations`) and `gate.operations`. The facts document carries `permit.kind` (`deploy` or `operations`), which a [Rego rule](rego-rules.md) can read.
 
 ### `glassops permit verify`
 
@@ -247,6 +258,8 @@ For Salesforce it does not run `sf org create scratch`. It creates a `ScratchOrg
 
 **How later steps use the org.** `env create` writes `env.json` and a login file. `env.json` records the environment name, Id, expiry and the path of the login file, and holds no secret. The login file holds an `sfdx-url` login, is readable only by the current user, and lives in the operating system's temporary directory. When each command runs in its own container, set `TMPDIR` to a mount they share. A later command that resolves a target named under `environments`, such as `validate --target ephemeral`, finds `env.json` and logs in with that file instead of the `$VAR` settings. With no `env.json`, the target falls back to its `targets` entry, and `--fallback-target` applies if that is not configured. An `env.json` that records a failed create (`ready: false`) counts as not configured. On GitHub, `env create` also sets the step outputs `env_id`, `env_file` and `auth_file`.
 
+**Dev Hub reserve.** When `environments.<target>.reserve` is set, `env create` reads the hub's limits once, after the login and the guard and before it creates anything. For Salesforce that is one `sf org list limits` call, which counts as one API request. It refuses, and creates nothing, when `DailyApiRequests` remaining is below the reserve, when `DailyScratchOrgs` or `ActiveScratchOrgs` has none left, or when the hub refuses the read because its daily API cap is spent. The refusal is the check `reserve`, with status `fail`, and the result facts `env.reserve.api_remaining`, `env.reserve.api_max`, `env.reserve.api_reserve`, `env.reserve.scratch_daily_remaining`, `env.reserve.scratch_daily_max`, `env.reserve.scratch_active_remaining` and `env.reserve.scratch_active_max`. They are counts only. A limits read that fails for another reason, or whose answer lacks one of the three figures, is an error and never a pass. Without `reserve`, `env create` makes no limits call.
+
 `env create` refuses to run when `env.json` already exists, so run `env delete` first. If the create fails after the signup was requested, `env.json` is still written so `env delete` can remove the org.
 
 Writes `.glassops/results/env-create.json` with the facts `env.file`, `env.id`, `env.record_id`, `env.name`, `env.auth_file` and `env.expires_at`, plus the provider's own.
@@ -254,7 +267,8 @@ Writes `.glassops/results/env-create.json` with the facts `env.file`, `env.id`, 
 | Exit | When |
 |---|---|
 | `0` | The environment is active |
-| `2` | `environments.<target>` is not configured, `env.json` already exists, the hub login or guard failed, or the signup failed or timed out |
+| `1` | The Dev Hub reserve is reached (the `reserve` check failed), so nothing was created |
+| `2` | `environments.<target>` is not configured, `env.json` already exists, the hub login or guard failed, the limits could not be read, or the signup failed or timed out |
 
 ### `glassops env delete`
 
@@ -322,7 +336,7 @@ glassops run deploy --dry-run
 |---|---|---|
 | `--dry-run` | `false` | Print the steps and the global flags each one gets. Runs nothing and removes nothing |
 
-A step is a glassops command line such as `validate --target prod`, or a map with `step`, `when` and, for an `exec` step, `run`.
+A step is a glassops command line such as `validate --target prod`, or a map with `step`, `when` and, for an `exec` step, `run` (with optional `target` and `login`) or `op`.
 
 **When a step runs.** `when` decides what happens after an earlier step failed.
 
@@ -344,7 +358,17 @@ A step has failed when its exit code is not 0. After a `plan` step that exits 0,
 4. On Linux and macOS, runs the command in its own process group and kills the group when the command ends, so nothing it started keeps the login.
 5. Revokes the session's access token at the target, so a copy the command made stops working, then removes the session's directory. For Salesforce it uses the OAuth revoke endpoint. That ends the access token only, so the login the session came from works for the next step. A revoke that fails is a warning, not a failure, because the command has already run and the token still expires on its own.
 
-The result `exec.<n>.json` also has the checks `permit`, `tree`, `guard` and `revoke`, and the facts `exec.target`, `exec.tier`, `exec.session`, `exec.permit_id` and `exec.token_revoked`. A refusal is an error (exit 2) and runs nothing. A provider that cannot hand out a session, such as `exec`, refuses a step with a target.
+An exec step can also set `login` to one of the [named logins](config.md#targets) of its target, for a project that signs in to one org as more than one user. Step 2 then logs in with that login's `auth` instead of the target's own, and everything else is the same: the guard checks the target's own org Id, the PERMIT check and the output masking do not change, and the PERMIT binds the choice through the config hash.
+
+The result `exec.<n>.json` also has the checks `permit`, `tree`, `guard` and `revoke`, and the facts `exec.target`, `exec.tier`, `exec.session`, `exec.permit_id` and `exec.token_revoked`. A step with `login` also has the fact `exec.login`, the login's name. It is absent for the default login, and never holds a user name, key, token or URL. A refusal is an error (exit 2) and runs nothing. A provider that cannot hand out a session, such as `exec`, refuses a step with a target.
+
+**Operation steps.** An exec step with `op: <name>` runs an [operation](config.md#operations) declared under `operations` in `glassops.yaml`. The step takes `target`, `run` and `login` from the operation, so it cannot set them itself, and it runs through the same session path as an exec step with a target (login, guard, masking, process group, token revoke, session directory removed). Its permit check differs from a plain exec step:
+
+1. Before any login, it reads `.glassops/permit.json` and requires an [operations PERMIT](permit-and-rules.md#operations-permit) made by [`gate --ops`](#glassops-gate) that lists this operation and the SHA-256 of its `run` text, for this target, commit and config, and not expired. The PERMIT is checked with `policy.operations.signing` when that is set, else `policy.permit.signing`, and its lifetime may not exceed `policy.operations.ttl`. It reads no plan, so a pipeline made only of operations needs no `plan` step and runs with no plan file.
+2. It checks that the working tree is the PERMIT's commit with no tracked file modified, as a plain exec step does.
+3. An operation on a target of tier `ephemeral` is refused, because `gate --ops` issues no PERMIT for that tier.
+
+A step is refused, as an error (exit 2) that runs nothing and logs in nowhere, when there is no PERMIT, the PERMIT is a deploy PERMIT, its signature, target, commit, config hash, operation name or command digest do not match, it has expired, or the tree check fails. An operation name that is not declared fails when the config loads. A plain exec step with `run` and `target` keeps its rules above and refuses an operations PERMIT by name. The result `exec.<n>.json` has the same checks and facts as an exec step with a target, plus the facts `exec.op` (the operation's name) and `exec.permit_kind` (`operations`). `exec.run` holds the operation's command. With `--dry-run` the step prints as `exec: operation <name>` with the command, the target and the login.
 
 **Global flags.** Every glassops step receives this run's `--dir`, `--config`, `--results-dir` and `--ci`, so all steps read one project and write to one results directory.
 

@@ -4,7 +4,7 @@ This page describes how a GlassOps release is cut, which image tags exist, and h
 
 ## What is in which release
 
-v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0 and v1.2.0 are minor releases. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1 and v1.2.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.2.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.2.0 too.
+v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0 and v1.2.0 are minor releases. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1 and v1.2.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything up to v1.2.0 in it is in v1.2.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.2.0 too. The rows for v1.3.0-rc.1 are in that prerelease and come to a final release with v1.3.0.
 
 | Command or feature | First release |
 |---|---|
@@ -43,6 +43,15 @@ v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.
 | `deploy` leaving `glassops/deployed/<target>` alone for a tier `ephemeral` target | v1.2.0-rc.1 |
 | [Exec steps with a target](cli.md#glassops-run): a pipeline exec step that runs logged in to a target, bound by the PERMIT with `gate --exec-command` | v1.2.0-rc.2 |
 | The session's access token revoked at the target when an exec step with a target ends | v1.2.0-rc.2 |
+| [The ephemeral automatic PERMIT](permit-and-rules.md#the-ephemeral-automatic-permit) only for tier `ephemeral`. A `drill` or `uat` target on a scratch org runs every rule of its tier | v1.3.0-rc.1 |
+| The signed [`validate_result`](permit-and-rules.md#what-a-permit-is) in the PERMIT, naming the validate that stood behind the decision | v1.3.0-rc.1 |
+| Named logins on one target, `targets.<name>.logins` and [`login`](config.md#targets) on an exec step or operation, with `doctor --auth` checking each one against the target's org Id | v1.3.0-rc.1 |
+| The [Dev Hub reserve](cli.md#glassops-env-create) check in `env create`, set with `environments.<name>.reserve.api_requests` | v1.3.0-rc.1 |
+| [Operations](config.md#operations): the `operations` block, [`policy.operations`](config.md#policyoperations), [`gate --ops`](permit-and-rules.md#operations-permit), `op` on exec steps, and `deploy` refusing an operations PERMIT | v1.3.0-rc.1 |
+| `permit.kind` in the facts document, `deploy` or `operations`, for [Rego rules](rego-rules.md) | v1.3.0-rc.1 |
+| `policy.operations.identity` and `issuer`, so operations signed with Sigstore in their own workflow verify | v1.3.0-rc.1 |
+| `gate` refusing to sign with Sigstore when its own signature would not verify against the configured identity, issuer and repository | v1.3.0-rc.1 |
+| The Salesforce community plugin (`sf community publish`) installed in the `glassops` image, so an exec step never installs it on first use | v1.3.0-rc.1 |
 
 ## Release tags
 

@@ -104,6 +104,11 @@ func (app *App) permitVerify(g *globals, o *permitVerifyOptions) error {
 		return stop("target", err)
 	}
 
+	// An operations PERMIT binds no plan, so it has its own check, which reads none.
+	if peek, perr := permit.Read(permitPathOf(g, o.permitPath)); perr == nil && peek.KindOf() == permit.KindOperations {
+		return app.permitVerifyOps(g, o, res, c, proj, loaded, t, peek, stop)
+	}
+
 	planPath := o.planPath
 	if planPath == "" {
 		planPath = filepath.Join(g.dir, ".glassops", "plan.json")
@@ -130,7 +135,14 @@ func (app *App) permitVerify(g *globals, o *permitVerifyOptions) error {
 		return stop("permit", err)
 	}
 	res.Facts["permit.id"] = p.ID
+	res.Facts["permit.kind"] = p.KindOf()
+	res.AddCheck("permit.kind", run.StatusPass, p.KindOf())
 	res.Facts["permit.expires_at"] = p.ExpiresAt.UTC()
+	if vr := p.ValidateResult; vr != nil {
+		// Identifiers only. The signature check below decides whether the record is trusted.
+		res.Facts["permit.validate_result.status"] = vr.Status
+		res.Facts["permit.validate_result.matches"] = vr.Matches
+	}
 
 	if err := providers.CheckDigest(g.dir, cs); err != nil {
 		res.AddCheck("plan", run.StatusFail, err.Error())
@@ -169,7 +181,7 @@ func (app *App) permitVerify(g *globals, o *permitVerifyOptions) error {
 func isPermitRefusal(err error) bool {
 	return errors.Is(err, permit.ErrSignature) || errors.Is(err, permit.ErrDenied) ||
 		errors.Is(err, permit.ErrExpired) || errors.Is(err, permit.ErrMismatch) ||
-		errors.Is(err, permit.ErrLifetime)
+		errors.Is(err, permit.ErrLifetime) || errors.Is(err, permit.ErrKind)
 }
 
 // permitKeyWarning reports whether the permit key is present where it should not be: in a

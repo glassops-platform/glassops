@@ -1,4 +1,5 @@
-# The glassops image: the CLI plus a pinned Salesforce CLI and sfdx-git-delta.
+# The glassops image: the CLI plus a pinned Salesforce CLI, sfdx-git-delta and the Salesforce
+# community plugin.
 
 FROM golang:1.27.4-alpine AS build
 WORKDIR /src
@@ -26,8 +27,14 @@ ENV SF_DATA_DIR=/usr/local/share/sf \
 
 ARG SF_CLI_VERSION=2.155.7
 ARG SGD_VERSION=6.45.1
+# The Salesforce CLI installs some plugins from npm on first use. plugin-community
+# (sf community publish) is one. It is installed here at the version this CLI names, so an
+# exec step never downloads code while it holds a login, and the image digest covers it.
+ARG SF_COMMUNITY_VERSION=4.0.13
 RUN npm install -g @salesforce/cli@${SF_CLI_VERSION} \
     && echo y | sf plugins install sfdx-git-delta@${SGD_VERSION} \
+    && sf plugins install @salesforce/plugin-community@${SF_COMMUNITY_VERSION} \
+    && sf community publish --help > /dev/null \
     && sf plugins --json > /dev/null \
     && npm cache clean --force
 

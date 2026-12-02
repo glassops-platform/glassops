@@ -25,6 +25,12 @@ import (
 // Schema identifies the PERMIT file.
 const Schema = "glassops.permit/v1"
 
+// Kinds of PERMIT. An empty kind is KindDeploy.
+const (
+	KindDeploy     = "deploy"
+	KindOperations = "operations"
+)
+
 // KeyEnv is the variable the HMAC key is read from.
 const KeyEnv = "GLASSOPS_PERMIT_KEY"
 
@@ -54,6 +60,9 @@ var (
 	ErrSignature = errors.New("permit: the permit signature is not valid")
 	// ErrUnreadable means a file exists but is not a PERMIT this version can read.
 	ErrUnreadable = errors.New("permit: the file is not a readable permit")
+	// ErrKind means the PERMIT is of another kind than the one asked for, such as an operations
+	// PERMIT given to deploy.
+	ErrKind = errors.New("permit: the permit is of another kind")
 	// ErrLifetime means the PERMIT's issued_at is missing or in the future, or it lives longer
 	// than the maximum PERMIT lifetime.
 	ErrLifetime = errors.New("permit: the permit's lifetime is not valid")
@@ -63,7 +72,11 @@ var (
 type Permit struct {
 	Schema string `json:"schema"`
 	// ID is random, in hex.
-	ID        string    `json:"id"`
+	ID string `json:"id"`
+	// Kind says what the PERMIT may authorize. Empty means a deploy, as every PERMIT before v1.3
+	// was. KindOperations is made by gate --ops and authorizes only the exec steps that run the
+	// operations it lists. A reader older than v1.3 refuses a PERMIT that carries it.
+	Kind      string    `json:"kind,omitempty"`
 	Allow     bool      `json:"allow"`
 	IssuedAt  time.Time `json:"issued_at"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -81,8 +94,15 @@ type Permit struct {
 	DeployCommandSHA256 string `json:"deploy_command_sha256,omitempty"`
 	// ExecCommandsSHA256 lists, sorted and without repeats, ExecCommandDigest of each pipeline
 	// exec step command gate was told may run with a session on this target. Never the text.
-	ExecCommandsSHA256 []string        `json:"exec_commands_sha256,omitempty"`
-	Validation         *Validation     `json:"validation,omitempty"`
+	ExecCommandsSHA256 []string `json:"exec_commands_sha256,omitempty"`
+	// Operations names the operations an operations PERMIT was issued for, sorted. It is
+	// evidence. The command digests above are what bind.
+	Operations []string    `json:"operations,omitempty"`
+	Validation *Validation `json:"validation,omitempty"`
+	// ValidateResult records the validate result gate read for this run, whatever it said, so
+	// the evidence shows which validation stood behind the decision. It is absent when gate
+	// read none. A reader older than v1.3 refuses a PERMIT that carries it.
+	ValidateResult     *ValidateResult `json:"validate_result,omitempty"`
 	SeparationOfDuties *SoD            `json:"separation_of_duties,omitempty"`
 	Checks             []policy.Result `json:"checks"`
 	Signature          Signature       `json:"signature"`
@@ -101,6 +121,23 @@ type Validation struct {
 	DeployID  string `json:"deploy_id"`
 	TestLevel string `json:"test_level,omitempty"`
 	Passed    bool   `json:"passed"`
+}
+
+// ValidateResult is what gate read from results/validate.json. Unlike Validation it is recorded
+// for a failed or unrelated validate too. It holds identifiers and hashes only, never a token,
+// a user name, a URL or any file content.
+type ValidateResult struct {
+	// DeployID is the validate's deploy Id, when the result recorded one.
+	DeployID string `json:"deploy_id,omitempty"`
+	// Status is the validate result's status as written: pass, fail, error or skipped.
+	Status    string `json:"status"`
+	TestLevel string `json:"test_level,omitempty"`
+	// Target is the target name in the validate result.
+	Target string `json:"target"`
+	// PlanSHA256 is the plan hash the validate result recorded.
+	PlanSHA256 string `json:"plan_sha256,omitempty"`
+	// Matches is true when the result's target and plan are this PERMIT's target and plan.
+	Matches bool `json:"matches"`
 }
 
 // SoD records how separation of duties was met.
@@ -215,6 +252,9 @@ func Sign(p *Permit, s Signer) error {
 // want names one, and the exec step command when want names one. The error wraps the matching sentinel and says which check failed, never
 // any key material.
 func Verify(p Permit, s Signer, want Expect) error {
+	if err := refuseKind(p, KindDeploy); err != nil {
+		return err
+	}
 	if p.Signature.Value == "" {
 		return fmt.Errorf("%w: the permit is not signed", ErrSignature)
 	}
@@ -223,6 +263,37 @@ func Verify(p Permit, s Signer, want Expect) error {
 		// than a signature error. A missing field can only refuse.
 		return fmt.Errorf("%w: the permit has no change_set_sha256, so an older gate wrote it and it does not bind the change set. Run gate again", ErrMismatch)
 	}
+	if err := verifyEnvelope(p, s, want); err != nil {
+		return err
+	}
+	for _, c := range []struct{ name, got, want string }{
+		{"commit", p.Commit, want.Commit},
+		{"plan hash", p.PlanSHA256, want.PlanSHA256},
+		{"config hash", p.ConfigSHA256, want.ConfigSHA256},
+		{"change set hash", p.ChangeSetSHA256, want.ChangeSetSHA256},
+	} {
+		if c.want == "" || c.got != c.want {
+			return fmt.Errorf("%w: the %s differs", ErrMismatch, c.name)
+		}
+	}
+	if want.DeployCommandSHA256 != "" {
+		switch {
+		case p.DeployCommandSHA256 == "":
+			return fmt.Errorf("%w: the permit binds no deploy command. Run gate with --deploy-command to allow one", ErrMismatch)
+		case p.DeployCommandSHA256 != want.DeployCommandSHA256:
+			return fmt.Errorf("%w: the deploy command differs from the one the permit was issued for", ErrMismatch)
+		}
+	}
+	if want.ExecCommandSHA256 != "" && !slices.Contains(p.ExecCommandsSHA256, want.ExecCommandSHA256) {
+		return fmt.Errorf("%w: the permit does not bind this exec step command. Run gate with --exec-command and the step's run text", ErrMismatch)
+	}
+	return nil
+}
+
+// verifyEnvelope checks what every PERMIT kind shares once it is known to be signed: the
+// algorithm and key, the signature, the schema, allow, expiry, lifetime, and the target name and
+// Id. The caller checks what binds the PERMIT to a deploy or to commands.
+func verifyEnvelope(p Permit, s Signer, want Expect) error {
 	if p.Signature.Alg != s.Alg() {
 		return fmt.Errorf("%w: algorithm is %q, want %q", ErrSignature, p.Signature.Alg, s.Alg())
 	}
@@ -260,27 +331,6 @@ func Verify(p Permit, s Signer, want Expect) error {
 	}
 	if want.TargetID == "" || gotID != want.TargetID {
 		return fmt.Errorf("%w: the permit is for a different target Id", ErrMismatch)
-	}
-	for _, c := range []struct{ name, got, want string }{
-		{"commit", p.Commit, want.Commit},
-		{"plan hash", p.PlanSHA256, want.PlanSHA256},
-		{"config hash", p.ConfigSHA256, want.ConfigSHA256},
-		{"change set hash", p.ChangeSetSHA256, want.ChangeSetSHA256},
-	} {
-		if c.want == "" || c.got != c.want {
-			return fmt.Errorf("%w: the %s differs", ErrMismatch, c.name)
-		}
-	}
-	if want.DeployCommandSHA256 != "" {
-		switch {
-		case p.DeployCommandSHA256 == "":
-			return fmt.Errorf("%w: the permit binds no deploy command. Run gate with --deploy-command to allow one", ErrMismatch)
-		case p.DeployCommandSHA256 != want.DeployCommandSHA256:
-			return fmt.Errorf("%w: the deploy command differs from the one the permit was issued for", ErrMismatch)
-		}
-	}
-	if want.ExecCommandSHA256 != "" && !slices.Contains(p.ExecCommandsSHA256, want.ExecCommandSHA256) {
-		return fmt.Errorf("%w: the permit does not bind this exec step command. Run gate with --exec-command and the step's run text", ErrMismatch)
 	}
 	return nil
 }

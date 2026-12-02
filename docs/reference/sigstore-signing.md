@@ -38,6 +38,7 @@ policy:
 2. The job has an OIDC token. Give the job that runs `gate` the permission `id-token: write`. GlassOps checks only that the token variables exist and never reads their values.
 3. `cosign` is on `PATH`.
 4. A repository to pin is known.
+5. The new signature verifies against the configured `identity`, `issuer` and `repository`, as `permit verify` will check it. A job that is not the workflow the identity names stops here, with the identity it expected in the message, and not at the first deploy or scheduled run. The signature is already in the public log by then, but no PERMIT is written.
 
 `gate` does not read `GLASSOPS_PERMIT_KEY` when signing is `sigstore`.
 
@@ -55,6 +56,8 @@ The certificate identity names the workflow that ran the signing, and it include
 
 **Your own workflow.** When `gate` runs in a workflow file in your repository, the identity is that file at that ref, as in the example above. A deploy from `main` and a deploy from a tag have different identities. Name the one you want to accept, and protect that branch or tag, because anyone who can change the workflow on it can sign.
 
+**Operations from another workflow.** One identity names one workflow. When [operations](config.md#operations) are signed in a scheduled workflow and deploys in another, set `policy.operations.identity` (and `issuer` if it differs) to the scheduled workflow. Operations PERMITs are then checked against it, and deploy PERMITs keep `policy.permit.identity`, so neither workflow can sign for the other kind. See [`policy.operations`](config.md#policyoperations).
+
 **A reusable workflow.** When the signing runs inside a workflow your repository calls, the certificate names the called workflow, not yours. Every repository that calls `glassops-deploy.yml@<ref>` would share one identity, `https://github.com/glassops-platform/glassops/.github/workflows/glassops-deploy.yml@<full ref>`. That is why `repository` exists: the identity alone cannot tell one consumer from another, so verifying also passes `--certificate-github-workflow-repository` and accepts only a certificate issued to a run in your repository. Do not leave `repository` out when you set `identity` to a reusable workflow, and do not rely on `identity` alone.
 
 The reusable workflow `glassops-deploy.yml` grants `id-token: write` to its deploy job and passes the OIDC request variables into the container that runs `gate`, so a call to it can sign with Sigstore. The caller must grant `id-token: write` on the job that calls the workflow, because a called workflow cannot hold more than its caller grants. A caller that grants less is refused when the run starts, whichever signing it uses. With HMAC signing the permission goes unused and nothing else changes. `glassops doctor` recognises a call to the reusable workflow and tells you which identity such a call would carry. You can also run `gate` in a workflow of your own that grants the permission.
@@ -69,19 +72,20 @@ Keyless signing writes to the public Rekor transparency log. Each signing record
 
 ## Doctor checks
 
-With `policy.permit.signing: sigstore`, `glassops doctor` adds these checks. It adds none for HMAC.
+With `policy.permit.signing: sigstore`, or with declared operations signed with Sigstore, `glassops doctor` adds these checks. It adds none when both use HMAC.
 
 | Check | What it says |
 |---|---|
 | `tool.cosign` | Fails when `cosign` is not found. Otherwise it reports the version |
 | `permit.sigstore` | Fails on Bitbucket Pipelines or GitLab CI. On GitHub Actions it passes when the job can request an OIDC token and fails when it cannot. A pull request job without the token gets a warning only. Off any CI it is skipped, because only verifying works there |
 | `permit.identity` | Passes with a `warning:` detail when the issuer is not the GitHub one, when the identity is not shaped like a GitHub workflow identity, or when your workflows call `glassops-deploy.yml` at a ref the identity does not name |
+| `operations.identity` | The same as `permit.identity`, for the identity operations PERMITs are checked against, when operations are signed with Sigstore. It does not look for the reusable workflow, which deploys only |
 | `permit.repository` | Reports the repository that will be pinned and where it came from. It warns when none is known, or when the configured one differs from the running repository |
 
 ---
 
 ## Tested here, and not
 
-- The signer and verifier are covered by unit tests with a fake `cosign`, including a wrong identity, a wrong issuer, a wrong repository, a tampered PERMIT, a missing OIDC token, a missing `cosign` and a non-GitHub CI. Sigstore PERMITs carry and check the same change set and command hashes as HMAC ones.
+- The signer and verifier are covered by unit tests with a fake `cosign`, including `gate` refusing to sign as a workflow that is not the configured identity, a wrong identity, a wrong issuer, a wrong repository, a tampered PERMIT, a missing OIDC token, a missing `cosign` and a non-GitHub CI. Sigstore PERMITs carry and check the same change set and command hashes as HMAC ones.
 - One real signing run on GitHub Actions with `cosign` v2.5.3 and a dummy file confirmed that `cosign` finds the job's OIDC token itself, that `--bundle` writes the older bundle shape, and that the certificate identity is the called workflow and not the caller. That run wrote one public Rekor entry for the dummy file.
 - That a Sigstore signature is produced and verified end to end through a call to the reusable `glassops-deploy.yml`, and that the pinned repository there is the caller's repository, comes from reading the workflow and `cosign`'s options. It has not been proven on a real run yet.

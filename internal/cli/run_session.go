@@ -82,7 +82,9 @@ func (ss *sessionStep) revoke(ctx context.Context, c ci.CI, res *run.Result) {
 	res.AddCheck("revoke", run.StatusPass, "the session's token was revoked at the target")
 }
 
-// execSession prepares an exec step that names a target. On any tier but ephemeral it first
+// execSession prepares an exec step that names a target, or an op step, which carries its
+// target from the operation and needs an operations PERMIT instead (see verifyOpsPermit).
+// On any tier but ephemeral a plain step first
 // checks, before any login, that a PERMIT allows this target, commit, plan and config and binds
 // the step's command, and that the working tree is the PERMIT's commit. Then it logs in, runs
 // the guard and asks the provider for the session's environment. Each failure adds a check to
@@ -101,17 +103,26 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	if !ok {
 		return fail("session", fmt.Errorf("provider %s cannot hand a session to an exec step, so target %s is not allowed on it", proj.provider.Name(), s.Target))
 	}
-	t, err := app.target(proj.cfg, s.Target)
+	t, err := app.targetWithLogin(proj.cfg, s.Target, s.Login)
 	if err != nil {
 		return fail("target", err)
 	}
 	res.Target = t.Name
 	res.Facts["exec.target"] = t.Name
 	res.Facts["exec.tier"] = t.Tier
+	if s.Login != "" {
+		// The name only. A login's username, key and token never reach a result.
+		res.Facts["exec.login"] = s.Login
+	}
 
-	if t.Tier == guard.TierEphemeral {
+	switch {
+	case s.Op != "":
+		if err := app.verifyOpsPermit(g, c, proj, t, s, res); err != nil {
+			return nil, err
+		}
+	case t.Tier == guard.TierEphemeral:
 		res.AddCheck("permit", run.StatusSkipped, fmt.Sprintf("target %s is tier %s, which needs only the guard", t.Name, guard.TierEphemeral))
-	} else {
+	default:
 		cs, err := providers.ReadChangeSet(filepath.Join(g.dir, ".glassops", "plan.json"))
 		if err != nil {
 			return fail("plan", err)
@@ -158,7 +169,11 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	if err != nil {
 		return fail("guard", err)
 	}
-	res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s, tier %s, kind %s", t.Name, t.Tier, info.Kind))
+	as := ""
+	if s.Login != "" {
+		as = " as login " + s.Login
+	}
+	res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s%s, tier %s, kind %s", t.Name, as, t.Tier, info.Kind))
 	env, err := enver.SessionEnv(sess)
 	if err != nil {
 		_ = sess.Close()
@@ -167,6 +182,79 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	res.Facts["exec.session"] = true
 	revoker, _ := proj.provider.(providers.SessionRevoker)
 	return &sessionStep{sess: sess, env: env, revoker: revoker}, nil
+}
+
+// resolveOp returns the exec step an op step stands for: s with the operation's command as
+// Exec and its target and login. The step keeps Op, which is how execSession knows to ask for an
+// operations PERMIT. An operation the config does not declare is an error.
+func (app *App) resolveOp(g *globals, s pipeline.Step) (pipeline.Step, error) {
+	proj, err := app.loadProject(g)
+	if err != nil {
+		return s, err
+	}
+	op, ok := proj.cfg.Operations[s.Op]
+	if !ok {
+		return s, fmt.Errorf("operation %q is not declared under operations in the config", s.Op)
+	}
+	s.Exec, s.Target, s.Login = op.Run, op.Target, op.Login
+	return s, nil
+}
+
+// verifyOpsPermit is the permit check of an op step. Before any login it reads the PERMIT,
+// refuses a target of tier ephemeral, which gate --ops refuses too, and checks that the PERMIT
+// is an operations PERMIT that binds this operation, its command, this target, commit and
+// config, and has not expired. It reads no plan. Then it checks that the working tree is the
+// PERMIT's commit. It adds each check to res and returns an error on the first failure.
+func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.Target, s pipeline.Step, res *run.Result) error {
+	fail := func(check string, err error) error {
+		res.AddCheck(check, run.StatusError, err.Error())
+		return err
+	}
+	if t.Tier == guard.TierEphemeral {
+		return fail("permit", fmt.Errorf("operation %s runs on target %s, which is tier %s. Operations are for long lived targets, and an ephemeral target needs no PERMIT, so use an exec step with a target", s.Op, t.Name, guard.TierEphemeral))
+	}
+	cfgSHA, err := app.configSHA256(g, proj)
+	if err != nil {
+		return fail("config", err)
+	}
+	commit, err := app.deployCommit(g, c)
+	if err != nil {
+		return fail("commit", err)
+	}
+	verifier, err := permit.VerifierFor(permit.ForKind(proj.cfg, permit.KindOperations), permit.Keys{HMACKey: app.permitKey, NewHMAC: permitFuncs.signer})
+	if err != nil {
+		return fail("permit", err)
+	}
+	pm, err := permitFuncs.read(filepath.Join(g.dir, ".glassops", "permit.json"))
+	if err != nil {
+		return fail("permit", fmt.Errorf("read PERMIT: %w", err))
+	}
+	if pm.ID != "" {
+		res.Facts["exec.permit_id"] = pm.ID
+	}
+	res.Facts["exec.permit_kind"] = pm.KindOf()
+	err = permit.VerifyOperations(pm, verifier, permit.ExpectOps{
+		TargetName:        t.Name,
+		TargetID:          proj.provider.CanonicalID(t.ID),
+		CanonicalID:       proj.provider.CanonicalID,
+		Commit:            commit,
+		ConfigSHA256:      cfgSHA,
+		Operation:         s.Op,
+		ExecCommandSHA256: permit.ExecCommandDigest(s.Exec),
+		Now:               app.Now(),
+		MaxTTL:            proj.cfg.Policy.Operations.TTLDuration(),
+	})
+	if err != nil {
+		return fail("permit", fmt.Errorf("PERMIT %s does not allow operation %s: %w", pm.ID, s.Op, err))
+	}
+	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("operations PERMIT %s binds operation %s for %s at %s", pm.ID, s.Op, t.Name, short(commit)))
+	// The command runs from the working tree, so a script file it names is bound only when
+	// the tree is the PERMIT's commit.
+	if err := app.checkTree(g, pm.Commit); err != nil {
+		return fail("tree", err)
+	}
+	res.AddCheck("tree", run.StatusPass, fmt.Sprintf("HEAD is %s and no tracked file is modified", short(pm.Commit)))
+	return nil
 }
 
 // withoutPermitKey drops GLASSOPS_PERMIT_KEY from env, so a command that holds a session can

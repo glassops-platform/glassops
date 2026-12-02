@@ -270,10 +270,13 @@ func TestSigstoreRoundTrip(t *testing.T) {
 func TestSigstoreRepositoryPinning(t *testing.T) {
 	onGitHub(t)
 	p, now := signedPermit(t)
-	// The same reusable workflow identity, signed in another repository.
+	// The same reusable workflow identity, signed by a job in another repository, where
+	// GITHUB_REPOSITORY is that repository.
 	t.Setenv("FAKE_COSIGN_REPOSITORY", "evil/fork")
+	t.Setenv(RepositoryEnv, "evil/fork")
 	other, _ := signedPermit(t)
 	t.Setenv("FAKE_COSIGN_REPOSITORY", testRepo)
+	t.Setenv(RepositoryEnv, testRepo)
 
 	if err := Verify(p, verifierWith(t, sigstoreCfgRepo(testRepo)), sigstoreExpect(now)); err != nil {
 		t.Fatalf("the right repository was refused: %v", err)
@@ -607,5 +610,31 @@ func TestOtherCI(t *testing.T) {
 		if got != want {
 			t.Errorf("%q: got %q, want %q", env, got, want)
 		}
+	}
+}
+
+// gate verifies its own signature, so a job whose certificate is not the configured identity
+// stops at signing, with no signature, and the message names the identity it wanted.
+func TestSigstoreSignRefusesAnotherIdentity(t *testing.T) {
+	onGitHub(t)
+	const want = "https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main"
+	cfg := &config.Config{Policy: config.Policy{Permit: sigstoreCfg(want, testIssuer)}}
+	s, err := SignerFor(cfg, noHMAC(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := sigstorePermit(time.Now())
+	err = Sign(&p, s)
+	if !errors.Is(err, ErrIdentityMismatch) || !strings.Contains(err.Error(), want) || p.Signature.Value != "" {
+		t.Fatalf("err = %v, signature %q", err, p.Signature.Value)
+	}
+	// The wrong repository is caught the same way.
+	t.Setenv("FAKE_COSIGN_REPOSITORY", "acme/other")
+	cfg.Policy.Permit = sigstoreCfg(testIdentity, testIssuer)
+	if s, err = SignerFor(cfg, noHMAC(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sign(&p, s); !errors.Is(err, ErrIdentityMismatch) {
+		t.Fatalf("wrong repository: err = %v", err)
 	}
 }

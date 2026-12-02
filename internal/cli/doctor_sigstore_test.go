@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
 	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/policy"
@@ -341,16 +342,13 @@ func TestSigstorePermitRefused(t *testing.T) {
 			}
 		}, "invalid signature"},
 		{"wrong identity", func(t *testing.T, h *harness) {
-			t.Setenv("FAKE_COSIGN_IDENTITY", "https://github.com/acme/app/.github/workflows/pr.yml@refs/heads/feature")
-			h.gate("--target", "prod")
+			resignAs(t, h, "https://github.com/acme/app/.github/workflows/pr.yml@refs/heads/feature", permit.GitHubIssuer, sigstoreRepo)
 		}, "identities"},
 		{"wrong issuer", func(t *testing.T, h *harness) {
-			t.Setenv("FAKE_COSIGN_ISSUER", "https://accounts.example.com")
-			h.gate("--target", "prod")
+			resignAs(t, h, sigstoreIdentity, "https://accounts.example.com", sigstoreRepo)
 		}, "issuer"},
 		{"another repository, same reusable workflow identity", func(t *testing.T, h *harness) {
-			t.Setenv("FAKE_COSIGN_REPOSITORY", "evil/fork")
-			h.gate("--target", "prod")
+			resignAs(t, h, sigstoreIdentity, permit.GitHubIssuer, "evil/fork")
 		}, "GitHub Workflow Repository"},
 	}
 	for _, tc := range cases {
@@ -379,6 +377,38 @@ func TestSigstorePermitRefused(t *testing.T) {
 	}
 }
 
+// resignAs re-signs the PERMIT in h as a job with that certificate identity, issuer and
+// repository, which is what a PERMIT made by another workflow, issuer or repository looks
+// like. gate itself now refuses to sign one whose certificate does not match its config, so
+// the test signs directly, with a config that matches the other job.
+func resignAs(t *testing.T, h *harness, identity, issuer, repo string) {
+	t.Helper()
+	path := filepath.Join(h.dir, ".glassops", "permit.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p permit.Permit
+	if err := json.Unmarshal(data, &p); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{"FAKE_COSIGN_IDENTITY": identity, "FAKE_COSIGN_ISSUER": issuer, "FAKE_COSIGN_REPOSITORY": repo, permit.RepositoryEnv: repo} {
+		t.Setenv(k, v)
+	}
+	cfg := &config.Config{Policy: config.Policy{Permit: config.PermitSigning{Signing: config.SigningSigstore, Identity: identity, Issuer: issuer}}}
+	s, err := permit.SignerFor(cfg, permit.Keys{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := permit.Sign(&p, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := permit.Write(path, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(permit.RepositoryEnv, sigstoreRepo)
+}
+
 // withRepository is cfg with policy.permit.repository set to repo.
 func withRepository(t *testing.T, cfg, repo string) string {
 	t.Helper()
@@ -396,11 +426,14 @@ func TestPermitVerifySigstoreRepositoryOffGitHub(t *testing.T) {
 		cfg  string
 		want int
 		key  string
+		// verifyCfg, when set, replaces glassops.yaml after gate and before permit verify. The
+		// signature is checked before the config hash, so the refusal is the repository.
+		verifyCfg string
 	}{
 		// Off GitHub Actions, GITHUB_REPOSITORY is not trusted and the config names no repository.
-		{"no repository is a config error", sigstoreConfig, exitcode.Error, "policy.permit.repository"},
-		{"the right repository verifies", withRepository(t, sigstoreConfig, sigstoreRepo), exitcode.OK, ""},
-		{"another repository is refused", withRepository(t, sigstoreConfig, "acme/other"), exitcode.Fail, ""},
+		{"no repository is a config error", sigstoreConfig, exitcode.Error, "policy.permit.repository", ""},
+		{"the right repository verifies", withRepository(t, sigstoreConfig, sigstoreRepo), exitcode.OK, "", ""},
+		{"another repository is refused", withRepository(t, sigstoreConfig, sigstoreRepo), exitcode.Fail, "", withRepository(t, sigstoreConfig, "acme/other")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,6 +450,9 @@ func TestPermitVerifySigstoreRepositoryOffGitHub(t *testing.T) {
 			}
 			t.Setenv("GITHUB_ACTIONS", "")
 			t.Setenv(permit.RepositoryEnv, "")
+			if tc.verifyCfg != "" {
+				h.write(t, "glassops.yaml", tc.verifyCfg)
+			}
 			if code := h.permitVerify(); code != tc.want {
 				t.Fatalf("permit verify exit %d, want %d. output:\n%s", code, tc.want, h.out)
 			}

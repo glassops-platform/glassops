@@ -25,6 +25,12 @@
         "items": { "$ref": "#/$defs/step" }
       }
     },
+    "operations": {
+      "description": "Named commands for a long lived target that are not a deploy. An exec step names one with op, and gate --ops issues the PERMIT that binds it.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/operation" }
+    },
     "environments": {
       "description": "Ephemeral environments, keyed by the target name each one registers as.",
       "type": "object",
@@ -44,6 +50,18 @@
     "envRef": { "type": "string", "pattern": "^\\$[A-Z_][A-Z0-9_]*$" },
     "orgId": { "type": "string", "pattern": "^00D[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$" },
     "targetId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$" },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "run"],
+      "properties": {
+        "target": { "$ref": "#/$defs/name" },
+        "run": { "type": "string", "minLength": 1 },
+        "login": { "$ref": "#/$defs/name" },
+        "writes": { "type": "boolean" },
+        "schedule_ok": { "type": "boolean" }
+      }
+    },
     "target": {
       "type": "object",
       "additionalProperties": false,
@@ -52,6 +70,11 @@
         "tier": { "$ref": "#/$defs/name" },
         "branch": { "type": "string", "minLength": 1 },
         "auth": { "$ref": "#/$defs/auth" },
+        "logins": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "$ref": "#/$defs/auth" }
+        },
         "plan": {
           "type": "object",
           "additionalProperties": false,
@@ -128,6 +151,45 @@
               "description": "The GitHub repository, as owner/name, a sigstore signature must come from. Defaults to GITHUB_REPOSITORY on GitHub Actions.",
               "type": "string",
               "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+            }
+          }
+        },
+        "operations": {
+          "description": "Settings for an operations PERMIT, made by gate --ops. The repository a signature must come from is permit.repository.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ttl": {
+              "description": "How long an operations PERMIT stays valid, as a Go duration between 1m and 24h. Default 15m.",
+              "type": "string",
+              "minLength": 1
+            },
+            "signing": {
+              "description": "How an operations PERMIT is signed. Empty means the same as permit.signing.",
+              "enum": ["hmac", "sigstore"]
+            },
+            "identity": {
+              "description": "The certificate identity a sigstore operations PERMIT must carry, usually the scheduled workflow. Empty means permit.identity.",
+              "type": "string",
+              "minLength": 1
+            },
+            "issuer": {
+              "description": "The OIDC issuer for identity. Empty means permit.issuer.",
+              "type": "string",
+              "minLength": 1
+            },
+            "branch": {
+              "description": "The default branch gate --ops requires when the CI does not report one. Default main.",
+              "type": "string",
+              "minLength": 1
+            },
+            "window": {
+              "description": "Apply the deploy window rule to operations. Default false.",
+              "type": "boolean"
+            },
+            "blackout": {
+              "description": "Apply the blackout rule to operations. Default true.",
+              "type": "boolean"
             }
           }
         },
@@ -267,7 +329,21 @@
         "definition": { "type": "string", "minLength": 1 },
         "ttl_days": { "type": "integer", "minimum": 1 },
         "shape": { "anyOf": [{ "$ref": "#/$defs/orgId" }, { "$ref": "#/$defs/envRef" }] },
-        "prefix": { "type": "string", "minLength": 1 }
+        "prefix": { "type": "string", "minLength": 1 },
+        "reserve": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api_requests"],
+          "properties": {
+            "api_requests": {
+              "description": "A share of the daily API cap above 0 and below 1, or a whole number of requests of 1 or more.",
+              "anyOf": [
+                { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+                { "type": "integer", "minimum": 1 }
+              ]
+            }
+          }
+        }
       }
     },
     "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
@@ -381,11 +457,13 @@
             "step": { "type": "string", "minLength": 1 },
             "run": { "type": "string", "minLength": 1 },
             "when": { "enum": ["success", "failure", "always"] },
-            "target": { "$ref": "#/$defs/name" }
+            "target": { "$ref": "#/$defs/name" },
+            "login": { "$ref": "#/$defs/name" },
+            "op": { "$ref": "#/$defs/name" }
           },
           "if": { "properties": { "step": { "const": "exec" } } },
-          "then": { "required": ["run"] },
-          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }] } }
+          "then": { "anyOf": [{ "required": ["run"] }, { "required": ["op"] }] },
+          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }, { "required": ["op"] }] } }
         }
       ]
     }

@@ -43,6 +43,9 @@ type Target struct {
 	// Auth still holds $VAR references. The provider resolves them when it logs in, so
 	// secret values never pass through the core.
 	Auth config.Auth
+	// Login names the login in use, from targets.<name>.logins, or "" for the default auth.
+	// Auth already holds that login's fields, so a provider need not read it.
+	Login string
 	// AuthFile, when set, is the path of the 0600 file an ephemeral environment's login
 	// material is in, written by env create. The provider reads it instead of a $VAR. Only
 	// the path passes through the core, never the content.
@@ -327,6 +330,33 @@ type Environments interface {
 	DeleteEnv(ctx context.Context, hub Session, env Env) error
 	// SweepEnvs deletes environments named with prefix that are older than maxAge, and reports them.
 	SweepEnvs(ctx context.Context, hub Session, prefix string, maxAge time.Duration) ([]Env, error)
+}
+
+// ReserveRequest asks whether the hub still has the room an environment needs.
+type ReserveRequest struct {
+	// APIRequests is the reserve: a share above 0 and below 1 of the daily cap, rounded up,
+	// or a whole number of requests of 1 or more.
+	APIRequests float64
+}
+
+// ReserveResult is what a provider found on the hub. It holds counts only, never a name,
+// a username or a URL.
+type ReserveResult struct {
+	// Reached is true when env create must not create anything.
+	Reached bool
+	// Detail says why in one plain sentence.
+	Detail string
+	// Facts are the counts read, such as env.reserve.api_remaining.
+	Facts map[string]any
+}
+
+// EnvReserver is implemented by providers that can read how much room the hub has. It is
+// separate from Environments so that a provider without limits to read still creates
+// environments. env create calls it only when the environment configures a reserve. A
+// failure to read is an error, never a pass.
+type EnvReserver interface {
+	// CheckReserve reads the hub's limits once.
+	CheckReserve(ctx context.Context, hub Session, req ReserveRequest) (ReserveResult, error)
 }
 
 // SeedRequest asks a provider to put the base state an ephemeral target needs before a

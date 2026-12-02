@@ -27,6 +27,9 @@ type Config struct {
 	Policy     Policy            `yaml:"policy,omitempty" json:"policy,omitempty"`
 	Salesforce Salesforce        `yaml:"salesforce,omitempty" json:"salesforce,omitempty"`
 	Pipelines  map[string][]Step `yaml:"pipelines,omitempty" json:"pipelines,omitempty"`
+	// Operations are named commands for a long lived target that are not a deploy. A pipeline
+	// exec step names one with op, and gate --ops issues the PERMIT that binds it.
+	Operations map[string]Operation `yaml:"operations,omitempty" json:"operations,omitempty"`
 	// Environments maps the target name an ephemeral environment registers as to how it is
 	// created.
 	Environments map[string]Environment `yaml:"environments,omitempty" json:"environments,omitempty"`
@@ -146,6 +149,9 @@ type Environment struct {
 	Shape string `yaml:"shape,omitempty" json:"shape,omitempty"`
 	// Prefix starts every environment name. Use NamePrefix to read it with the default.
 	Prefix string `yaml:"prefix,omitempty" json:"prefix,omitempty"`
+	// Reserve, when set, makes env create read the hub's limits first and refuse when too
+	// little is left. Nil means no check and no extra call.
+	Reserve *Reserve `yaml:"reserve,omitempty" json:"reserve,omitempty"`
 }
 
 // Days returns TTLDays, or DefaultEnvTTLDays when it is not set.
@@ -230,6 +236,10 @@ type Target struct {
 	Tier   string `yaml:"tier,omitempty" json:"tier,omitempty"`
 	Branch string `yaml:"branch,omitempty" json:"branch,omitempty"`
 	Auth   Auth   `yaml:"auth,omitempty" json:"auth,omitempty"`
+	// Logins are extra named logins to the same target, for a second user of the same org.
+	// Auth stays the default login. Every login must reach the target's own org Id, because
+	// the guard runs on each. Read one with LoginAuth.
+	Logins map[string]Auth `yaml:"logins,omitempty" json:"logins,omitempty"`
 	// Plan holds what plan does for this target. Use Config.PlanScope to read the scope with
 	// the project default applied.
 	// It is a pointer so a target without it encodes as it did before the field existed.
@@ -288,6 +298,8 @@ type Policy struct {
 	PermitTTL string `yaml:"permit_ttl,omitempty" json:"permit_ttl,omitempty"`
 	// Permit chooses how PERMITs are signed.
 	Permit PermitSigning `yaml:"permit,omitempty" json:"permit,omitempty"`
+	// Operations holds the settings for an operations PERMIT, made by gate --ops.
+	Operations OperationsPolicy `yaml:"operations,omitempty" json:"operations,omitempty"`
 	// Rego adds Rego rules that run after the built-in rules.
 	Rego Rego `yaml:"rego,omitempty" json:"rego,omitempty"`
 }
@@ -507,6 +519,12 @@ type Step struct {
 	// Target, for an exec step only, names the target the command runs logged in to. On any
 	// tier but ephemeral the command also needs a PERMIT that binds it (gate --exec-command).
 	Target string `yaml:"target,omitempty" json:"target,omitempty"`
+	// Login, for an exec step with a Target, names one of the target's logins. Empty means the
+	// target's default auth. It must be defined under targets.<target>.logins.
+	Login string `yaml:"login,omitempty" json:"login,omitempty"`
+	// Op, for an exec step only, names an operation under operations. The step then takes its
+	// target, login and command from the operation, so Exec, Target and Login must be empty.
+	Op string `yaml:"op,omitempty" json:"op,omitempty"`
 }
 
 // UnmarshalYAML accepts both "plan" and {step: plan, when: always}.

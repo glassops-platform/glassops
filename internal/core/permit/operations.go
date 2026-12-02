@@ -1,0 +1,114 @@
+package permit
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/glassops-platform/glassops/internal/core/config"
+)
+
+// KindOf returns the PERMIT's kind, with an empty kind read as KindDeploy.
+func (p Permit) KindOf() string {
+	if p.Kind == "" {
+		return KindDeploy
+	}
+	return p.Kind
+}
+
+// refuseKind returns an ErrKind error unless p is of the wanted kind. The message names what the
+// PERMIT is, so a refusal says why. It does not look at the signature, because refusing an
+// unverified PERMIT is always safe.
+func refuseKind(p Permit, want string) error {
+	got := p.KindOf()
+	if got == want {
+		return nil
+	}
+	switch {
+	case got == KindOperations && want == KindDeploy:
+		return fmt.Errorf("%w: this is an operations PERMIT, made by gate --ops, and it can never authorize a deploy or an exec step that carries its own run. Run gate for the deploy", ErrKind)
+	case got == KindDeploy && want == KindOperations:
+		return fmt.Errorf("%w: this is a deploy PERMIT, and it cannot authorize an operation. Run gate --ops for the operation", ErrKind)
+	}
+	return fmt.Errorf("%w: kind %q is not one this version knows", ErrKind, p.Kind)
+}
+
+// ForKind returns the config to sign or verify a PERMIT of the given kind with. For
+// KindOperations it is a copy whose policy.permit takes the signing method, identity and issuer
+// from policy.operations where those are set (see config.Policy.OperationsPermit). Operations
+// can then require Sigstore while deploys keep HMAC, or the reverse, and a scheduled
+// operations workflow can carry its own identity. For any other kind, or when
+// policy.operations sets none of them, it returns cfg itself.
+func ForKind(cfg *config.Config, kind string) *config.Config {
+	if cfg == nil || kind != KindOperations || !cfg.Policy.OperationsSigningOverride() {
+		return cfg
+	}
+	c := *cfg
+	c.Policy.Permit = cfg.Policy.OperationsPermit()
+	return &c
+}
+
+// ExpectOps is what an operations PERMIT must match to be honoured by an exec step.
+type ExpectOps struct {
+	// TargetName and TargetID name the target, with TargetID in the provider's canonical form
+	// and CanonicalID applied to the PERMIT's Id, as for Expect.
+	TargetName, TargetID string
+	CanonicalID          func(string) string
+	// Commit and ConfigSHA256 are the commit and config hash the step runs at.
+	Commit, ConfigSHA256 string
+	// Operation is the operation's name. The PERMIT must list it.
+	Operation string
+	// ExecCommandSHA256 is ExecCommandDigest of the operation's run text. The PERMIT must list it.
+	ExecCommandSHA256 string
+	Now               time.Time
+	// MaxTTL is the longest lifetime the PERMIT may have, which is policy.operations.ttl. Zero
+	// means config.MaxOpsTTL.
+	MaxTTL time.Duration
+}
+
+// VerifyOperations checks p's signature with s and that p, an operations PERMIT, allows the
+// operation in want. It refuses a PERMIT of another kind first, then runs the checks every PERMIT
+// shares (signature, allow, expiry, lifetime, target), then requires that the PERMIT binds no
+// plan and no change set, and that its commit and config hash and the operation and its command
+// match. The error wraps the matching sentinel, never any key material.
+func VerifyOperations(p Permit, s Signer, want ExpectOps) error {
+	if err := refuseKind(p, KindOperations); err != nil {
+		return err
+	}
+	if p.Signature.Value == "" {
+		return fmt.Errorf("%w: the permit is not signed", ErrSignature)
+	}
+	maxTTL := want.MaxTTL
+	if maxTTL <= 0 {
+		maxTTL = config.MaxOpsTTL
+	}
+	if err := verifyEnvelope(p, s, Expect{
+		TargetName: want.TargetName, TargetID: want.TargetID, CanonicalID: want.CanonicalID,
+		Now: want.Now, MaxTTL: maxTTL,
+	}); err != nil {
+		return err
+	}
+	if p.PlanSHA256 != "" || p.ChangeSetSHA256 != "" {
+		return fmt.Errorf("%w: an operations permit binds no plan, and this one does", ErrMismatch)
+	}
+	for _, c := range []struct{ name, got, want string }{
+		{"commit", p.Commit, want.Commit},
+		{"config hash", p.ConfigSHA256, want.ConfigSHA256},
+	} {
+		if c.want == "" || c.got != c.want {
+			return fmt.Errorf("%w: the %s differs", ErrMismatch, c.name)
+		}
+	}
+	if want.Operation == "" || !slices.Contains(p.Operations, want.Operation) {
+		return fmt.Errorf("%w: the permit was not issued for operation %q. Run gate --ops with it", ErrMismatch, want.Operation)
+	}
+	if want.ExecCommandSHA256 == "" || !slices.Contains(p.ExecCommandsSHA256, want.ExecCommandSHA256) {
+		return fmt.Errorf("%w: the permit does not bind this operation's command. Run gate --ops again", ErrMismatch)
+	}
+	return nil
+}
+
+// RefuseNonDeploy returns an ErrKind error unless p is a deploy PERMIT. deploy and exec steps
+// that carry their own run call it before anything else, so an operations PERMIT is refused
+// by name before any login.
+func RefuseNonDeploy(p Permit) error { return refuseKind(p, KindDeploy) }

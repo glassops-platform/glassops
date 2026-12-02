@@ -377,6 +377,11 @@ func (app *App) verifyPermit(o *deployOptions, g *globals, cfg *config.Config, w
 	if err != nil {
 		return permit.Permit{}, fmt.Errorf("read PERMIT: %w", err)
 	}
+	// An operations PERMIT never authorizes a deploy, and the refusal comes before the signature,
+	// the PERMIT's plan hash or any login. It also holds when verify is replaced in a test.
+	if err := permit.RefuseNonDeploy(pm); err != nil {
+		return pm, fmt.Errorf("PERMIT %s does not allow this deploy: %w", pm.ID, err)
+	}
 	if err := permitFuncs.verify(pm, verifier, want); err != nil {
 		return pm, fmt.Errorf("PERMIT %s does not allow this deploy: %w", pm.ID, err)
 	}

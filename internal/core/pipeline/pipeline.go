@@ -40,6 +40,13 @@ type Step struct {
 	ExecN int
 	// Target is the target an exec step runs logged in to, or "" for a step with no session.
 	Target string
+	// Login is the named login of the target an exec step logs in with, or "" for the target's
+	// default auth.
+	Login string
+	// Op is the operation an exec step names with op, or "" for a step that carries its own run.
+	// An op step has no Exec, Target or Login of its own, the operation supplies them. The
+	// pipeline package does not resolve it.
+	Op string
 	// When is the step's condition, never empty.
 	When When
 	// Raw is the step as written in the config.
@@ -116,14 +123,27 @@ func parseStep(cs config.Step) (Step, error) {
 		if len(argv) > 1 {
 			return Step{}, errors.New("an exec step takes its command from run, write {step: exec, run: <command>}")
 		}
+		if cs.Op != "" {
+			// An op step takes its command, target and login from the operation.
+			if cs.Exec != "" || cs.Target != "" || cs.Login != "" {
+				return Step{}, errors.New("an op step takes its command, target and login from the operation, so it cannot also set run, target or login")
+			}
+			s.Op = cs.Op
+			return s, nil
+		}
 		if strings.TrimSpace(cs.Exec) == "" {
-			return Step{}, errors.New("an exec step needs run")
+			return Step{}, errors.New("an exec step needs run or op")
 		}
 		s.Exec = cs.Exec
 		s.Target = cs.Target
+		s.Login = cs.Login
 		return s, nil
 	case cs.Exec != "":
 		return Step{}, errors.New("run is only for exec steps")
+	case cs.Login != "":
+		return Step{}, errors.New("login is only for exec steps")
+	case cs.Op != "":
+		return Step{}, errors.New("op is only for exec steps")
 	case cs.Target != "":
 		return Step{}, errors.New("target is only for exec steps, a glassops step takes --target")
 	case strings.HasPrefix(argv[0], "-"):

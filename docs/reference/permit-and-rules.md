@@ -11,6 +11,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | Field | Meaning |
 |---|---|
 | `id` | A random identifier, in hex |
+| `kind` | Optional. Absent means a deploy PERMIT, as every PERMIT before v1.3 was. `operations` means an [operations PERMIT](#operations-permit), made by `gate --ops`, which can never authorize a deploy. A reader older than v1.3 refuses a PERMIT that carries it |
 | `allow` | `true` or `false`. A deny is recorded as a PERMIT too |
 | `issued_at`, `expires_at` | When it was made and when it stops being valid. The lifetime is `policy.permit_ttl`, or less when the target's tier has deploy windows: the PERMIT then expires when the window that held the gate's clock closes, or when a blackout that covers the tier next begins |
 | `target` | The target `name`, `tier`, `id` and `kind`. The Id and kind are what the login reported, unless `--no-connect` was used |
@@ -19,8 +20,10 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `config_sha256` | The hash of `glassops.yaml` |
 | `change_set_sha256` | The hash of `plan_sha256` and the change set fields that say how the plan files are used: `provider`, `dir`, `manifest`, the `destructive` list in order, `empty` and `full` |
 | `deploy_command_sha256` | Provider exec only, when `gate` ran with `--deploy-command`. The SHA-256 of the command as a JSON array of strings. The command text is never stored |
-| `exec_commands_sha256` | Only when `gate` ran with `--exec-command`. The sorted SHA-256 of each exec step command that may run logged in to the target, each as a one element JSON array of strings. The text is never stored |
+| `exec_commands_sha256` | Only when `gate` ran with `--exec-command` or `--ops`. The sorted SHA-256 of each exec step command that may run logged in to the target, each as a one element JSON array of strings. The text is never stored |
+| `operations` | Only for an operations PERMIT. The sorted names of the operations it was issued for. It is evidence, and the signature covers it. The command hashes above are what bind |
 | `validation` | Optional. The deploy Id of a passed check-only validation, its test level and `passed` |
+| `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
 | `separation_of_duties` | How the separation of duties rule was met. See below |
 | `checks` | Every rule result, each with its rule name, outcome and detail |
 | `signature` | The algorithm, the key id and the signature value |
@@ -70,7 +73,7 @@ Missing evidence is never a pass.
 
 ### The ephemeral automatic PERMIT
 
-A target whose login the guard accepted as a scratch org gets an automatic PERMIT. Only the org Id guard applies. The rules are not run, no GitHub API call is made, and the PERMIT carries an `ephemeral` check and a `not_applicable` separation of duties record. It is issued only when the guard really ran and saw a scratch org, so `--no-connect` on an ephemeral target runs the full rule set instead. The result fact `gate.ephemeral` says which happened.
+A target of tier `ephemeral` whose login the guard accepted as a scratch org gets an automatic PERMIT. Only the org Id guard applies. The rules are not run, no GitHub API call is made, and the PERMIT carries an `ephemeral` check and a `not_applicable` separation of duties record. The tier decides, not the kind of org. A target of any other tier, such as `drill` or `uat`, gets every rule of its tier, the blackout cap on its expiry and the GitHub evidence, even when its org is a scratch org. The org kind is still recorded in the PERMIT's `target.kind` and in the `target.kind` fact. A target that names no tier but is listed under `environments` counts as tier `ephemeral`. The guard refuses a tier `ephemeral` target that is not a scratch org. The automatic PERMIT is issued only when the guard really ran and passed, so `--no-connect` on an ephemeral target runs the full rule set instead. The result fact `gate.ephemeral` says which happened.
 
 ---
 
@@ -87,7 +90,7 @@ Both use the same verification, in this order. The first failure is the one repo
 
 `deploy`, before the PERMIT checks, reads the target, the change set, the config hash and the commit, then checks the plan files the same way. In `deploy` every refusal is exit 2, because nothing may touch the target. The login comes after verification.
 
-The PERMIT checks, shared by both:
+The PERMIT checks, shared by both. Before all of them, a PERMIT whose `kind` is `operations` is refused by name, so `deploy` stops with a message that says it is an operations PERMIT, before any login. A `kind` that is not `deploy` or `operations` is refused too. `permit verify` prints the kind, as the check and the fact `permit.kind`.
 
 1. It is signed and has a `change_set_sha256`.
 2. The signature: the algorithm is `HMAC-SHA256`, the key id matches, and the value verifies. With [Sigstore signing](sigstore-signing.md) the algorithm is `sigstore-bundle` and `cosign` checks the certificate identity, the issuer and the repository instead of a key id.
@@ -109,6 +112,43 @@ Checking the signature first means a forged or damaged PERMIT is rejected before
 After the PERMIT verifies and before it logs in, `deploy` checks the working tree. `git rev-parse HEAD` must be the PERMIT's commit, and `git status --porcelain --untracked-files=no` must be empty, so no tracked file is modified or staged. Untracked files, such as `.glassops` itself, are not looked at. The refusal is exit 2 and names the commit and up to 10 modified paths, never file contents. When git is missing or the directory is not a repository, `deploy` refuses too.
 
 `deploy --resume <job>` is accepted only when `.glassops/results/deploy.json` names that job, the same PERMIT Id and target, and records `deploy.timed_out` as true. Anything else is exit 2.
+
+---
+
+## Operations PERMIT
+
+Some production commands are not a deploy and have no plan: a heartbeat query, a cache refresh, a failure event written after a smoke test. `glassops gate --ops <name>[,<name>]` issues a PERMIT of kind `operations` for them. The operations are declared under `operations` in `glassops.yaml`, see [Operations](config.md#operations). The config is bound by `config_sha256`, so the commands are part of what was reviewed.
+
+An operations PERMIT differs from a deploy PERMIT in these ways:
+
+| | Deploy PERMIT | Operations PERMIT |
+|---|---|---|
+| `kind` | absent | `operations` |
+| `plan_sha256`, `change_set_sha256` | the plan and change set hashes | empty |
+| `exec_commands_sha256` | the commands named with `--exec-command`, if any | the SHA-256 of each named operation's `run` text |
+| `operations` | absent | the operation names |
+| Lifetime | `policy.permit_ttl` | `policy.operations.ttl`, default 15 minutes |
+| Signing | `policy.permit.signing`, `identity`, `issuer` | `policy.operations.signing`, `identity` and `issuer` where set, else the `policy.permit` values. The repository is shared |
+| Run from | any ref | the default branch only |
+| Approval | separation of duties, as configured | a `schedule_ok` operation is approved by the reviewed config. Any other operation needs the approval a deploy needs |
+
+What `gate --ops` checks, in the PERMIT's `checks`:
+
+- `guard`: the org Id and tier guard on the operations' one target, logged in with its default login, as for a deploy.
+- `default_branch`: the run's ref is the repository's default branch. See [`glassops gate`](cli.md#glassops-gate) for where the default branch comes from. A pull request, a tag or any other branch is denied, so a branch cannot add an operation and run it.
+- `tree`: git `HEAD` is the run's commit and no tracked file is modified, the check `deploy` makes. The script a command runs is then the reviewed one.
+- `config_commit`: `glassops.yaml` is committed. The commit that last changed it is recorded.
+- `blackout`, unless `policy.operations.blackout` is `false`. `window`, only when `policy.operations.window` is `true`. Each is recorded as skipped, with the reason, when it does not apply. The PERMIT also expires at a blackout start, and at a window end when the window rule applies, when either is before `policy.operations.ttl`.
+- `separation_of_duties`: for operations that are all `schedule_ok`, a pass whose mechanism is `config_commit`. The PERMIT's `separation_of_duties` block has `mode` `reviewed_config` and the mechanism `config_commit:<sha>`. Otherwise the configured rule applies, as it does to a deploy.
+- `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are skipped with the detail `operations PERMIT, no plan`.
+
+An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `policy.operations.ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
+
+A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. Update the verifying side first.
+
+An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm. When the scheduled job is a different workflow from the deploy, also set `policy.operations.identity` to that workflow, see [`policy.operations`](config.md#policyoperations).
+
+Rego rules see `permit.kind` in the facts, `deploy` or `operations`, so a team can write rules of its own for operations.
 
 ---
 

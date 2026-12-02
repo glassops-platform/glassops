@@ -54,6 +54,8 @@ type gateOptions struct {
 	// execCommands are the run texts of pipeline exec steps that may run with a session on the
 	// target. The PERMIT binds their sha256, never the text.
 	execCommands []string
+	// ops names the operations of an operations PERMIT, from --ops. Empty means a deploy gate.
+	ops []string
 }
 
 func newGateCommand(app *App, g *globals) *cobra.Command {
@@ -71,7 +73,12 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"covers the tier begins. Either applies only when it is before the configured TTL.\n" +
 			"With provider exec, --deploy-command binds the command deploy -- will run.\n" +
 			"--exec-command binds the run text of a pipeline exec step that runs with a\n" +
-			"session on the target. Repeat it for each such step.",
+			"session on the target. Repeat it for each such step.\n" +
+			"With --ops it makes an operations PERMIT instead, for the named operations of\n" +
+			"glassops.yaml, on one target and with no plan. It requires the run to be on the\n" +
+			"default branch, the tree to be the commit, and each operation to be declared there.\n" +
+			"It runs the blackout rule, and the window rule when policy.operations.window\n" +
+			"is true.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.gate(cmd.Context(), g, o)
@@ -84,7 +91,7 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 	f.BoolVar(&o.noConnect, "no-connect", false, "do not log in to the target, and use its configured Id")
 	f.StringVar(&o.deployCommand, "deploy-command", "", `provider exec only: the command deploy -- will run, as a JSON array of strings such as '["./deploy.sh","--prod"]'. The PERMIT binds its sha256, never the text`)
 	f.StringArrayVar(&o.execCommands, "exec-command", nil, "the run text of a pipeline exec step that may run with a session on the target, exactly as written. Repeat for each step. The PERMIT binds its sha256, never the text")
-	_ = cmd.MarkFlagRequired("target")
+	f.StringSliceVar(&o.ops, "ops", nil, "operation names from glassops.yaml, comma separated, to make an operations PERMIT with no plan")
 	return cmd
 }
 
@@ -125,6 +132,12 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	cfg := loaded.Config
 	rememberProjectDir(cfg, g.dir)
+	if len(o.ops) > 0 {
+		return app.gateOps(ctx, g, o, c, proj, loaded)
+	}
+	if o.target == "" {
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("gate needs --target, or --ops to make an operations PERMIT")}
+	}
 
 	res := run.New("gate", app.Now)
 	res.Provider = proj.provider.Name()
@@ -179,6 +192,8 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	res.Facts["target.source"] = targetSource(t)
 
 	gr := &gateRun{app: app, cfg: cfg, proj: proj, doc: facts.New()}
+	// A Rego rule reads this to tell a deploy PERMIT from an operations PERMIT.
+	gr.doc.Set(factPermitKind, permit.KindDeploy)
 	cictx := c.Context()
 	if cictx.SHA == "" {
 		gr.evidenceFail("commit", "the CI reported no commit, so the PERMIT cannot be bound to one")
@@ -197,8 +212,11 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	gr.doc.Merge("", facts.FromChangeSet(cs).Facts)
 	tgt, guardCheck, connected := gr.targetFacts(ctx, t, o.noConnect)
 	// Design 7a: an ephemeral target gets an automatic PERMIT with only the org Id guard
-	// applied. It is issued only when the guard really ran and saw a scratch target.
-	ephemeral := connected && tgt.Kind == string(providers.KindScratch)
+	// applied. The tier decides (D29-2): a target of any other tier runs every rule of its
+	// tier, even when it points at a scratch org. The org kind stays in target.kind. The guard
+	// refuses a tier ephemeral target that is not a scratch org, and the kind is checked here
+	// too, so the PERMIT is issued only when the guard really ran and passed.
+	ephemeral := connected && tgt.Tier == guard.TierEphemeral && tgt.Kind == string(providers.KindScratch)
 	gr.ciFacts(ctx, cictx, !ephemeral)
 
 	factsPath := filepath.Join(g.dir, ".glassops", "facts.json")
@@ -266,6 +284,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		DeployCommandSHA256: commandSHA,
 		ExecCommandsSHA256:  execSHAs,
 		Validation:          validated,
+		ValidateResult:      gr.validateResult(t, cs),
 		Checks:              checks,
 	}
 	if p.ID == "" {
@@ -444,6 +463,28 @@ func (r *gateRun) validatePassed(t providers.Target, cs providers.ChangeSet) pol
 		return policy.Result{Rule: rule, Outcome: policy.Pass, Detail: fmt.Sprintf("the validate of this plan for %s passed", t.Name)}
 	}
 	return policy.Result{Rule: rule, Outcome: policy.Fail, Detail: fmt.Sprintf("the validate of this plan for %s is %s, not pass. Fix it and validate again before a deploy", t.Name, rr.Status)}
+}
+
+// validateResult describes the validate result gate read in this run for the PERMIT, or nil
+// when it read none. It copies identifiers and hashes only. Matches is true when the result is
+// for this target and this plan, whatever its status.
+func (r *gateRun) validateResult(t providers.Target, cs providers.ChangeSet) *permit.ValidateResult {
+	rr := r.validate
+	if rr == nil {
+		return nil
+	}
+	prefix := r.proj.provider.Name() + "."
+	id, _ := rr.Facts[prefix+"deploy_id"].(string)
+	level, _ := rr.Facts["validate.test_level"].(string)
+	planHash, _ := rr.Facts["validate.plan_sha256"].(string)
+	return &permit.ValidateResult{
+		DeployID:   id,
+		Status:     string(rr.Status),
+		TestLevel:  level,
+		Target:     rr.Target,
+		PlanSHA256: planHash,
+		Matches:    rr.Target == t.Name && planHash != "" && planHash == cs.SHA256,
+	}
 }
 
 // validation returns the validation a validate result proves for target t and plan cs, or nil

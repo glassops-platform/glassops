@@ -30,6 +30,7 @@ Names (targets, tiers, environments, pipelines) are lowercase letters, digits, `
 | `provider` | no | `salesforce` or `exec`. Detected from the project files when absent, except `exec`, which is never detected |
 | `targets` | no | Orgs that changes go to, with their login |
 | `policy` | no | Deploy windows, blackouts and the rules `gate` evaluates |
+| `operations` | no | Named production commands that are not a deploy, run under an [operations PERMIT](permit-and-rules.md#operations-permit). See [`operations`](#operations) |
 | `salesforce` | no | Salesforce provider settings |
 | `environments` | no | Ephemeral environments that `env create` makes |
 | `test` | no | Test levels and coverage minimums for `test` |
@@ -58,6 +59,7 @@ One entry per org. The key is the target name that `--target` takes.
 | `tier` | A name that policy windows, rules and test levels key on. `prod`, `devhub` and `ephemeral` have fixed meaning in the guard |
 | `branch` | The git branch that deploys to this target. `plan --from auto` uses its merge base when the target has no deployed tag |
 | `auth` | The login. See [Authentication](cli.md#authentication) |
+| `logins` | Extra named logins to the same org, a map of name to an `auth` block. `auth` stays the default login. A name is a lower case letter, then lower case letters, digits, `_` or `-`. See below |
 | `plan.scope` | `full` or `delta`, for `plan --target` with this target. It wins over `salesforce.delta.enabled`. See [plan scope](cli.md#glassops-plan) |
 
 A name under `environments` can also have an entry here, to set its `tier` or `plan.scope`. Its org Id and login still come from `env create`.
@@ -77,6 +79,22 @@ targets:
     auth: { method: jwt, username: $SF_PROD_USERNAME, client_id: $SF_CLIENT_ID, key: $SF_JWT_KEY }
 ```
 
+**Named logins.** Two targets cannot share an org Id, so a project that signs in to one org as several users, such as a deploy user, a site build user and an integration user, defines the extra users under `logins` on that one target. An [exec step](cli.md#glassops-run) picks one with `login`. Each login takes the same fields as `auth`, and `$VAR` references are resolved when it logs in. Every login runs the [guard](cli.md#the-guard) against the target's own org Id, so a login that reaches another org is refused. `glassops doctor --auth` checks each one. The choice of login is part of `glassops.yaml`, so a PERMIT, which binds the config hash, binds it too.
+
+```yaml
+targets:
+  prod:
+    id: $SF_PROD_ORG_ID
+    tier: prod
+    auth: { method: jwt, username: $SF_DEPLOY_USER, client_id: $SF_CLIENT_ID, key: $SF_JWT_KEY }
+    logins:
+      site-build:
+        { method: jwt, username: $SF_SITE_USER, client_id: $SF_CLIENT_ID, key: $SF_SITE_KEY }
+      integration: { method: sfdx-url, url: $SF_INTEGRATION_URL }
+```
+
+A login is defined only under `targets`. A name that is only under `environments` has no `logins`, because its login comes from `env create`.
+
 ### `policy`
 
 What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-rules.md#the-v1-rules).
@@ -87,7 +105,8 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `blackouts` | Date ranges (`from`, `to`, optional `tiers` and `reason`) when no deploy is allowed |
 | `rules` | `coverage_min`, `analyzer_max_severity`, `separation_of_duties`, `destructive_needs_label`, `validate_passed` (default `{ tiers: [prod] }`, `{ tiers: [] }` to switch it off) |
 | `permit_ttl` | How long a PERMIT stays valid, from `5m` to `24h`. The default is `2h` |
-| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md) |
+| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md). Operations PERMITs share its `identity`, `issuer` and `repository` |
+| `operations` | Settings for [operations PERMITs](#policyoperations) |
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
 | `actors` | Accepted by the schema. No command reads it yet |
 
@@ -106,6 +125,68 @@ policy:
       tiers: [prod]
       approval: { environment: glassops-deploy }
 ```
+
+#### `policy.operations`
+
+These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops-gate). The calendar itself stays in `windows` and `blackouts`, and these switches say whether it applies to operations. The Sigstore `repository` always comes from `policy.permit`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `window` is on |
+| `signing` | the value of `policy.permit.signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs an identity and an issuer, here or under `policy.permit`. An HMAC PERMIT is then refused. Deploys keep using `policy.permit.signing` |
+| `identity` | the value of `policy.permit.identity` | The certificate identity a Sigstore operations PERMIT must carry. Set it when operations are signed in a different workflow from deploys, such as a scheduled workflow, because one identity names one workflow. Refused when operations are signed with HMAC |
+| `issuer` | the value of `policy.permit.issuer` | The OIDC issuer for `identity`. Refused when operations are signed with HMAC |
+| `branch` | `main` | The branch an operations run must be on, used only when the CI does not report the repository's default branch. GitHub Actions and GitLab report it |
+| `window` | `false` | Whether the `window` rule applies to operations. A heartbeat at 3am is normal, so it does not by default |
+| `blackout` | `true` | Whether the `blackout` rule applies to operations. A freeze should stop writes |
+
+```yaml
+policy:
+  permit:
+    signing: sigstore
+    identity: https://github.com/glassops-platform/glassops/.github/workflows/glassops-deploy.yml@refs/tags/v1
+    issuer: https://token.actions.githubusercontent.com
+    repository: acme/app
+  operations:
+    ttl: 10m
+    identity: https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main
+    blackout: true
+```
+
+Here deploys run in the GlassOps reusable workflow and operations run in the project's own scheduled workflow, so each kind names its own identity. Both are pinned to `acme/app`.
+
+### `operations`
+
+Named commands for a long lived target that are not part of a deploy, such as a heartbeat query or a cache refresh. Each is declared once, so `config_sha256` binds its command and the change that added it went through the repository's normal review. [`gate --ops`](cli.md#glassops-gate) issues the PERMIT for them, and an exec step names one with `op`. Names follow the same rule as every other name: lowercase letters, digits, `_` and `-`, starting with a letter.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `target` | yes | A name under `targets`. A name that is only under `environments` is refused, because an operation is for a long lived org. A target of tier `ephemeral` is refused by `gate --ops` |
+| `run` | yes | The shell command, not empty. The PERMIT binds its SHA-256, never the text |
+| `login` | no | One of the target's [named logins](#targets). It must be defined under `targets.<target>.logins` |
+| `writes` | no | `true` when the command may change records. It is evidence only, because GlassOps cannot see what a command does to the org |
+| `schedule_ok` | no | `true` when the operation may run with no person approving at run time, such as from a cron job. The reviewed config on the default branch is its approval |
+
+```yaml
+operations:
+  heartbeat:
+    target: prod
+    run: node scripts/heartbeat.js
+    writes: true
+    schedule_ok: true
+  refresh-docs-cache:
+    target: prod
+    run: sf apex run --target-org glassops-target --file scripts/refresh-docs-cache.apex --json
+    login: integration
+    writes: true
+pipelines:
+  keepalive:
+    - gate --ops heartbeat
+    - step: exec
+      op: heartbeat
+```
+
+The config check refuses an operation with no `run` or `target`, a `target` that is not a configured target, a `login` the target does not define, and a step that names an operation that is not declared.
 
 ### `salesforce`
 
@@ -136,6 +217,7 @@ One entry per ephemeral environment, keyed by the target name the environment re
 | `ttl_days` | Days the environment lives. The default is `1` |
 | `shape` | Source org Id for an org shape, or a `$VAR` holding one |
 | `prefix` | Starts every environment name. The default is `glassops` |
+| `reserve.api_requests` | Makes `env create` check the Dev Hub's limits before it creates anything. See below. Not set by default, and then no check and no extra call happen |
 
 ```yaml
 environments:
@@ -143,7 +225,11 @@ environments:
     devhub: devhub
     definition: config/project-scratch-def.json
     ttl_days: 1
+    reserve:
+      api_requests: 0.4
 ```
+
+`reserve.api_requests` is how many of the hub's daily API requests must stay left. A value above `0` and below `1` is a share of the daily cap, rounded up, so `0.4` keeps 40 percent. A value of `1` or more is a whole number of requests. `0`, a negative number, a fraction above `1` such as `1.5`, and text are refused when the config loads. The check also needs one daily and one active scratch org left. See [`env create`](cli.md#glassops-env-create).
 
 ### `test`
 
@@ -192,9 +278,22 @@ analyze:
 
 ### `pipelines`
 
-Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command and an optional `target`. A pipeline needs at least one step.
+Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command, an optional `target` and, with a `target`, an optional `login`. A pipeline needs at least one step.
 
 An exec step with `target` runs its command logged in to that target, a name under `targets` or `environments`. See [exec steps with a target](cli.md#glassops-run). On any tier but `ephemeral` it needs a PERMIT from `gate --exec-command` that binds the command.
+
+An exec step may set `op: <name>` instead of `run`, `target` and `login`. It then takes its command, target and login from that [operation](#operations), so the gate binding and the step text cannot drift apart. `op` cannot be combined with `run`, `target` or `login`, and the name must be declared under `operations`, which the config check enforces when the config loads. A step with `op` runs with an [operations PERMIT](permit-and-rules.md#operations-permit), from `gate --ops`.
+
+An exec step with `login` logs in with that [named login](#targets) of the target instead of the target's own `auth`. `login` needs `target`, and the name must be one the target defines under `logins`, which the config check enforces when the config loads. A `login` on a step whose target is only under `environments`, or on a step that is not `exec`, is refused. The guard still runs, so the org must be the target's org Id, and the PERMIT check is the same as without `login`.
+
+```yaml
+pipelines:
+  site:
+    - step: exec
+      run: node scripts/build-site.js
+      target: prod
+      login: site-build
+```
 
 ```yaml
 pipelines:
