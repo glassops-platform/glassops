@@ -18,6 +18,7 @@ import (
 	"github.com/glassops-platform/glassops/internal/core/pipeline"
 	"github.com/glassops-platform/glassops/internal/core/run"
 	"github.com/glassops-platform/glassops/internal/providers"
+	"github.com/glassops-platform/glassops/internal/providers/salesforce"
 )
 
 // sessionShellRunner runs an exec step's command that holds a session. It is shellRunner in
@@ -33,6 +34,9 @@ var sessionShellRunner = func(ctx context.Context, dir string, env []string, com
 var sessionArgvRunner = func(ctx context.Context, dir string, env []string, argv []string, stdout, stderr io.Writer) (int, error) {
 	if len(argv) == 0 || argv[0] == "" {
 		return -1, errors.New("the argument list names no program")
+	}
+	if err := checkBatchArgv(dir, argv); err != nil {
+		return -1, err
 	}
 	return runInGroup(ctx, exec.CommandContext(ctx, argv[0], argv[1:]...), dir, env, stdout, stderr)
 }
@@ -248,6 +252,11 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 	if !ok {
 		return fail("operation", fmt.Errorf("operation %q is not declared under operations in the config", s.Op))
 	}
+	// The step's target and login came from an earlier read of the config. They must be the
+	// operation's own, which is what the PERMIT binds through the config hash.
+	if op.Target != t.Name || op.Login != s.Login {
+		return fail("operation", fmt.Errorf("operation %s is on target %s with login %q, and the step was resolved to target %s with login %q. Run it again", s.Op, op.Target, op.Login, t.Name, s.Login))
+	}
 	if t.Tier == guard.TierEphemeral {
 		return fail("permit", fmt.Errorf("operation %s runs on target %s, which is tier %s. Operations are for long lived targets, and an ephemeral target needs no PERMIT, so use an exec step with a target", s.Op, t.Name, guard.TierEphemeral))
 	}
@@ -312,15 +321,34 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 		}
 		res.AddCheck("files", run.StatusPass, fmt.Sprintf("file params %s are the blobs the PERMIT bound", strings.Join(files, ", ")))
 	}
+	if cmd.Argv != nil {
+		// Windows runs a .cmd or .bat program through cmd.exe, so a value with cmd.exe syntax in
+		// it is refused here, before any login.
+		if err := checkBatchArgv(g.dir, cmd.Argv); err != nil {
+			return fail("argv", err)
+		}
+	}
 	return &opRun{cmd: cmd, params: params}, nil
 }
 
-// withoutPermitKey drops GLASSOPS_PERMIT_KEY from env, so a command that holds a session can
-// never sign its own PERMIT.
-func withoutPermitKey(env []string) []string {
+// protectedEnv names the variables a command that holds a session must never see: the PERMIT
+// key, and the two GitHub Actions variables that request an OIDC token. Under Sigstore signing
+// that token is what signs a PERMIT, so with either a command could sign its own.
+var protectedEnv = salesforce.ProtectedEnv
+
+// withoutProtectedEnv drops every variable in protectedEnv from env, so a command that holds a
+// session can never sign its own PERMIT.
+func withoutProtectedEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, permit.KeyEnv+"=") {
+		k, _, _ := strings.Cut(kv, "=")
+		drop := false
+		for _, p := range protectedEnv {
+			if strings.EqualFold(k, p) {
+				drop = true
+			}
+		}
+		if !drop {
 			out = append(out, kv)
 		}
 	}

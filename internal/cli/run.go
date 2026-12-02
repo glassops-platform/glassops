@@ -330,7 +330,7 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 		}
 		defer func() { _ = ss.sess.Close() }()
 		// The session's variables come last, so they win over any the job already set.
-		env = append(withoutPermitKey(env), ss.env...)
+		env = append(withoutProtectedEnv(env), ss.env...)
 		ow, ew := redact.NewLineWriter(app.Stdout), redact.NewLineWriter(app.Stderr)
 		stdout, stderr = ow, ew
 		// After the command, whatever its exit: flush the masked output, then end the token

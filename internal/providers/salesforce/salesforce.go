@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -38,9 +37,7 @@ type Provider struct {
 // New returns the provider using the real command runner.
 func New() *Provider {
 	return &Provider{
-		run: func(name string, args ...string) ([]byte, error) {
-			return exec.Command(name, args...).Output()
-		},
+		run:       runTool,
 		exec:      osExec,
 		lookupEnv: os.LookupEnv,
 	}

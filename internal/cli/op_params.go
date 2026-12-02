@@ -3,8 +3,12 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/permit"
@@ -136,12 +140,14 @@ func (app *App) fileBlob(g *globals, rev, path string) (string, error) {
 		return "", fmt.Errorf("file %s at %s is not a regular file", path, short(rev))
 	}
 	blob := f[2]
-	out, err = app.Run(g.dir, "git", "hash-object", "--", path)
+	// --no-filters hashes the file's raw bytes, so a checkout that converts line endings or
+	// runs a clean filter on it does not pass as the committed blob.
+	out, err = app.Run(g.dir, "git", "hash-object", "--no-filters", "--", path)
 	if err != nil {
 		return "", fmt.Errorf("git hash-object failed, so the working copy of file %s cannot be read", path)
 	}
 	if strings.TrimSpace(string(out)) != blob {
-		return "", fmt.Errorf("file %s in the working tree differs from %s", path, short(rev))
+		return "", fmt.Errorf("file %s in the working tree differs from %s. Its bytes must equal the committed file, so a checkout that converts its line endings is refused", path, short(rev))
 	}
 	return blob, nil
 }
@@ -238,4 +244,50 @@ func sortedNames[V any](m map[string]V) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// batchUnsafe are the characters cmd.exe reads as syntax, or that break its argument quoting,
+// when Windows runs a .cmd or .bat file. Go cannot escape them for cmd.exe.
+const batchUnsafe = "\"%&|<>^!()\r\n\t"
+
+// batchArgProblem returns an error naming the first argument after the program that holds a
+// character from batchUnsafe, and the character, or nil when none does.
+func batchArgProblem(argv []string) error {
+	for i := 1; i < len(argv); i++ {
+		if j := strings.IndexAny(argv[i], batchUnsafe); j >= 0 {
+			r, _ := utf8.DecodeRuneInString(argv[i][j:])
+			return fmt.Errorf("run[%d] holds %q, and %s is a .cmd or .bat file, which Windows runs through cmd.exe, where that character is syntax. Keep the character out of the value, or run a program that is not a batch file", i, r, argv[0])
+		}
+	}
+	return nil
+}
+
+// The platform and the program lookup checkBatchArgv uses. Tests replace them.
+var (
+	argvGOOS     = runtime.GOOS
+	argvLookPath = exec.LookPath
+)
+
+// checkBatchArgv refuses, on Windows only, an argument list whose program resolves to a .cmd or
+// .bat file when any later argument holds a character from batchUnsafe. Windows runs a batch
+// file through cmd.exe, which would read such a character as syntax, so a value could run a
+// command of its own. A relative program path is resolved from dir, as the run does. A program
+// that cannot be found passes here, and the run reports that it cannot start.
+func checkBatchArgv(dir string, argv []string) error {
+	if argvGOOS != "windows" || len(argv) == 0 {
+		return nil
+	}
+	prog := argv[0]
+	if strings.ContainsAny(prog, `/\`) && !filepath.IsAbs(prog) {
+		prog = filepath.Join(dir, prog)
+	}
+	path, err := argvLookPath(prog)
+	if err != nil {
+		return nil
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".cmd", ".bat":
+		return batchArgProblem(argv)
+	}
+	return nil
 }

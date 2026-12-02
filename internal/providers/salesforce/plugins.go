@@ -6,13 +6,17 @@ import (
 	"strings"
 )
 
-// Plugins reads "sf plugins --json" and returns each plugin's version by name.
+// Plugins reads "sf plugins --json" and returns each plugin's version by name. sf runs without
+// ProtectedEnv, because a plugin's hooks run on every sf command.
 func (p *Provider) Plugins() (map[string]string, error) {
-	out, err := p.run("sf", "plugins", "--json")
+	res, err := p.exec(context.Background(), Cmd{Name: "sf", Args: []string{"plugins", "--json"}, Env: sfBaseEnv(), Unset: ProtectedEnv})
 	if err != nil {
 		return nil, fmt.Errorf("could not list sf plugins: %w", err)
 	}
-	list, err := parsePlugins(out)
+	if res.ExitCode != 0 {
+		return nil, fmt.Errorf("could not list sf plugins: sf plugins --json exited %d: %s", res.ExitCode, lastLine(res.Stderr))
+	}
+	list, err := parsePlugins(res.Stdout)
 	if err != nil {
 		return nil, fmt.Errorf("could not read sf plugins output: %w", err)
 	}
@@ -36,7 +40,7 @@ func (p *Provider) InstallPlugin(ctx context.Context, name, version string, unsi
 		Name:  "sf",
 		Args:  []string{"plugins", "install", name + "@" + version},
 		Env:   sfBaseEnv(),
-		Unset: unset,
+		Unset: append(append([]string{}, unset...), ProtectedEnv...),
 		Stdin: []byte(answer),
 	})
 	if err != nil {

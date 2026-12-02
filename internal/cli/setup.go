@@ -10,7 +10,6 @@ import (
 
 	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
-	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/run"
 	"github.com/glassops-platform/glassops/internal/providers"
 )
@@ -21,8 +20,9 @@ func newSetupCommand(app *App, g *globals) *cobra.Command {
 		Short: "Install the tools glassops.yaml lists, with no login",
 		Long: "setup installs each sf plugin under tools.sf.plugins at its exact version, with\n" +
 			"sf plugins install. A plugin already at that version is left as it is. setup never\n" +
-			"logs in and holds no session, and the install does not see GLASSOPS_PERMIT_KEY or\n" +
-			"any variable the config names as a $VAR. sf asks before it installs a plugin that\n" +
+			"logs in and holds no session, and the install does not see GLASSOPS_PERMIT_KEY, the\n" +
+			"OIDC token request variables or any variable the config names as a $VAR. sf asks\n" +
+			"before it installs a plugin that\n" +
 			"is not digitally signed, and setup answers yes only for an entry with\n" +
 			"unsigned: true. It writes setup.json and exits 2 when a plugin could not be\n" +
 			"installed at its version. It also runs as a pipeline step.",
@@ -62,9 +62,9 @@ func (app *App) setup(ctx context.Context, g *globals) error {
 		res.AddCheck("plugins", run.StatusError, err.Error())
 		return app.finish(res, c, g)
 	}
-	// The install runs code from a package registry, so it sees no PERMIT key and none of the
-	// credentials the config names.
-	unset := append([]string{permit.KeyEnv}, config.EnvRefs(cfg)...)
+	// The install runs code from a package registry, so it sees no PERMIT key, no OIDC token
+	// request variables and none of the credentials the config names.
+	unset := append(append([]string{}, protectedEnv...), config.EnvRefs(cfg)...)
 	var tried []string
 	for _, name := range names {
 		want := cfg.Tools.SF.Plugins[name]
