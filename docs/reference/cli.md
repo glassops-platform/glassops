@@ -25,6 +25,8 @@
 | `glassops run` | Runs a whole pipeline from `glassops.yaml` |
 | `glassops check` | Runs your own project scripts |
 | `glassops analyze` | Runs the Code Analyzer and records the violation counts |
+| `glassops op` | Runs one operation that `gate --ops` has already allowed |
+| `glassops setup` | Installs the sf plugins `tools.sf.plugins` lists, with no login |
 
 ### `glassops init`
 
@@ -42,6 +44,7 @@ Runs these checks and fails if any of them fails:
 - `glassops.yaml`, when present, against the schema and its rules. Without the file, the defaults are used.
 - The provider: the config and the project files must agree.
 - The tools: `git` always, plus `sf` and the `sfdx-git-delta` plugin for Salesforce projects. Versions are recorded.
+- The sf plugins under [`tools.sf.plugins`](config.md#tools), only when the config lists any: one `plugin.<name>` check each, which fails when the plugin is missing or at another version than the config's. The installed versions are the fact `tools.sf.plugins`. Run [`glassops setup`](#glassops-setup) to install them.
 - The analyzer, only when `analyze.enabled` is `true`: Java 11 or newer and the Code Analyzer plugin (`tool.java` and `tool.code-analyzer`). Both are in the `glassops-analyzer` image.
 - Opt-in features, only when you turn them on: `cosign` and the signing identity, issuer and repository for [Sigstore signing](sigstore-signing.md), and `opa` and the policy files for [Rego rules](rego-rules.md).
 - The checkout: a shallow clone fails, because it would make every change set empty. On GitHub, use `actions/checkout` with `fetch-depth: 0`.
@@ -109,6 +112,7 @@ Reads the change set, the earlier results in the results directory and the CI co
 |---|---|---|
 | `--target` | | Target name from `glassops.yaml`. Required unless `--ops` is given |
 | `--ops` | | Operation names from `operations` in `glassops.yaml`, comma separated or repeated. Makes an [operations PERMIT](permit-and-rules.md#operations-permit) with no plan. See below |
+| `--param` | | With `--ops` only. A value for an [operation param](config.md#operation-params), as `<operation>.<param>=<value>`, or `<param>=<value>` when `--ops` names one operation. Repeat it for each param. The PERMIT records the value |
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--permit` | `<dir>/.glassops/permit.json` | Where the PERMIT is written |
 | `--no-connect` | `false` | Do not log in. The PERMIT records the configured Id and the kind the guard requires for the tier, and the `guard` check is `skipped` |
@@ -127,6 +131,8 @@ A blackout shortens the PERMIT too. When a blackout that covers the target's tie
 4. Separation of duties. When every named operation has `schedule_ok: true`, the reviewed config on the default branch is the approval. The PERMIT records `separation_of_duties.mode` as `reviewed_config`, with the mechanism `config_commit:<sha>`, the commit that last changed `glassops.yaml`. An operation without `schedule_ok` needs the same approval evidence a deploy needs, so `policy.rules.separation_of_duties` applies to it.
 5. The PERMIT lives `policy.operations.ttl` (default 15 minutes), shortened to a blackout start when the blackout rule applies and to the window end when the window rule applies. It is signed with `policy.operations.signing` when that is set, else with `policy.permit.signing`.
 
+**Params.** An operation whose `run` is a list may take [params](config.md#operation-params). `gate --ops publish-site --param publish-site.site=Portfolio` gives one value, and `--param site=Portfolio` is the same when `--ops` names one operation. A param with no `--param` takes its `default`. Before any rule runs or any login, each value is checked against its limits, and a `file` value must be a file tracked in git at the run's commit whose working copy is that blob. A bad or missing value, an unknown param, a value for a string `run` and a value given twice are exit 2 and write no PERMIT. The PERMIT records each value under `operation_params`, with the blob of a file value, and binds the argument list the values make. Its checks hold one `command.<operation>` result per list `run` that shows that argument list, so the PERMIT, `permit verify` and the [report](#glassops-report) show exactly what will run.
+
 A target of tier `ephemeral` is refused, because operations are for long lived orgs. A name that is not declared, operations on different targets and a flag that belongs to a plan based gate are exit 2 and write no PERMIT. A run off the default branch, a modified tree, a blackout or a failed guard write a signed PERMIT that denies, with exit 1. `deploy` refuses an operations PERMIT by name before it logs in. See [Operations PERMIT](permit-and-rules.md#operations-permit).
 
 Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then it needs a GitHub Actions job with `id-token: write` and `cosign` instead, see [Sigstore signing](sigstore-signing.md). With `policy.rego` set it also runs your [Rego rules](rego-rules.md) with `opa`. Reads `.glassops/plan.json`, `.glassops/results/plan.json` and `.glassops/results/validate.json` when they exist, and the CI context. Writes `.glassops/permit.json`, `.glassops/facts.json` and `.glassops/results/gate.json`.
@@ -135,9 +141,9 @@ Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then 
 |---|---|
 | `0` | The PERMIT allows the deploy |
 | `1` | Policy denies the deploy. The signed PERMIT is still written |
-| `2` | `GLASSOPS_PERMIT_KEY` is missing or unusable, the plan file is missing or unreadable, the target is not in the config, or evidence could not be gathered. A missing key, plan or target writes no PERMIT. Evidence that could not be gathered writes a signed PERMIT that denies. With `--ops`, an operation that is not declared, operations on different targets, a tier `ephemeral` target and a plan flag also exit 2 and write no PERMIT |
+| `2` | `GLASSOPS_PERMIT_KEY` is missing or unusable, the plan file is missing or unreadable, the target is not in the config, or evidence could not be gathered. A missing key, plan or target writes no PERMIT. Evidence that could not be gathered writes a signed PERMIT that denies. With `--ops`, an operation that is not declared, operations on different targets, a tier `ephemeral` target, a plan flag and a bad or missing `--param` value also exit 2 and write no PERMIT. `--param` without `--ops` exits 2 |
 
-Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` or `--ops` was given. With `--ops` there are also `gate.kind` (`operations`) and `gate.operations`. The facts document carries `permit.kind` (`deploy` or `operations`), which a [Rego rule](rego-rules.md) can read.
+Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` or `--ops` was given. With `--ops` there are also `gate.kind` (`operations`), `gate.operations` and, when any operation takes params, `gate.operation_params` (the values by operation and param). The facts document carries `permit.kind` (`deploy` or `operations`) and one `permit.params.<operation>.<param>` fact per value, which a [Rego rule](rego-rules.md) can read.
 
 ### `glassops permit verify`
 
@@ -161,6 +167,8 @@ Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then 
 | `2` | The key is missing or unusable, or the PERMIT file, the change set, the config or the commit cannot be read or found, or `--deploy-command` is not a JSON array of at least one string or is used with a provider other than exec |
 
 Result facts: `permit.key_id`, `permit.id` and `permit.expires_at`.
+
+For an operations PERMIT it reads no plan. It checks that each operation the PERMIT lists is still declared on this target, and rebuilds each command from the config and the values the PERMIT records, so a changed template or a value that no longer fits its limits fails. The `permit` check shows each operation's values and argument list, and the fact `permit.params` holds the values.
 
 ### `glassops deploy`
 
@@ -362,13 +370,15 @@ An exec step can also set `login` to one of the [named logins](config.md#targets
 
 The result `exec.<n>.json` also has the checks `permit`, `tree`, `guard` and `revoke`, and the facts `exec.target`, `exec.tier`, `exec.session`, `exec.permit_id` and `exec.token_revoked`. A step with `login` also has the fact `exec.login`, the login's name. It is absent for the default login, and never holds a user name, key, token or URL. A refusal is an error (exit 2) and runs nothing. A provider that cannot hand out a session, such as `exec`, refuses a step with a target.
 
-**Operation steps.** An exec step with `op: <name>` runs an [operation](config.md#operations) declared under `operations` in `glassops.yaml`. The step takes `target`, `run` and `login` from the operation, so it cannot set them itself, and it runs through the same session path as an exec step with a target (login, guard, masking, process group, token revoke, session directory removed). Its permit check differs from a plain exec step:
+**Operation steps.** An exec step with `op: <name>` runs an [operation](config.md#operations) declared under `operations` in `glassops.yaml`. [`glassops op`](#glassops-op) runs one the same way, outside a pipeline. The step takes `target`, `run` and `login` from the operation, so it cannot set them itself, and it runs through the same session path as an exec step with a target (login, guard, masking, process group, token revoke, session directory removed). Its permit check differs from a plain exec step:
 
 1. Before any login, it reads `.glassops/permit.json` and requires an [operations PERMIT](permit-and-rules.md#operations-permit) made by [`gate --ops`](#glassops-gate) that lists this operation and the SHA-256 of its `run` text, for this target, commit and config, and not expired. The PERMIT is checked with `policy.operations.signing` when that is set, else `policy.permit.signing`, and its lifetime may not exceed `policy.operations.ttl`. It reads no plan, so a pipeline made only of operations needs no `plan` step and runs with no plan file.
 2. It checks that the working tree is the PERMIT's commit with no tracked file modified, as a plain exec step does.
 3. An operation on a target of tier `ephemeral` is refused, because `gate --ops` issues no PERMIT for that tier.
+4. For a list `run`, it takes the param values from the PERMIT only, never from a flag or the environment. It rebuilds the argument list from the config and those values, checks that the PERMIT binds its digest, and checks that each `file` value at `HEAD`, and in the working tree, is the blob the PERMIT records. It then runs the program directly with that argument list and no shell, with the same session environment, masking, process group kill and revoke as any step with a target. A string `run` still runs with `sh -c`.
+5. When [`tools.sf.plugins`](config.md#tools) lists plugins, each must be installed at its version, or the step refuses with a hint to run `glassops setup`. Any exec step with a target makes the same check.
 
-A step is refused, as an error (exit 2) that runs nothing and logs in nowhere, when there is no PERMIT, the PERMIT is a deploy PERMIT, its signature, target, commit, config hash, operation name or command digest do not match, it has expired, or the tree check fails. An operation name that is not declared fails when the config loads. A plain exec step with `run` and `target` keeps its rules above and refuses an operations PERMIT by name. The result `exec.<n>.json` has the same checks and facts as an exec step with a target, plus the facts `exec.op` (the operation's name) and `exec.permit_kind` (`operations`). `exec.run` holds the operation's command. With `--dry-run` the step prints as `exec: operation <name>` with the command, the target and the login.
+A step is refused, as an error (exit 2) that runs nothing and logs in nowhere, when there is no PERMIT, the PERMIT is a deploy PERMIT, its signature, target, commit, config hash, operation name or command digest do not match, it has expired, or the tree check fails. An operation name that is not declared fails when the config loads. A plain exec step with `run` and `target` keeps its rules above and refuses an operations PERMIT by name. The result `exec.<n>.json` has the same checks and facts as an exec step with a target, plus the facts `exec.op` (the operation's name) and `exec.permit_kind` (`operations`). `exec.run` holds the operation's command for a string `run`. A list `run` has `exec.argv` (the argument list it ran) and `exec.argv_sha256` (the digest the PERMIT binds) instead, and an operation with params has `op.params`, the values from the PERMIT. A file param adds a `files` check. With `--dry-run` the step prints as `exec: operation <name>` with the command or the argument list template, the target and the login.
 
 **Global flags.** Every glassops step receives this run's `--dir`, `--config`, `--results-dir` and `--ci`, so all steps read one project and write to one results directory.
 
@@ -379,6 +389,38 @@ A step is refused, as an error (exit 2) that runs nothing and logs in nowhere, w
 Writes `.glassops/results/run.json` with the facts `run.pipeline`, `run.steps` (index, step, `when`, argv, result, exit code, duration, skip reason), `run.exit_code`, `run.empty_plan`, `run.cancelled` and `run.stale_removed`, and one check per step. A pipeline that is not in the config, or a step that does not parse, exits 2 before anything runs.
 
 With `telemetry.otlp.endpoint` set, `run` sends the finished run to an OpenTelemetry collector as trace spans after it writes the record. A failed export only warns. See [OpenTelemetry export](pr-comment-and-telemetry.md#opentelemetry-export).
+
+### `glassops op`
+
+Runs one operation that [`gate --ops`](#glassops-gate) has already allowed, the same way an [operation step](#glassops-run) in a pipeline does, for a job that runs a single operation without a pipeline.
+
+```bash
+glassops gate --ops publish-site --param site=Portfolio
+glassops op publish-site
+```
+
+It never gates. It refuses with exit 2, before reading anything else, when there is no PERMIT at `<dir>/.glassops/permit.json`. Then it makes every check an operation step makes, in the same order and before any login: the operations PERMIT, the tree, any `file` param blob and the configured plugins. The values of a list `run` come only from the PERMIT, so `op` has no `--param` flag. It runs the command with the session, masks the output, kills the process group and revokes the token.
+
+It takes only the global flags `--dir`, `--config`, `--results-dir` and `--ci`. It writes `.glassops/results/op.<name>.json` with the same checks and facts as an operation step, including `op.params`.
+
+| Exit | When |
+|---|---|
+| `0` | The command exited 0 |
+| `1` | The command exited with any other code |
+| `2` | There is no PERMIT, a check refused, or the command could not start, was stopped or was cancelled |
+
+### `glassops setup`
+
+Installs each sf plugin under [`tools.sf.plugins`](config.md#tools) at its exact version, with `sf plugins install <name>@<version>`. A plugin already at that version is left as it is, so a second run installs nothing. It also runs as a pipeline step, written `setup`.
+
+`setup` never logs in and holds no session. The install runs without `GLASSOPS_PERMIT_KEY` and without any variable the config names as a `$VAR`, because a plugin install runs code from a package registry. sf asks before it installs a plugin that is not digitally signed. `setup` answers yes only for an entry with `unsigned: true`, so an unsigned plugin without it fails to install. After installing, it reads the installed versions back.
+
+It needs provider `salesforce`. With no plugins listed it passes with a skipped `plugins` check. It writes `.glassops/results/setup.json` with one `plugin.<name>` check each and the fact `setup.plugins` (the versions sf lists).
+
+| Exit | When |
+|---|---|
+| `0` | Every listed plugin is installed at its version |
+| `2` | The config does not load, the provider cannot install plugins, or a plugin could not be installed at its version |
 
 ### `glassops check`
 

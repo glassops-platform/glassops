@@ -137,4 +137,27 @@ pipelines:
 
 The pipeline has no `plan` step, and it runs from a schedule on the default branch. The `op` step takes its target, command and login from the operation and refuses to run unless the PERMIT from the step before lists that operation. See [`glassops run`](../reference/cli.md#glassops-run) for what it checks.
 
+**An operation that takes a value.** Write `run` as a list and declare each value under `params` with its limits. `gate --ops` takes the value with `--param` and binds it in the PERMIT, and the step runs the argument list with no shell. `setup` installs a plugin the command needs, listed under [`tools.sf.plugins`](../reference/config.md#tools):
+
+```yaml
+tools:
+  sf:
+    plugins:
+      "@salesforce/plugin-community": 4.0.13
+operations:
+  publish-site:
+    target: prod
+    run: [sf, community, publish, --name, "{site}", --json]
+    params:
+      site: { enum: [Portfolio] }
+pipelines:
+  publish:
+    - setup
+    - gate --ops publish-site --param site=Portfolio
+    - step: exec
+      op: publish-site
+```
+
+Outside a pipeline, `glassops op publish-site` runs the same step after `gate --ops`. See [Operation params](../reference/config.md#operation-params).
+
 A created environment is used automatically by later steps. `env create` writes `.glassops/env/ephemeral/env.json` and a login file, and `validate --target ephemeral` finds them. See [`env create`](../reference/cli.md#glassops-env-create).

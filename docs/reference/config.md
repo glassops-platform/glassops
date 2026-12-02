@@ -18,6 +18,8 @@ Beyond the schema, these rules are checked:
 - With provider `exec`, `exec.paths` lists at least one path.
 - With `policy.permit.signing: sigstore`, both `identity` and `issuer` are set, and `repository` (when set) is `owner/name`.
 - Every `telemetry.otlp.headers` value is a whole `$VAR` reference.
+- An operation's `params` need its `run` written as a list. Every `{name}` placeholder in the list is declared under `params`, every param is used, and each param has at least one limit. A `pattern` compiles as RE2, and a `default` passes its own limits. See [Operation params](#operation-params).
+- Every `tools.sf.plugins` entry is an npm package name with one exact version, such as `2.0.1`. A range is refused.
 - The file stays inside the [YAML limits](verify-and-coverage-settings.md#yaml-limits): an alias that refers to itself is refused, and so are files nested deeper than 64 levels or expanding past 100000 values.
 
 Names (targets, tiers, environments, pipelines) are lowercase letters, digits, `_` and `-`, starting with a letter.
@@ -41,6 +43,7 @@ Names (targets, tiers, environments, pipelines) are lowercase letters, digits, `
 | `telemetry` | no | Opt-in export of run spans to an OpenTelemetry collector. See [Pull request comment and OpenTelemetry export](pr-comment-and-telemetry.md#opentelemetry-export) |
 | `report` | no | Settings for `report`. See [Pull request comment and OpenTelemetry export](pr-comment-and-telemetry.md#pull-request-comment) |
 | `pipelines` | no | Named lists of steps for `run` |
+| `tools` | no | sf plugins at exact versions that `glassops setup` installs. See [`tools`](#tools) |
 
 ### `version` and `provider`
 
@@ -162,7 +165,8 @@ Named commands for a long lived target that are not part of a deploy, such as a 
 | Field | Required | Meaning |
 |---|---|---|
 | `target` | yes | A name under `targets`. A name that is only under `environments` is refused, because an operation is for a long lived org. A target of tier `ephemeral` is refused by `gate --ops` |
-| `run` | yes | The shell command, not empty. The PERMIT binds its SHA-256, never the text |
+| `run` | yes | A string is a shell command, run with `sh -c`. A list is the program and its arguments, run with no shell. The PERMIT binds its SHA-256, never the text |
+| `params` | no | The values a list `run` takes. See [Operation params](#operation-params) |
 | `login` | no | One of the target's [named logins](#targets). It must be defined under `targets.<target>.logins` |
 | `writes` | no | `true` when the command may change records. It is evidence only, because GlassOps cannot see what a command does to the org |
 | `schedule_ok` | no | `true` when the operation may run with no person approving at run time, such as from a cron job. The reviewed config on the default branch is its approval |
@@ -187,6 +191,45 @@ pipelines:
 ```
 
 The config check refuses an operation with no `run` or `target`, a `target` that is not a configured target, a `login` the target does not define, and a step that names an operation that is not declared.
+
+#### Operation params
+
+A list `run` may take values that change from run to run, such as which site to publish or which Apex file to run. Each value is given to [`gate --ops`](cli.md#glassops-gate) with `--param`, checked against its limits, and recorded in the signed PERMIT. The op step and [`glassops op`](cli.md#glassops-op) take the values only from the PERMIT, so the run is exactly the command that was approved. A new value needs a new gate.
+
+```yaml
+operations:
+  publish-site:
+    target: prod
+    run: [sf, community, publish, --name, "{site}", --json]
+    params:
+      site: { enum: [Portfolio] }
+    writes: true
+  run-apex:
+    target: prod
+    login: integration
+    run: [sf, apex, run, --file, "{script}", --json]
+    params:
+      script: { file: true, pattern: '^scripts/apex/[a-z0-9-]+\.apex$' }
+    writes: true
+```
+
+```bash
+glassops gate --ops publish-site --param publish-site.site=Portfolio
+glassops op publish-site
+```
+
+A placeholder is `{name}` inside a list element. It may be the whole element or part of one, such as `--name={site}`. Either way the element stays one argument, whatever the value holds, and no shell reads it. Write `{{` and `}}` for a literal `{` and `}`. Every placeholder must be declared under `params`, and every declared param must be used. A string `run` takes no params, so use the list form for a command with values. Pipes, redirects and `&&` belong in a committed script that takes the values as its arguments.
+
+Each param sets at least one limit:
+
+| Field | Meaning |
+|---|---|
+| `enum` | A list of the only values allowed. Not empty |
+| `pattern` | A Go RE2 expression the whole value must match. It is anchored at both ends, so `[a-z]+` is read as `^(?:[a-z]+)$`. It is compiled when the config loads |
+| `file` | `true` makes the value a clean relative path to a file tracked in git at the PERMIT's commit: no `..`, no absolute path, no backslash, no colon and no leading `-`. The PERMIT also records the file's blob, so its contents are bound. It can be combined with `pattern` |
+| `default` | Optional. The value `gate --ops` uses when no `--param` gives one, such as for a `schedule_ok` operation run from a schedule. It must pass the param's own limits |
+
+Every value, whatever its limits, is at most 256 bytes, valid UTF-8 and free of NUL bytes. A value that starts with `-` is refused unless `enum` lists it, so a value cannot add an option to the command.
 
 ### `salesforce`
 
@@ -276,13 +319,29 @@ analyze:
   max_severity: 2
 ```
 
+### `tools`
+
+What [`glassops setup`](cli.md#glassops-setup) installs. `config_sha256` binds it, so a change to the list goes through review like any other change.
+
+```yaml
+tools:
+  sf:
+    plugins:
+      "@salesforce/plugin-flow": 2.0.1
+      sfdx-git-delta: { version: 6.1.0, unsigned: true }
+```
+
+Each entry under `tools.sf.plugins` is an sf plugin's npm package name and one exact version. A range such as `^2.0.1` is refused. sf asks before it installs a plugin that is not digitally signed, and `setup` answers yes only for an entry with `unsigned: true`, so an unsigned plugin is refused unless the config allows it.
+
+An exec step that runs with a target, an op step and `glassops op` refuse before any login when a listed plugin is not installed at its version, with a hint to run `glassops setup`. [`glassops doctor`](cli.md#glassops-doctor) reports each plugin's installed version against the configured one. Plugins need provider `salesforce`.
+
 ### `pipelines`
 
 Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command, an optional `target` and, with a `target`, an optional `login`. A pipeline needs at least one step.
 
 An exec step with `target` runs its command logged in to that target, a name under `targets` or `environments`. See [exec steps with a target](cli.md#glassops-run). On any tier but `ephemeral` it needs a PERMIT from `gate --exec-command` that binds the command.
 
-An exec step may set `op: <name>` instead of `run`, `target` and `login`. It then takes its command, target and login from that [operation](#operations), so the gate binding and the step text cannot drift apart. `op` cannot be combined with `run`, `target` or `login`, and the name must be declared under `operations`, which the config check enforces when the config loads. A step with `op` runs with an [operations PERMIT](permit-and-rules.md#operations-permit), from `gate --ops`.
+An exec step may set `op: <name>` instead of `run`, `target` and `login`. It then takes its command, target and login from that [operation](#operations), so the gate binding and the step text cannot drift apart. A list `run` takes its values from the PERMIT. `op` cannot be combined with `run`, `target` or `login`, and the name must be declared under `operations`, which the config check enforces when the config loads. A step with `op` runs with an [operations PERMIT](permit-and-rules.md#operations-permit), from `gate --ops`.
 
 An exec step with `login` logs in with that [named login](#targets) of the target instead of the target's own `auth`. `login` needs `target`, and the name must be one the target defines under `logins`, which the config check enforces when the config loads. A `login` on a step whose target is only under `environments`, or on a step that is not `exec`, is refused. The guard still runs, so the org must be the target's org Id, and the PERMIT check is the same as without `login`.
 
