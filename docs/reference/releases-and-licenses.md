@@ -51,6 +51,7 @@ v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.
 | `permit.kind` in the facts document, `deploy` or `operations`, for [Rego rules](rego-rules.md) | v1.3.0-rc.1 |
 | `policy.operations.identity` and `issuer`, so operations signed with Sigstore in their own workflow verify | v1.3.0-rc.1 |
 | `gate` refusing to sign with Sigstore when its own signature would not verify against the configured identity, issuer and repository | v1.3.0-rc.1 |
+| The Salesforce community plugin (`sf community publish`) installed in the `glassops` image, so an exec step never installs it on first use | v1.3.0-rc.1 |
 
 ## Release tags
 
