@@ -335,6 +335,8 @@ Each entry under `tools.sf.plugins` is an sf plugin's npm package name and one e
 
 An exec step that runs with a target, an op step and `glassops op` refuse before any login when a listed plugin is not installed at its version, with a hint to run `glassops setup`. [`glassops doctor`](cli.md#glassops-doctor) reports each plugin's installed version against the configured one. Plugins need provider `salesforce`.
 
+`setup` installs into sf's data directory. The `glassops` image sets `SF_DATA_DIR` for that. Outside the image, set `SF_DATA_DIR` too, because a step with a target runs sf with the session's own home directory, and sf would not find plugins installed under the job's home.
+
 ### `pipelines`
 
 Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command, an optional `target` and, with a `target`, an optional `login`. A pipeline needs at least one step.
