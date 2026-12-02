@@ -226,10 +226,12 @@ Each param sets at least one limit:
 |---|---|
 | `enum` | A list of the only values allowed. Not empty |
 | `pattern` | A Go RE2 expression the whole value must match. It is anchored at both ends, so `[a-z]+` is read as `^(?:[a-z]+)$`. It is compiled when the config loads |
-| `file` | `true` makes the value a clean relative path to a file tracked in git at the PERMIT's commit: no `..`, no absolute path, no backslash, no colon and no leading `-`. The PERMIT also records the file's blob, so its contents are bound. It can be combined with `pattern` |
+| `file` | `true` makes the value a clean relative path to a file tracked in git at the PERMIT's commit: no `..`, no absolute path, no backslash, no colon and no leading `-`. The PERMIT also records the file's blob, so its contents are bound. The file in the working tree must be byte for byte the committed file, so check it out with no line ending conversion, for example `-text` or `eol=lf` for those paths in `.gitattributes`. It can be combined with `pattern` |
 | `default` | Optional. The value `gate --ops` uses when no `--param` gives one, such as for a `schedule_ok` operation run from a schedule. It must pass the param's own limits |
 
-Every value, whatever its limits, is at most 256 bytes, valid UTF-8 and free of NUL bytes. A value that starts with `-` is refused unless `enum` lists it, so a value cannot add an option to the command.
+Every value, whatever its limits, is at most 256 bytes, valid UTF-8 and free of NUL bytes. A value that starts with `-` is refused unless `enum` lists it, so a value cannot add an option to the command. A `pattern` is checked on its own before it is anchored, so a pattern such as `a)|(b` that would close the group early is refused.
+
+The first element of a list `run` is the program, and it cannot hold a placeholder, so a value never picks what runs. On Windows, a program that resolves to a `.cmd` or `.bat` file runs through `cmd.exe`, which reads some characters as syntax. Such an operation refuses to run, before any login, when an argument after the program holds any of `" % & | < > ^ ! ( )`, a carriage return, a line feed or a tab.
 
 ### `salesforce`
 
@@ -334,6 +336,8 @@ tools:
 Each entry under `tools.sf.plugins` is an sf plugin's npm package name and one exact version. A range such as `^2.0.1` is refused. sf asks before it installs a plugin that is not digitally signed, and `setup` answers yes only for an entry with `unsigned: true`, so an unsigned plugin is refused unless the config allows it.
 
 An exec step that runs with a target, an op step and `glassops op` refuse before any login when a listed plugin is not installed at its version, with a hint to run `glassops setup`. [`glassops doctor`](cli.md#glassops-doctor) reports each plugin's installed version against the configured one. Plugins need provider `salesforce`.
+
+Every sf command GlassOps runs, and `setup`'s install, starts without `GLASSOPS_PERMIT_KEY`, `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, because a plugin's code can run on any sf command.
 
 `setup` installs into sf's data directory. The `glassops` image sets `SF_DATA_DIR` for that. Outside the image, set `SF_DATA_DIR` too, because a step with a target runs sf with the session's own home directory, and sf would not find plugins installed under the job's home.
 
