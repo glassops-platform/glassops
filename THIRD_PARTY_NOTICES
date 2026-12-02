@@ -13,8 +13,8 @@ apk ada-libs 4.0.0-r0 : ( Apache-2.0 OR MIT ) AND MPL-2.0
 apk alpine-baselayout 3.7.2-r1 : GPL-2.0-only
 apk alpine-baselayout-data 3.7.2-r1 : GPL-2.0-only
 apk alpine-keys 2.6-r0 : MIT
-apk alpine-release 3.24.3-r0 : MIT
-apk apk-tools 3.0.8-r0 : GPL-2.0-only
+apk alpine-release 3.24.4-r0 : MIT
+apk apk-tools 3.0.9-r0 : GPL-2.0-only
 apk brotli-libs 1.2.1-r0 : MIT
 apk busybox 1.37.0-r31 : GPL-2.0-only
 apk busybox-binsh 1.37.0-r31 : GPL-2.0-only
@@ -32,12 +32,12 @@ apk icu-data-en 78.1-r0 : ICU
 apk icu-libs 78.1-r0 : ICU
 apk java-cacerts 1.1-r0 : MIT
 apk java-common 1.0-r2 : GPL-2.0-or-later
-apk libapk 3.0.8-r0 : GPL-2.0-only
+apk libapk 3.0.9-r0 : GPL-2.0-only
 apk libattr 2.5.2-r2 : LGPL-2.1-or-later
 apk libbz2 1.0.8-r6 : bzip2-1.0.6
 apk libcrypto3 3.5.9-r0 : Apache-2.0
 apk libcurl 8.23.0-r0 : curl
-apk libexpat 2.9.0-r0 : MIT
+apk libexpat 2.10.0-r0 : MIT
 apk libffi 3.5.2-r1 : MIT
 apk libgcc 15.2.0-r5 : GPL-2.0-or-later AND LGPL-2.1-or-later
 apk libidn2 2.3.8-r0 : GPL-2.0-or-later OR LGPL-3.0-or-later
@@ -53,10 +53,9 @@ apk musl 1.2.6-r3 : MIT
 apk musl-utils 1.2.6-r3 : MIT AND BSD-2-Clause AND GPL-2.0-or-later
 apk ncurses-terminfo-base 6.6_p20260516-r0 : X11
 apk nghttp2-libs 1.70.0-r0 : MIT
-apk nodejs 24.22.1-r0 : MIT
 apk nodejs 24.22.1-r1 : MIT
 apk npm 11.12.1-r0 : Artistic-2.0
-apk openjdk17-jre-headless 17.0.20_p8-r0 : GPL-2.0-with-classpath-exception
+apk openjdk17-jre-headless 17.0.21.0.3_p1-r0 : GPL-2.0-with-classpath-exception
 apk p11-kit 0.26.2-r0 : BSD-3-Clause
 apk p11-kit-trust 0.26.2-r0 : BSD-3-Clause
 apk pcre2 10.49-r0 : BSD-3-Clause
@@ -419,6 +418,7 @@ go-module sigs.k8s.io/structured-merge-diff/v4 v4.6.0 : Apache-2.0
 go-module sigs.k8s.io/yaml v1.4.0 : Apache-2.0 AND BSD-3-Clause AND MIT
 go-module stdlib go1.24.5 : BSD-3-Clause
 go-module stdlib go1.27.3 : BSD-3-Clause
+go-module stdlib go1.27.4 : BSD-3-Clause
 java-archive Saxon-HE 12.9 : UNKNOWN
 java-archive annotations 13.0 : The Apache Software License, Version 2.0
 java-archive annotations 2.29.3 : Apache-2.0
@@ -485,7 +485,7 @@ java-archive javatuples 1.2 : Apache-2.0
 java-archive jcl-over-slf4j 1.7.25 : UNKNOWN
 java-archive jctools-core 4.0.5 : Apache License, Version 2.0
 java-archive jna 5.12.1 : Apache-2.0 AND LGPL-2.1-only
-java-archive jrt-fs 17.0.20 : UNKNOWN
+java-archive jrt-fs 17.0.21.0.3 : UNKNOWN
 java-archive json-simple 1.1.1 : Apache-2.0
 java-archive json-utils 2.29.3 : Apache-2.0
 java-archive jsoup 1.22.2 : https://jsoup.org/license
@@ -582,6 +582,7 @@ java-archive xmlresolver 5.3.3 : UNKNOWN
 java-archive xmlresolver 5.3.3-data : UNKNOWN
 npm @alcalzone/ansi-tokenize 0.1.3 : MIT
 npm @alcalzone/ansi-tokenize 0.3.1 : MIT
+npm @alcalzone/ansi-tokenize 0.3.2 : MIT
 npm @ampproject/remapping 2.3.0 : Apache-2.0
 npm @azure/abort-controller 2.2.0 : MIT
 npm @azure/core-auth 1.11.0 : MIT
@@ -654,12 +655,15 @@ npm @humanwhocodes/object-schema 2.0.3 : BSD-3-Clause
 npm @humanwhocodes/retry 0.4.3 : Apache-2.0
 npm @inquirer/ansi 1.0.2 : MIT
 npm @inquirer/ansi 2.0.7 : MIT
+npm @inquirer/ansi 2.1.1 : MIT
 npm @inquirer/checkbox 2.5.0 : MIT
 npm @inquirer/checkbox 4.3.2 : MIT
 npm @inquirer/confirm 5.1.21 : MIT
 npm @inquirer/confirm 6.1.1 : MIT
+npm @inquirer/confirm 6.4.1 : MIT
 npm @inquirer/core 10.3.2 : MIT
 npm @inquirer/core 11.2.1 : MIT
+npm @inquirer/core 12.1.1 : MIT
 npm @inquirer/core 3.1.2 : MIT
 npm @inquirer/core 9.2.1 : MIT
 npm @inquirer/editor 4.2.23 : MIT
@@ -667,10 +671,12 @@ npm @inquirer/expand 4.0.23 : MIT
 npm @inquirer/external-editor 1.0.3 : MIT
 npm @inquirer/figures 1.0.15 : MIT
 npm @inquirer/figures 2.0.7 : MIT
+npm @inquirer/figures 2.1.1 : MIT
 npm @inquirer/input 4.3.1 : MIT
 npm @inquirer/number 3.0.23 : MIT
 npm @inquirer/password 4.0.23 : MIT
 npm @inquirer/password 5.1.1 : MIT
+npm @inquirer/password 5.3.1 : MIT
 npm @inquirer/prompts 7.10.1 : MIT
 npm @inquirer/rawlist 4.1.11 : MIT
 npm @inquirer/search 3.2.2 : MIT
@@ -680,9 +686,11 @@ npm @inquirer/type 1.5.5 : MIT
 npm @inquirer/type 2.0.0 : MIT
 npm @inquirer/type 3.0.10 : MIT
 npm @inquirer/type 4.0.7 : MIT
+npm @inquirer/type 4.3.1 : MIT
 npm @isaacs/cliui 8.0.2 : ISC
 npm @isaacs/cliui 9.0.0 : BlueOak-1.0.0
 npm @isaacs/fs-minipass 4.0.1 : ISC
+npm @isaacs/nonrecursive-glob-match 1.1.0 : BlueOak-1.0.0
 npm @isaacs/string-locale-compare 1.1.0 : ISC
 npm @jridgewell/gen-mapping 0.3.13 : MIT
 npm @jridgewell/remapping 2.3.5 : MIT
@@ -693,6 +701,7 @@ npm @jridgewell/trace-mapping 0.3.9 : MIT
 npm @jsforce/jsforce-node 3.10.16 : MIT
 npm @jsforce/jsforce-node 3.10.19 : MIT
 npm @jsforce/jsforce-node 3.10.29 : MIT
+npm @jsforce/jsforce-node 3.13.4 : MIT
 npm @jsonjoy.com/base64 1.1.2 : Apache-2.0
 npm @jsonjoy.com/base64 17.67.0 : Apache-2.0
 npm @jsonjoy.com/buffers 1.2.1 : Apache-2.0
@@ -700,13 +709,21 @@ npm @jsonjoy.com/buffers 17.67.0 : Apache-2.0
 npm @jsonjoy.com/codegen 1.0.0 : Apache-2.0
 npm @jsonjoy.com/codegen 17.67.0 : Apache-2.0
 npm @jsonjoy.com/fs-core 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-core 4.80.0 : Apache-2.0
 npm @jsonjoy.com/fs-fsa 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-fsa 4.80.0 : Apache-2.0
 npm @jsonjoy.com/fs-node 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-node 4.80.0 : Apache-2.0
 npm @jsonjoy.com/fs-node-builtins 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-node-builtins 4.80.0 : Apache-2.0
 npm @jsonjoy.com/fs-node-to-fsa 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-node-to-fsa 4.80.0 : Apache-2.0
 npm @jsonjoy.com/fs-node-utils 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-node-utils 4.80.0 : Apache-2.0
 npm @jsonjoy.com/fs-print 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-print 4.80.0 : Apache-2.0
 npm @jsonjoy.com/fs-snapshot 4.64.0 : Apache-2.0
+npm @jsonjoy.com/fs-snapshot 4.80.0 : Apache-2.0
 npm @jsonjoy.com/json-pack 1.21.0 : Apache-2.0
 npm @jsonjoy.com/json-pack 17.67.0 : Apache-2.0
 npm @jsonjoy.com/json-pointer 1.0.2 : Apache-2.0
@@ -747,6 +764,7 @@ npm @npmcli/redact 4.0.0 : ISC
 npm @npmcli/run-script 10.0.4 : ISC
 npm @oclif/core 4.11.11 : MIT
 npm @oclif/core 4.14.0 : MIT
+npm @oclif/core 5.1.13 : MIT
 npm @oclif/core 5.1.8 : MIT
 npm @oclif/multi-stage-output 1.0.0 : MIT
 npm @oclif/plugin-autocomplete 4.0.4 : MIT
@@ -761,6 +779,7 @@ npm @oclif/plugin-warn-if-update-available 4.0.3 : MIT
 npm @oclif/plugin-which 4.0.4 : MIT
 npm @oclif/table 0.5.9 : MIT
 npm @oclif/table 1.0.4 : MIT
+npm @oclif/table 1.0.8 : MIT
 npm @opentelemetry/api 1.9.1 : Apache-2.0
 npm @opentelemetry/api-logs 0.211.0 : Apache-2.0
 npm @opentelemetry/core 2.12.0 : Apache-2.0
@@ -808,12 +827,14 @@ npm @salesforce/core 8.23.4 : BSD-3-Clause
 npm @salesforce/core 8.31.3 : BSD-3-Clause
 npm @salesforce/core 8.32.6 : BSD-3-Clause
 npm @salesforce/core 9.3.6 : Apache-2.0
+npm @salesforce/core 9.6.0 : Apache-2.0
 npm @salesforce/eslint-config-lwc 3.7.2 : MIT
 npm @salesforce/eslint-config-lwc 4.1.2 : MIT
 npm @salesforce/eslint-plugin-lightning 1.0.1 : MIT
 npm @salesforce/eslint-plugin-lightning 2.0.0 : MIT
 npm @salesforce/kit 3.2.6 : Apache-2.0
 npm @salesforce/kit 4.0.1 : Apache-2.0
+npm @salesforce/kit 4.0.10 : Apache-2.0
 npm @salesforce/o11y-reporter 1.8.5 : Apache-2.0
 npm @salesforce/packaging 5.0.20 : Apache-2.0
 npm @salesforce/plugin-agent 2.2.2 : Apache-2.0
@@ -821,6 +842,7 @@ npm @salesforce/plugin-apex 4.4.3 : Apache-2.0
 npm @salesforce/plugin-api 2.0.17 : Apache-2.0
 npm @salesforce/plugin-auth 5.0.16 : Apache-2.0
 npm @salesforce/plugin-code-analyzer 5.16.0 : BSD-3-Clause
+npm @salesforce/plugin-community 4.0.13 : Apache-2.0
 npm @salesforce/plugin-data 5.1.16 : Apache-2.0
 npm @salesforce/plugin-deploy-retrieve 4.2.14 : Apache-2.0
 npm @salesforce/plugin-info 4.0.16 : Apache-2.0
@@ -839,6 +861,7 @@ npm @salesforce/schemas 1.10.3 : ISC
 npm @salesforce/sf-plugins-core 12.2.24 : Apache-2.0
 npm @salesforce/sf-plugins-core 12.2.28 : Apache-2.0
 npm @salesforce/sf-plugins-core 13.0.7 : Apache-2.0
+npm @salesforce/sf-plugins-core 13.0.9 : Apache-2.0
 npm @salesforce/source-deploy-retrieve 12.36.7 : Apache-2.0
 npm @salesforce/source-deploy-retrieve 13.4.6 : Apache-2.0
 npm @salesforce/source-tracking 8.1.5 : Apache-2.0
@@ -846,6 +869,7 @@ npm @salesforce/telemetry 7.0.6 : Apache-2.0
 npm @salesforce/templates 66.16.0 : BSD-3-Clause
 npm @salesforce/ts-types 2.0.12 : BSD-3-Clause
 npm @salesforce/ts-types 3.2.2 : Apache-2.0
+npm @salesforce/ts-types 3.2.4 : Apache-2.0
 npm @salesforce/types 1.8.0 : BSD-3-Clause
 npm @salesforce/ui-bundle-template-base-sfdx-project 12.4.4 : SEE LICENSE IN LICENSE.txt
 npm @salesforce/ui-bundle-template-base-sfdx-project 12.4.5 : SEE LICENSE IN LICENSE.txt
@@ -889,6 +913,7 @@ npm @types/node 26.1.2 : MIT
 npm @types/prop-types 15.7.15 : MIT
 npm @types/react 18.3.31 : MIT
 npm @types/react 19.3.0 : MIT
+npm @types/react 19.3.3 : MIT
 npm @types/responselike 1.0.3 : MIT
 npm @types/semver 7.8.0 : MIT
 npm @types/wrap-ansi 3.0.0 : MIT
@@ -928,8 +953,10 @@ npm ansi-escapes 5.0.0 : MIT
 npm ansi-escapes 7.3.0 : MIT
 npm ansi-regex 5.0.1 : MIT
 npm ansi-regex 6.2.2 : MIT
+npm ansi-regex 6.6.0 : MIT
 npm ansi-styles 4.3.0 : MIT
 npm ansi-styles 6.2.3 : MIT
+npm ansi-styles 7.0.0 : MIT
 npm ansicolors 0.3.2 : MIT
 npm ansis 3.17.0 : ISC
 npm ansis 4.3.1 : ISC
@@ -1001,6 +1028,7 @@ npm brace-expansion 5.0.4 : MIT
 npm brace-expansion 5.0.6 : MIT
 npm brace-expansion 5.0.8 : MIT
 npm brace-expansion 5.0.9 : MIT
+npm brace-expansion 5.1.2 : MIT
 npm braces 3.0.3 : MIT
 npm browser_field : UNKNOWN
 npm browserslist 4.28.7 : MIT
@@ -1044,6 +1072,7 @@ npm cli-spinners 2.9.2 : MIT
 npm cli-table3 0.6.5 : MIT
 npm cli-truncate 4.0.0 : MIT
 npm cli-truncate 6.1.1 : MIT
+npm cli-truncate 6.2.0 : MIT
 npm cli-width 4.1.0 : ISC
 npm clone-response 1.0.3 : MIT
 npm cls-hooked 4.2.2 : BSD-2-Clause
@@ -1068,13 +1097,16 @@ npm crc-32 1.2.2 : Apache-2.0
 npm crc32-stream 6.0.0 : MIT
 npm create-require 1.1.1 : MIT
 npm cross-spawn 7.0.6 : MIT
+npm cross-spawn 7.1.2 : MIT
 npm csprng 0.1.2 : MIT
 npm cssesc 3.0.0 : MIT
 npm csstype 3.2.3 : MIT
+npm csstype 3.2.4 : MIT
 npm csv-parse 5.6.0 : MIT
 npm csv-parse 7.0.3 : MIT
 npm csv-stringify 6.8.0 : MIT
 npm csv-stringify 6.8.3 : MIT
+npm csv-stringify 6.9.0 : MIT
 npm damerau-levenshtein 1.0.8 : BSD-2-Clause
 npm data-uri-to-buffer 6.0.2 : MIT
 npm data-view-buffer 1.0.2 : MIT
@@ -1128,6 +1160,7 @@ npm es-set-tostringtag 2.1.0 : MIT
 npm es-shim-unscopables 1.1.0 : MIT
 npm es-to-primitive 1.3.4 : MIT
 npm es-toolkit 1.52.0 : MIT
+npm es-toolkit 1.53.2 : MIT
 npm escalade 3.2.0 : MIT
 npm escape-string-regexp 1.0.5 : MIT
 npm escape-string-regexp 2.0.0 : MIT
@@ -1180,6 +1213,7 @@ npm fast-string-width 3.0.2 : MIT
 npm fast-uri 3.1.2 : BSD-3-Clause
 npm fast-uri 3.1.4 : BSD-3-Clause
 npm fast-uri 3.1.8 : BSD-3-Clause
+npm fast-uri 3.1.9 : BSD-3-Clause
 npm fast-wrap-ansi 0.2.2 : MIT
 npm fast-xml-builder 1.2.0 : MIT
 npm fast-xml-builder 1.3.0 : MIT
@@ -1191,7 +1225,9 @@ npm fastest-levenshtein 1.0.16 : MIT
 npm fastq 1.20.1 : ISC
 npm faye 1.4.1 : Apache-2.0
 npm faye 1.4.3 : Apache-2.0
+npm faye 1.5.1 : Apache-2.0
 npm faye-websocket 0.11.4 : Apache-2.0
+npm faye-websocket 0.12.0 : Apache-2.0
 npm fdir 6.5.0 : MIT
 npm figures 3.2.0 : MIT
 npm figures 5.0.0 : MIT
@@ -1218,6 +1254,7 @@ npm functions-have-names 1.2.3 : MIT
 npm generator-function 2.0.1 : MIT
 npm gensync 1.0.0-beta.2 : MIT
 npm get-east-asian-width 1.6.0 : MIT
+npm get-east-asian-width 1.7.0 : MIT
 npm get-intrinsic 1.3.0 : MIT
 npm get-package-type 0.1.0 : MIT
 npm get-proto 1.0.1 : MIT
@@ -1232,6 +1269,7 @@ npm glob 7.2.3 : ISC
 npm glob-parent 5.1.2 : ISC
 npm glob-parent 6.0.2 : ISC
 npm glob-to-regex.js 1.2.0 : Apache-2.0
+npm glob-to-regex.js 1.3.1 : Apache-2.0
 npm globals 13.24.0 : MIT
 npm globals 14.0.0 : MIT
 npm globals 15.14.0 : MIT
@@ -1243,6 +1281,7 @@ npm got 11.8.6 : MIT
 npm got 13.0.0 : MIT
 npm graceful-fs 4.2.10 : ISC
 npm graceful-fs 4.2.11 : ISC
+npm graceful-fs 4.2.12 : BlueOak-1.0.0
 npm graphemer 1.4.0 : MIT
 npm graphology 0.26.0 : MIT
 npm graphology-indices 0.17.0 : MIT
@@ -1413,6 +1452,7 @@ npm libnpmversion 8.0.3 : ISC
 npm libnpmversion 8.0.4 : ISC
 npm lie 3.3.0 : MIT
 npm lilconfig 3.1.3 : MIT
+npm lilconfig 3.1.5 : MIT
 npm ljharb-monorepo-symlink-test 0.0.0 : MIT
 npm locate-path 6.0.0 : MIT
 npm lodash 4.18.1 : MIT
@@ -1445,6 +1485,7 @@ npm math-intrinsics 1.1.0 : MIT
 npm mdn-data 2.23.0 : CC0-1.0
 npm memfs 4.38.1 : Apache-2.0
 npm memfs 4.64.0 : Apache-2.0
+npm memfs 4.80.0 : Apache-2.0
 npm merge2 1.4.1 : MIT
 npm meriyah 7.2.0 : ISC
 npm micromatch 4.0.8 : MIT
@@ -1460,6 +1501,7 @@ npm mimic-response 4.0.0 : MIT
 npm minimatch 10.2.4 : BlueOak-1.0.0
 npm minimatch 10.2.5 : BlueOak-1.0.0
 npm minimatch 10.2.6 : BlueOak-1.0.0
+npm minimatch 11.0.10 : BlueOak-1.0.0
 npm minimatch 3.1.5 : ISC
 npm minimatch 5.1.9 : ISC
 npm minimatch 9.0.9 : ISC
@@ -1570,6 +1612,7 @@ npm picomatch 2.3.2 : MIT
 npm picomatch 4.0.3 : MIT
 npm picomatch 4.0.4 : MIT
 npm picomatch 4.0.5 : MIT
+npm picomatch 4.0.7 : MIT
 npm pify 4.0.1 : MIT
 npm pino 9.14.0 : MIT
 npm pino-abstract-transport 1.2.0 : MIT
@@ -1588,6 +1631,7 @@ npm process 0.11.10 : MIT
 npm process-nextick-args 2.0.1 : MIT
 npm process-warning 5.0.0 : MIT
 npm process-warning 5.1.0 : MIT
+npm process-warning 5.1.1 : MIT
 npm proggy 4.0.0 : ISC
 npm promise-all-reject-late 1.0.1 : ISC
 npm promise-call-limit 3.0.2 : ISC
@@ -1606,6 +1650,7 @@ npm quick-format-unescaped 4.0.4 : MIT
 npm quick-lru 5.1.1 : MIT
 npm react 18.3.1 : MIT
 npm react 19.3.0 : MIT
+npm react 19.3.1 : MIT
 npm react-is 16.13.1 : MIT
 npm react-reconciler 0.29.2 : MIT
 npm react-reconciler 0.33.0 : MIT
@@ -1614,6 +1659,7 @@ npm read-cmd-shim 6.0.0 : ISC
 npm readable-stream 2.3.8 : MIT
 npm readable-stream 3.6.2 : MIT
 npm readable-stream 4.7.0 : MIT
+npm readable-stream 4.8.0 : MIT
 npm readdir-glob 1.1.3 : Apache-2.0
 npm real-require 0.2.0 : MIT
 npm recursedir-comparisons 0.0.0 : UNKNOWN
@@ -1653,6 +1699,7 @@ npm semver 5.7.2 : ISC
 npm semver 6.3.1 : ISC
 npm semver 7.7.4 : ISC
 npm semver 7.8.5 : ISC
+npm semver 7.8.6 : ISC
 npm sentence-case 3.0.4 : MIT
 npm sequin 0.1.1 : MIT
 npm set-function-length 1.2.2 : MIT
@@ -1675,6 +1722,7 @@ npm sigstore 4.1.1 : Apache-2.0
 npm simple-concat 1.0.1 : MIT
 npm simple-get 4.0.1 : MIT
 npm slash 3.0.0 : MIT
+npm slice-ansi 10.0.1 : MIT
 npm slice-ansi 5.0.0 : MIT
 npm slice-ansi 7.1.2 : MIT
 npm slice-ansi 9.0.1 : MIT
@@ -1700,6 +1748,7 @@ npm string-width 5.1.2 : MIT
 npm string-width 7.2.0 : MIT
 npm string-width 8.2.1 : MIT
 npm string-width 8.2.2 : MIT
+npm string-width 8.3.0 : MIT
 npm string.prototype.includes 2.0.1 : MIT
 npm string.prototype.matchall 4.0.12 : MIT
 npm string.prototype.repeat 1.0.0 : MIT
@@ -1708,6 +1757,7 @@ npm string.prototype.trimend 1.0.10 : MIT
 npm string.prototype.trimstart 1.0.8 : MIT
 npm string_decoder 1.1.1 : MIT
 npm string_decoder 1.3.0 : MIT
+npm string_decoder 1.4.0 : MIT
 npm strip-ansi 6.0.1 : MIT
 npm strip-ansi 7.2.0 : MIT
 npm strip-bom 3.0.0 : MIT
@@ -1740,12 +1790,15 @@ npm tinyglobby 0.2.15 : MIT
 npm tinyglobby 0.2.17 : MIT
 npm tldts 7.4.3 : MIT
 npm tldts 7.4.9 : MIT
+npm tldts 7.6.4 : MIT
 npm tldts-core 7.4.3 : MIT
 npm tldts-core 7.4.9 : MIT
+npm tldts-core 7.6.4 : MIT
 npm to-buffer 1.2.2 : MIT
 npm to-regex-range 5.0.1 : MIT
 npm tough-cookie 6.0.1 : BSD-3-Clause
 npm tough-cookie 6.0.2 : BSD-3-Clause
+npm tough-cookie 6.1.0 : BSD-3-Clause
 npm tr46 0.0.3 : MIT
 npm transport 0.0.1 : UNKNOWN
 npm tree-dump 1.1.0 : Apache-2.0
@@ -1755,6 +1808,7 @@ npm ts-node 10.9.2 : MIT
 npm ts-retry-promise 0.8.1 : MIT
 npm tsconfig-paths 3.15.0 : MIT
 npm tslib 2.8.1 : 0BSD
+npm tslib 2.9.1 : 0BSD
 npm tuf-js 4.1.0 : MIT
 npm tunnel-agent 0.6.0 : Apache-2.0
 npm txml 6.0.0 : MIT
@@ -1777,6 +1831,7 @@ npm undici 6.28.0 : MIT
 npm undici 7.29.0 : MIT
 npm undici 7.30.0 : MIT
 npm undici 8.11.2 : MIT
+npm undici 8.14.0 : MIT
 npm undici-types 5.26.5 : MIT
 npm undici-types 6.21.0 : MIT
 npm undici-types 8.3.0 : MIT
@@ -1793,7 +1848,9 @@ npm walkdir 0.4.1 : MIT
 npm web-vitals 5.3.0 : Apache-2.0
 npm webidl-conversions 3.0.1 : BSD-2-Clause
 npm websocket-driver 0.7.5 : Apache-2.0
+npm websocket-driver 0.8.3 : Apache-2.0
 npm websocket-extensions 0.1.4 : Apache-2.0
+npm websocket-extensions 0.3.0 : Apache-2.0
 npm whatwg-url 5.0.0 : MIT
 npm which 2.0.2 : ISC
 npm which 4.0.0 : ISC
@@ -1818,6 +1875,7 @@ npm write-file-atomic 7.0.1 : ISC
 npm ws 8.21.0 : MIT
 npm ws 8.21.1 : MIT
 npm ws 8.21.3 : MIT
+npm ws 8.23.1 : MIT
 npm wsl-utils 0.1.0 : MIT
 npm wsl-utils 0.4.0 : MIT
 npm wsl-utils 1.0.0 : MIT
