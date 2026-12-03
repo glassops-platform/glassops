@@ -16,7 +16,7 @@ Working files are in the repository: [`examples/bitbucket`](https://github.com/g
 
 ## Installation
 
-Both examples run the container image `ghcr.io/glassops-platform/glassops:v1`, which holds the CLI, the Salesforce CLI and `sfdx-git-delta`. See [Releases, images and licenses](../reference/releases-and-licenses.md) for the tags and for how to build the image yourself.
+Both examples run the container image `ghcr.io/glassops-platform/glassops:v1`, which holds the CLI, the Salesforce CLI with its community plugin, and `sfdx-git-delta`. See [Releases, images and licenses](../reference/releases-and-licenses.md) for the tags and for how to build the image yourself.
 
 ---
 
