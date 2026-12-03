@@ -50,7 +50,8 @@ const Algorithm = "HMAC-SHA256"
 
 // Errors Verify returns. Callers tell them apart with errors.Is.
 var (
-	// ErrDenied means the PERMIT records a refusal, so it never allows a deploy.
+	// ErrDenied means the PERMIT records a refusal, so it never allows a deploy. A deny
+	// operations PERMIT returns an error that names its operations and still matches ErrDenied.
 	ErrDenied = errors.New("permit: the permit denies the deploy")
 	// ErrExpired means the PERMIT is past its expiry time.
 	ErrExpired = errors.New("permit: the permit has expired")
@@ -298,6 +299,16 @@ func Verify(p Permit, s Signer, want Expect) error {
 	return nil
 }
 
+// deniedOpsError is ErrDenied for an operations PERMIT. It names the operations the PERMIT
+// denies rather than a deploy, and errors.Is still matches it to ErrDenied.
+type deniedOpsError struct{ ops string }
+
+func (e deniedOpsError) Error() string {
+	return "permit: the permit denies operation " + e.ops + ": allow is false"
+}
+
+func (e deniedOpsError) Is(target error) bool { return target == ErrDenied }
+
 // verifyEnvelope checks what every PERMIT kind shares once it is known to be signed: the
 // algorithm and key, the signature, the schema, allow, expiry, lifetime, and the target name and
 // Id. The caller checks what binds the PERMIT to a deploy or to commands.
@@ -319,6 +330,9 @@ func verifyEnvelope(p Permit, s Signer, want Expect) error {
 		return fmt.Errorf("%w: schema is %q, want %q", ErrMismatch, p.Schema, Schema)
 	}
 	if !p.Allow {
+		if p.Kind == KindOperations {
+			return deniedOpsError{ops: strings.Join(p.Operations, ", ")}
+		}
 		return fmt.Errorf("%w: allow is false", ErrDenied)
 	}
 	if want.Now.IsZero() {

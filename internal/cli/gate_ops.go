@@ -46,19 +46,28 @@ func (s opsSkip) Evaluate(policy.Input) []policy.Result {
 
 // opsReviewed is the separation of duties result for operations that are all schedule_ok. The
 // reviewed config on the default branch is the approval, so it passes with the commit named.
+// Off the default branch the config is not reviewed yet. The default_branch check denies that
+// run, and the detail says so rather than claiming the commit is on the default branch.
 type opsReviewed struct {
-	names  []string
-	commit string
-	branch string
+	names    []string
+	commit   string
+	branch   string
+	onBranch bool
 }
 
 func (opsReviewed) Name() string { return sodRule }
 func (r opsReviewed) Evaluate(policy.Input) []policy.Result {
+	ops := strings.Join(r.names, ", ")
+	detail := fmt.Sprintf("schedule_ok operations %s: the reviewed config at commit %s on %s is the approval",
+		ops, short(r.commit), r.branch)
+	if !r.onBranch {
+		detail = fmt.Sprintf("schedule_ok operations %s: the config at commit %s is the approval only once it is reviewed on %s, and the default_branch check requires that",
+			ops, short(r.commit), r.branch)
+	}
 	return []policy.Result{{
-		Rule:    sodRule,
-		Outcome: policy.Pass,
-		Detail: fmt.Sprintf("schedule_ok operations %s: the reviewed config at commit %s on %s is the approval",
-			strings.Join(r.names, ", "), short(r.commit), r.branch),
+		Rule:      sodRule,
+		Outcome:   policy.Pass,
+		Detail:    detail,
 		Mechanism: configCommitMech,
 	}}
 }
@@ -264,7 +273,7 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	now := app.Now().UTC()
 	var reviewed *opsReviewed
 	if reviewedOnly {
-		reviewed = &opsReviewed{names: names, commit: cfgCommit, branch: branch}
+		reviewed = &opsReviewed{names: names, commit: cfgCommit, branch: branch, onBranch: branchCheck.Outcome == policy.Pass}
 	}
 	in := policy.Input{Facts: gr.doc, Config: cfg, Now: now}
 	evs := policy.Evaluators(opsRules(cfg, gateRules(), reviewed), cfg)
