@@ -91,6 +91,14 @@ func TestVerifyOperationsRefusals(t *testing.T) {
 	}
 }
 
+// A deny operations PERMIT says it denies the operation it names, not a deploy.
+func TestVerifyOperationsDeniedNamesTheOperation(t *testing.T) {
+	err := VerifyOperations(opsPermit(t, func(p *Permit) { p.Allow = false }), opsSigner(), opsWant())
+	if !errors.Is(err, ErrDenied) || !strings.Contains(err.Error(), "denies operation heartbeat") || strings.Contains(err.Error(), "deploy") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // A signature made over another key, or edited after signing, is refused.
 func TestVerifyOperationsSignature(t *testing.T) {
 	p := opsPermit(t, nil)

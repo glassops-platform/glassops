@@ -117,6 +117,9 @@ func TestGateOpsAllowedOnDefaultBranchCleanTree(t *testing.T) {
 	if s := p.SeparationOfDuties; s == nil || s.Mode != "reviewed_config" || s.Mechanism != "config_commit:"+opsConfigCommit {
 		t.Fatalf("sod %+v", p.SeparationOfDuties)
 	}
+	if c, ok := findCheck(p.Checks, "separation_of_duties"); !ok || c.Outcome != policy.Pass || !strings.Contains(c.Detail, "on main is the approval") {
+		t.Fatalf("separation_of_duties = %+v", c)
+	}
 	// Each rule that needs a plan is recorded as skipped, with the reason.
 	for _, rule := range []string{"plan_not_empty", "coverage_min", "destructive_needs_label", "analyzer_max_severity", "validate_passed"} {
 		c, ok := findCheck(p.Checks, rule)
@@ -173,6 +176,12 @@ func TestGateOpsRefusedOffTheDefaultBranch(t *testing.T) {
 			c, ok := findCheck(p.Checks, "default_branch")
 			if p.Allow || !ok || c.Outcome != policy.Fail {
 				t.Fatalf("allow %v, default_branch %+v", p.Allow, c)
+			}
+			// The reviewed config is not reviewed yet off the default branch, and the detail
+			// does not claim the commit is on it.
+			sod, ok := findCheck(p.Checks, "separation_of_duties")
+			if !ok || !strings.Contains(sod.Detail, "only once it is reviewed on main") || strings.Contains(sod.Detail, "on main is the approval") {
+				t.Fatalf("separation_of_duties = %+v", sod)
 			}
 		})
 	}

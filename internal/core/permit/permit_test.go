@@ -281,7 +281,7 @@ func TestVerifyOrder(t *testing.T) {
 	}
 	want := syntheticExpect()
 	want.Commit = "other"
-	if err := Verify(p, s, want); !errors.Is(err, ErrDenied) {
+	if err := Verify(p, s, want); !errors.Is(err, ErrDenied) || !strings.Contains(err.Error(), "denies the deploy") {
 		t.Fatalf("denied comes before expiry and mismatch: %v", err)
 	}
 	p.Allow = true
