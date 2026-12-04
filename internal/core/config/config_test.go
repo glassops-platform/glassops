@@ -91,6 +91,23 @@ func TestParseFullConfig(t *testing.T) {
 
 // Every test level the Salesforce CLI takes for a validate or a deploy loads, including the
 // beta RunRelevantTests that verify and gate already handle.
+func TestParseTargetKind(t *testing.T) {
+	for _, c := range []struct{ tier, kind string }{
+		{"drill", "scratch"}, {"uat", "sandbox"}, {"dr", "production"},
+		{"prod", "production"}, {"devhub", "production"}, {"ephemeral", "scratch"},
+	} {
+		t.Run(c.tier+"/"+c.kind, func(t *testing.T) {
+			cfg, err := Parse([]byte("version: 1\ntargets:\n  a: { tier: " + c.tier + ", kind: " + c.kind + " }\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Targets["a"].Kind; got != c.kind {
+				t.Fatalf("kind = %q, want %q", got, c.kind)
+			}
+		})
+	}
+}
+
 func TestParseTestLevels(t *testing.T) {
 	for _, level := range []string{"NoTestRun", "RunSpecifiedTests", "RunLocalTests", "RunRelevantTests", "RunAllTestsInOrg"} {
 		t.Run(level, func(t *testing.T) {
@@ -121,6 +138,10 @@ func TestParseRejects(t *testing.T) {
 		{"bad when", "version: 1\npipelines:\n  pr:\n    - { step: plan, when: sometimes }\n", "/pipelines/pr/0"},
 		{"two prod tiers", "version: 1\ntargets:\n  a: { tier: prod }\n  b: { tier: prod }\n", "at most one target may have tier prod"},
 		{"duplicate org id", "version: 1\ntargets:\n  a: { id: 00D000000000001 }\n  b: { id: 00D000000000001AAA }\n", "same org Id"},
+		{"unknown kind", "version: 1\ntargets:\n  a: { tier: drill, kind: developer }\n", "/targets/a/kind"},
+		{"prod declared sandbox", "version: 1\ntargets:\n  a: { tier: prod, kind: sandbox }\n", "tier prod needs kind production, not sandbox"},
+		{"devhub declared scratch", "version: 1\ntargets:\n  a: { tier: devhub, kind: scratch }\n", "tier devhub needs kind production"},
+		{"ephemeral declared production", "version: 1\ntargets:\n  a: { tier: ephemeral, kind: production }\n", "tier ephemeral needs kind scratch"},
 		{"unknown tz", "version: 1\npolicy:\n  windows:\n    prod: [{ days: [mon], from: \"18:00\", to: \"20:00\", tz: Mars/Olympus }]\n", "unknown time zone"},
 		{"blackout reversed", "version: 1\npolicy:\n  blackouts: [{ from: 2027-01-03, to: 2026-12-20 }]\n", "is before"},
 		{"duplicate key", "version: 1\ntargets:\n  a: {}\n  a: {}\n", "already defined"},

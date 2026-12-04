@@ -106,7 +106,7 @@ func (app *App) target(cfg *config.Config, name string) (providers.Target, error
 		}
 		id = v
 	}
-	return providers.Target{Name: name, ID: id, Tier: t.Tier, Branch: t.Branch, Auth: t.Auth}, nil
+	return providers.Target{Name: name, ID: id, Tier: t.Tier, Branch: t.Branch, DeclaredKind: providers.Kind(t.Kind), Auth: t.Auth}, nil
 }
 
 // envTarget resolves name from its env.json when name is under environments and the file
@@ -144,7 +144,7 @@ func envTarget(cfg *config.Config, name string, t config.Target) (providers.Targ
 		tier = guard.TierEphemeral
 	}
 	return providers.Target{
-		Name: name, ID: st.ID, Tier: tier, Branch: t.Branch,
+		Name: name, ID: st.ID, Tier: tier, Branch: t.Branch, DeclaredKind: providers.Kind(t.Kind),
 		Auth:     config.Auth{Method: "sfdx-url"},
 		AuthFile: st.AuthFile,
 	}, true, nil

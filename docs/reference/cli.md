@@ -115,7 +115,7 @@ Reads the change set, the earlier results in the results directory and the CI co
 | `--param` | | With `--ops` only. A value for an [operation param](config.md#operation-params), as `<operation>.<param>=<value>`, or `<param>=<value>` when `--ops` names one operation. Repeat it for each param. The PERMIT records the value |
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--permit` | `<dir>/.glassops/permit.json` | Where the PERMIT is written |
-| `--no-connect` | `false` | Do not log in. The PERMIT records the configured Id and the kind the guard requires for the tier, and the `guard` check is `skipped` |
+| `--no-connect` | `false` | Do not log in. The PERMIT records the configured Id and the kind the guard would require, from the tier or from [`targets.<name>.kind`](config.md#targets), with `kind_source` set to `declared`. With neither, the kind is `unknown`. The `guard` check is `skipped` |
 | `--deploy-command` | | Provider `exec` only. The command `deploy --` will run, as a JSON array of strings, such as `'["./deploy.sh","--prod"]'`. The PERMIT binds its SHA-256, never the text. With any other provider it is an error |
 | `--exec-command` | | The `run` text of a pipeline exec step that may run logged in to this target, exactly as written. Repeat it for each step. The PERMIT binds the SHA-256 of each, never the text. See [exec steps with a target](#glassops-run) |
 

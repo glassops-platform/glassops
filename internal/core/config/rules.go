@@ -20,6 +20,10 @@ var (
 // ProdTier is the tier name the design gives special treatment: at most one target may use it.
 const ProdTier = "prod"
 
+// tierKinds is the kind each tier with a guard rule requires. It matches the guard. A target
+// of one of these tiers may repeat its kind but not declare another.
+var tierKinds = map[string]string{ProdTier: "production", "devhub": "production", "ephemeral": "scratch"}
+
 // Check applies the rules the schema cannot express and returns one line per problem.
 func Check(c *Config) []string {
 	var problems []string
@@ -54,6 +58,9 @@ func Check(c *Config) []string {
 		}
 		if t.Tier == ProdTier {
 			prodTargets = append(prodTargets, name)
+		}
+		if need, ok := tierKinds[t.Tier]; ok && t.Kind != "" && t.Kind != need {
+			add("targets.%s.kind: tier %s needs kind %s, not %s", name, t.Tier, need, t.Kind)
 		}
 	}
 	if len(prodTargets) > 1 {

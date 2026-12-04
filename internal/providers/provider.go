@@ -40,6 +40,9 @@ type Target struct {
 	ID     string
 	Tier   string
 	Branch string
+	// DeclaredKind is targets.<name>.kind, or "" when the config declares none. The guard
+	// requires it when the tier has no kind rule of its own.
+	DeclaredKind Kind
 	// Auth still holds $VAR references. The provider resolves them when it logs in, so
 	// secret values never pass through the core.
 	Auth config.Auth

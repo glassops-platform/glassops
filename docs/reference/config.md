@@ -60,6 +60,7 @@ One entry per org. The key is the target name that `--target` takes.
 |---|---|
 | `id` | What the login must land on (the [guard](cli.md#the-guard)), or a `$VAR` holding it. For Salesforce it is an org Id, 15 or 18 characters. For provider `exec` it is a plain Id that your `exec.describe` prints: letters, digits and `. _ : / -`, starting with a letter or digit, compared exactly |
 | `tier` | A name that policy windows, rules and test levels key on. `prod`, `devhub` and `ephemeral` have fixed meaning in the guard |
+| `kind` | Optional. `production`, `sandbox` or `scratch`, the kind of org this target must be. The guard refuses a login to an org of another kind, and `gate --no-connect` records it in the PERMIT as a declared kind. `prod` and `devhub` already need `production` and `ephemeral` already needs `scratch`, so on those tiers `kind` may only repeat that. Use it on a tier of your own, such as a `drill` target on a scratch org |
 | `branch` | The git branch that deploys to this target. `plan --from auto` uses its merge base when the target has no deployed tag |
 | `auth` | The login. See [Authentication](cli.md#authentication) |
 | `logins` | Extra named logins to the same org, a map of name to an `auth` block. `auth` stays the default login. A name is a lower case letter, then lower case letters, digits, `_` or `-`. See below |

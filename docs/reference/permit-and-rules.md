@@ -14,7 +14,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `kind` | Optional. Absent means a deploy PERMIT, as every PERMIT before v1.3 was. `operations` means an [operations PERMIT](#operations-permit), made by `gate --ops`, which can never authorize a deploy. A reader older than v1.3 refuses a PERMIT that carries it |
 | `allow` | `true` or `false`. A deny is recorded as a PERMIT too |
 | `issued_at`, `expires_at` | When it was made and when it stops being valid. The lifetime is `policy.permit_ttl`, or less when the target's tier has deploy windows: the PERMIT then expires when the window that held the gate's clock closes, or when a blackout that covers the tier next begins |
-| `target` | The target `name`, `tier`, `id` and `kind`. The Id and kind are what the login reported, unless `--no-connect` was used |
+| `target` | The target `name`, `tier`, `id` and `kind`. The Id and kind are what the login reported, unless `--no-connect` was used. Then `kind` is the kind the config requires, from the tier or `targets.<name>.kind`, and `kind_source` is `declared`. `kind_source` is absent when the guard observed the kind or the kind is `unknown`. A reader older than the release that added it refuses a PERMIT that carries it |
 | `commit` | The commit the CI reported |
 | `plan_sha256` | The hash of the plan files |
 | `config_sha256` | The hash of `glassops.yaml` |
