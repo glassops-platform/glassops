@@ -120,7 +120,15 @@ type Target struct {
 	Tier string `json:"tier"`
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
+	// KindSource is KindDeclared when gate did not log in and Kind comes from the config (the
+	// tier's rule or targets.<name>.kind) rather than from the target. It is empty when the
+	// guard observed the kind, and when Kind is unknown. A reader older than v1.5 refuses a
+	// PERMIT that carries it.
+	KindSource string `json:"kind_source,omitempty"`
 }
+
+// KindDeclared is the Target.KindSource of a kind gate read from the config, not the target.
+const KindDeclared = "declared"
 
 // Validation is the check-only validation a PERMIT is bound to.
 type Validation struct {

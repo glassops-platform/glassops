@@ -39,7 +39,7 @@ The input is the facts document that `gate` builds and also writes to `.glassops
 }
 ```
 
-These are the same facts the built-in rules read, such as `target.tier`, `ci.event`, `ci.actor`, `ci.labels`, `change.destructive_count` and the component lists the provider records, such as `salesforce.apex_classes`, `salesforce.permission_sets` and `salesforce.profiles`. Run `gate` once and read `.glassops/facts.json` to see what your project produces.
+These are the same facts the built-in rules read, such as `target.tier`, `target.kind` (with `target.kind_source` set to `declared` when `gate --no-connect` took the kind from the config), `ci.event`, `ci.actor`, `ci.labels`, `change.destructive_count` and the component lists the provider records, such as `salesforce.apex_classes`, `salesforce.permission_sets` and `salesforce.profiles`. Run `gate` once and read `.glassops/facts.json` to see what your project produces.
 
 The facts come from `gate` alone. A result file or a change set file cannot add a `ci.`, `target.` or `change.` fact, so a policy can trust them.
 

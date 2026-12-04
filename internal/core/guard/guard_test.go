@@ -41,10 +41,18 @@ func TestCheck(t *testing.T) {
 		{"ephemeral on a sandbox", "ephemeral", id18, id18, providers.KindSandbox, "tier ephemeral needs a scratch target"},
 		{"ephemeral on production", "ephemeral", id18, id18, providers.KindProduction, "tier ephemeral needs a scratch target"},
 		{"other tier, any kind", "qa", id18, id18, providers.KindUnknown, ""},
+		{"declared scratch is scratch", "drill", id18, id18, providers.KindScratch, ""},
+		{"declared scratch on a sandbox", "drill", id18, id18, providers.KindSandbox, "the config declares kind scratch, this one is sandbox"},
+		{"declared scratch on production", "drill", id18, id18, providers.KindProduction, "the config declares kind scratch"},
+		{"declared scratch, kind unknown", "drill", id18, id18, providers.KindUnknown, "the config declares kind scratch"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			err := Check(providers.Target{Name: "t", ID: c.want, Tier: c.tier}, providers.TargetInfo{ID: c.got, Kind: c.kind}, canon15)
+			want := providers.Target{Name: "t", ID: c.want, Tier: c.tier}
+			if c.tier == "drill" {
+				want.DeclaredKind = providers.KindScratch
+			}
+			err := Check(want, providers.TargetInfo{ID: c.got, Kind: c.kind}, canon15)
 			if c.fails == "" {
 				if err != nil {
 					t.Fatalf("unexpected: %v", err)
@@ -59,5 +67,28 @@ func TestCheck(t *testing.T) {
 				t.Fatalf("error must name both Ids: %v", err)
 			}
 		})
+	}
+}
+
+func TestRequiredKind(t *testing.T) {
+	cases := []struct {
+		tier     string
+		declared providers.Kind
+		want     providers.Kind
+		ok       bool
+	}{
+		{"prod", "", providers.KindProduction, true},
+		{"prod", providers.KindProduction, providers.KindProduction, true},
+		{"devhub", "", providers.KindProduction, true},
+		{"ephemeral", "", providers.KindScratch, true},
+		{"drill", providers.KindScratch, providers.KindScratch, true},
+		{"uat", providers.KindSandbox, providers.KindSandbox, true},
+		{"qa", "", "", false},
+	}
+	for _, c := range cases {
+		got, ok := RequiredKind(providers.Target{Tier: c.tier, DeclaredKind: c.declared})
+		if got != c.want || ok != c.ok {
+			t.Errorf("tier %s declared %q: got %q %v, want %q %v", c.tier, c.declared, got, ok, c.want, c.ok)
+		}
 	}
 }

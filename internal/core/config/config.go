@@ -234,8 +234,12 @@ func (c *Config) AnalyzerMaxSeverity() (severity int, ok bool) {
 
 // Target is one place changes go, such as an org.
 type Target struct {
-	ID     string `yaml:"id,omitempty" json:"id,omitempty"`
-	Tier   string `yaml:"tier,omitempty" json:"tier,omitempty"`
+	ID   string `yaml:"id,omitempty" json:"id,omitempty"`
+	Tier string `yaml:"tier,omitempty" json:"tier,omitempty"`
+	// Kind declares what kind of target this is: production, sandbox or scratch. The guard
+	// refuses a login to a target of another kind, and gate --no-connect records it as the
+	// declared kind. Empty means the tier decides, as it did before the field existed.
+	Kind   string `yaml:"kind,omitempty" json:"kind,omitempty"`
 	Branch string `yaml:"branch,omitempty" json:"branch,omitempty"`
 	Auth   Auth   `yaml:"auth,omitempty" json:"auth,omitempty"`
 	// Logins are extra named logins to the same target, for a second user of the same org.

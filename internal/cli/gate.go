@@ -571,8 +571,11 @@ func readResult(path string) (run.Result, bool, error) {
 // and the Id and kind come from what the target reports. It returns the PERMIT target, the
 // guard's check, and whether the guard ran and passed.
 func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect bool) (permit.Target, policy.Result, bool) {
-	pt := permit.Target{Name: t.Name, Tier: t.Tier, ID: t.ID, Kind: configuredKind(t.Tier)}
-	check := policy.Result{Rule: "guard", Outcome: policy.Skipped, Detail: "--no-connect, so the guard did not run and the configured Id and kind are recorded"}
+	pt := permit.Target{Name: t.Name, Tier: t.Tier, ID: t.ID, Kind: configuredKind(t)}
+	if pt.Kind != string(providers.KindUnknown) {
+		pt.KindSource = permit.KindDeclared
+	}
+	check := policy.Result{Rule: "guard", Outcome: policy.Skipped, Detail: fmt.Sprintf("--no-connect, so the guard did not run and the configured Id and %s are recorded", declaredKindText(pt.Kind))}
 	connected := false
 	if !noConnect {
 		s, info, err := r.app.connect(ctx, r.proj.provider, t)
@@ -584,7 +587,7 @@ func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect
 		case errors.Is(err, execprovider.ErrNoDescribe):
 			// A provider exec target below prod with no exec.describe cannot report its Id,
 			// so the configured Id and kind are recorded, as --no-connect does.
-			check = policy.Result{Rule: "guard", Outcome: policy.Skipped, Detail: fmt.Sprintf("tier %s: %s, so the configured Id and kind are recorded", t.Tier, execprovider.ErrNoDescribe)}
+			check = policy.Result{Rule: "guard", Outcome: policy.Skipped, Detail: fmt.Sprintf("tier %s: %s, so the configured Id and %s are recorded", t.Tier, execprovider.ErrNoDescribe, declaredKindText(pt.Kind))}
 		case err != nil:
 			check = policy.Result{Rule: "guard", Outcome: policy.Fail, Detail: "the guard could not run"}
 			r.evidenceFail("target", err.Error())
@@ -593,6 +596,7 @@ func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect
 			r.doc.Merge(r.proj.provider.Name()+".", info.Facts)
 			pt.ID = info.ID
 			pt.Kind = string(info.Kind)
+			pt.KindSource = ""
 			check = policy.Result{Rule: "guard", Outcome: policy.Pass, Detail: fmt.Sprintf("%s %s", info.Kind, info.ID)}
 			connected = true
 		}
@@ -601,19 +605,27 @@ func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect
 	r.doc.Set(facts.TargetTier, pt.Tier)
 	r.doc.Set(facts.TargetID, pt.ID)
 	r.doc.Set(facts.TargetKind, pt.Kind)
+	if pt.KindSource != "" {
+		r.doc.Set(facts.TargetKindSource, pt.KindSource)
+	}
 	return pt, check, connected
 }
 
-// configuredKind is the kind the guard requires for a tier, or unknown for a tier with no
-// such rule. It is the kind --no-connect records.
-func configuredKind(tier string) string {
-	switch tier {
-	case guard.TierProd, guard.TierDevHub:
-		return string(providers.KindProduction)
-	case guard.TierEphemeral:
-		return string(providers.KindScratch)
+// configuredKind is the kind the guard requires for a target: its tier's rule, or else the
+// kind its config declares, or unknown when neither says. It is the kind --no-connect records.
+func configuredKind(t providers.Target) string {
+	if k, ok := guard.RequiredKind(t); ok {
+		return string(k)
 	}
 	return string(providers.KindUnknown)
+}
+
+// declaredKindText names the kind gate records without logging in, for the guard's detail.
+func declaredKindText(kind string) string {
+	if kind == string(providers.KindUnknown) {
+		return "kind unknown (no tier rule and no targets.<name>.kind)"
+	}
+	return "declared kind " + kind
 }
 
 // ciFacts sets the ci.* facts from the CI context and, when useAPI is set and the CI gave a

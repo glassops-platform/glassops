@@ -20,6 +20,9 @@ const (
 	TargetTier = "target.tier"
 	TargetID   = "target.id"
 	TargetKind = "target.kind"
+	// TargetKindSource is "declared" when gate did not log in and target.kind comes from the
+	// config. It is absent when the guard observed the kind.
+	TargetKindSource = "target.kind_source"
 
 	ChangePlanSHA256       = "change.plan_sha256"
 	ChangeEmpty            = "change.empty"

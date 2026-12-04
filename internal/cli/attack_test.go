@@ -811,6 +811,90 @@ func TestRTGuardTargetWithoutID(t *testing.T) {
 	}
 }
 
+// B-018: a target's declared kind. Under --no-connect the PERMIT records it and marks it
+// declared. With a login the guard requires it.
+
+const rtDrillTarget = `  drill:
+    id: 00D000000000005AAA
+    tier: drill
+    kind: scratch
+    auth: { method: sfdx-url, url: $SF_DRILL_AUTH_URL }
+`
+
+func rtGuardCheck(t *testing.T, p permit.Permit) policy.Result {
+	t.Helper()
+	for _, c := range p.Checks {
+		if c.Rule == "guard" {
+			return c
+		}
+	}
+	t.Fatal("no guard check in the PERMIT")
+	return policy.Result{}
+}
+
+func TestRTDeclaredKindUnderNoConnect(t *testing.T) {
+	e := rtNew(t, strings.Replace(rtConfig, "policy:\n", rtDrillTarget+"policy:\n", 1))
+	e.gate(t, exitcode.OK, "--target", "drill", "--no-connect")
+	p := e.readPermit(t)
+	if p.Target.Kind != "scratch" || p.Target.KindSource != permit.KindDeclared {
+		t.Fatalf("target kind %q source %q, want scratch declared", p.Target.Kind, p.Target.KindSource)
+	}
+	if g := rtGuardCheck(t, p); g.Outcome != policy.Skipped || !strings.Contains(g.Detail, "declared kind scratch") {
+		t.Fatalf("guard check %+v", g)
+	}
+}
+
+func TestRTKindSourceUnderNoConnect(t *testing.T) {
+	// A tier with no kind rule and no declared kind stays unknown, with no source.
+	e := rtNew(t, rtConfig)
+	e.gate(t, exitcode.OK, "--target", "qa", "--no-connect")
+	p := e.readPermit(t)
+	if p.Target.Kind != "unknown" || p.Target.KindSource != "" {
+		t.Fatalf("qa: target kind %q source %q, want unknown and no source", p.Target.Kind, p.Target.KindSource)
+	}
+	if g := rtGuardCheck(t, p); !strings.Contains(g.Detail, "kind unknown") {
+		t.Fatalf("qa guard detail %q", g.Detail)
+	}
+	// The prod tier's own rule is a declared kind too.
+	e2 := rtNew(t, rtConfig)
+	e2.gate(t, exitcode.OK, "--target", "prod", "--no-connect")
+	p2 := e2.readPermit(t)
+	if p2.Target.Kind != "production" || p2.Target.KindSource != permit.KindDeclared {
+		t.Fatalf("prod: target kind %q source %q, want production declared", p2.Target.Kind, p2.Target.KindSource)
+	}
+}
+
+func TestRTDeclaredKindCheckedOnConnect(t *testing.T) {
+	cfg := strings.Replace(rtConfig, "policy:\n", rtDrillTarget+"policy:\n", 1)
+
+	// The fake reports a sandbox for tier drill, so the declared scratch kind refuses it.
+	e := rtNew(t, cfg)
+	e.gate(t, exitcode.Error, "--target", "drill")
+	p := e.readPermit(t)
+	if p.Allow {
+		t.Fatal("gate allowed a drill target that is not the declared kind")
+	}
+	if g := rtGuardCheck(t, p); g.Outcome != policy.Fail || !strings.Contains(g.Detail, "declares kind scratch") {
+		t.Fatalf("guard check %+v", g)
+	}
+
+	// Reporting a scratch org passes, and the kind is observed, so no source is recorded.
+	e2 := rtNew(t, cfg)
+	e2.report = func(tg providers.Target) (providers.TargetInfo, error) {
+		return providers.TargetInfo{ID: tg.ID, Kind: providers.KindScratch, Facts: map[string]any{}}, nil
+	}
+	e2.gate(t, exitcode.OK, "--target", "drill")
+	p2 := e2.readPermit(t)
+	if p2.Target.Kind != "scratch" || p2.Target.KindSource != "" {
+		t.Fatalf("target kind %q source %q, want scratch observed", p2.Target.Kind, p2.Target.KindSource)
+	}
+	for _, c := range p2.Checks {
+		if c.Rule == "ephemeral" {
+			t.Fatal("tier drill on a scratch org got the automatic ephemeral PERMIT")
+		}
+	}
+}
+
 // Attack 8: other paths found reading the code.
 
 func TestRTStalePermitIsRemovedByAFailedGate(t *testing.T) {

@@ -44,7 +44,22 @@ func Check(want providers.Target, got providers.TargetInfo, canon func(string) s
 	if need, ok := kindFor(want.Tier); ok && got.Kind != need {
 		return mismatch(fmt.Sprintf("tier %s needs a %s target, this one is %s", want.Tier, need, got.Kind))
 	}
+	if want.DeclaredKind != "" && got.Kind != want.DeclaredKind {
+		return mismatch(fmt.Sprintf("the config declares kind %s, this one is %s", want.DeclaredKind, got.Kind))
+	}
 	return nil
+}
+
+// RequiredKind is the kind a target must be: its tier's rule if the tier has one, otherwise
+// the kind its config declares. ok is false when neither says.
+func RequiredKind(t providers.Target) (providers.Kind, bool) {
+	if k, ok := kindFor(t.Tier); ok {
+		return k, true
+	}
+	if t.DeclaredKind != "" {
+		return t.DeclaredKind, true
+	}
+	return "", false
 }
 
 // kindFor returns the kind a tier requires, if it has a rule.
