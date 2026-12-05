@@ -28,6 +28,8 @@ func (g *GitHub) Context() Context {
 		Event: g.env("GITHUB_EVENT_NAME"),
 		Actor: g.env("GITHUB_ACTOR"),
 		RunID: g.env("GITHUB_RUN_ID"),
+		// A re-run keeps GITHUB_RUN_ID and counts up GITHUB_RUN_ATTEMPT.
+		RunAttempt: g.env("GITHUB_RUN_ATTEMPT"),
 		// GITHUB_BASE_REF is set only on pull request events.
 		BaseRef:         g.env("GITHUB_BASE_REF"),
 		TriggeringActor: g.env("GITHUB_TRIGGERING_ACTOR"),

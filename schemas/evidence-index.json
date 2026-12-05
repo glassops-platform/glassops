@@ -20,7 +20,8 @@
         "repository": { "type": "string" },
         "ref": { "type": "string" },
         "event": { "type": "string" },
-        "run_id": { "type": "string" }
+        "run_id": { "type": "string" },
+        "run_attempt": { "type": "string" }
       }
     },
     "commit": { "type": "string" },

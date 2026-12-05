@@ -244,16 +244,26 @@ func TestPackSigstorePermitGetsPayloadAndBundle(t *testing.T) {
 	}
 }
 
-func TestPackSigstoreSignatureThatIsNotBase64IsAnError(t *testing.T) {
-	f := newFixture(t)
-	f.permit(t, func(p *permit.Permit) {
-		p.Signature = permit.Signature{Alg: permit.SigstoreAlgorithm, Value: "not base64 !"}
-	})
-	if _, err := Pack(f.options()); err == nil || !strings.Contains(err.Error(), "base64") {
-		t.Fatalf("err %v", err)
-	}
-	if _, err := os.Stat(f.out); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a failed pack must write nothing")
+// A Sigstore PERMIT whose signature holds no bundle is still the run's decision, so it is
+// packed, and the index says there is nothing to check it with.
+func TestPackSigstorePermitWithNoBundle(t *testing.T) {
+	for name, value := range map[string]string{"not base64": "not base64 !", "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.permit(t, func(p *permit.Permit) {
+				p.Signature = permit.Signature{Alg: permit.SigstoreAlgorithm, Value: value}
+			})
+			if _, err := Pack(f.options()); err != nil {
+				t.Fatal(err)
+			}
+			idx := readIndex(t, f.out)
+			if strings.Join(names(idx), " ") != "permit.json" || idx.Decision != DecisionAllow {
+				t.Fatalf("files %v decision %q", names(idx), idx.Decision)
+			}
+			if len(idx.Skipped) != 1 || idx.Skipped[0].Name != BundleFile || !strings.Contains(idx.Skipped[0].Reason, "no bundle") {
+				t.Fatalf("skipped %+v", idx.Skipped)
+			}
+		})
 	}
 }
 
@@ -408,14 +418,82 @@ func TestPackListsWhatItLeftOut(t *testing.T) {
 	}
 }
 
-func TestPackRefusesAnUnreadablePermit(t *testing.T) {
+// An unreadable PERMIT must not cost the run its step results: they are the evidence left.
+func TestPackUnreadablePermitStillPacksTheResults(t *testing.T) {
+	for name, content := range map[string]string{
+		"unknown field": `{"schema":"glassops.permit/v1","unknown":1}`,
+		"truncated":     `{"schema":"glassops.permit/v1","id":"p`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.result(t, "gate", run.StatusFail, t0)
+			if err := os.MkdirAll(filepath.Dir(f.permitPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f.permitPath, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Pack(f.options()); err != nil {
+				t.Fatal(err)
+			}
+			idx := readIndex(t, f.out)
+			if strings.Join(names(idx), " ") != "gate.json" || idx.Decision != DecisionNone || idx.Status != "fail" {
+				t.Fatalf("files %v decision %q status %q", names(idx), idx.Decision, idx.Status)
+			}
+			if len(idx.Skipped) != 1 || idx.Skipped[0].Name != "permit.json" || !strings.Contains(idx.Skipped[0].Reason, "not a readable PERMIT") {
+				t.Fatalf("skipped %+v", idx.Skipped)
+			}
+		})
+	}
+}
+
+// A folder name with glob characters is a plain name.
+func TestPackResultsInAFolderNamedLikeAPattern(t *testing.T) {
 	f := newFixture(t)
-	f.result(t, "gate", run.StatusPass, t0)
-	if err := os.WriteFile(f.permitPath, []byte(`{"schema":"glassops.permit/v1","unknown":1}`), 0o644); err != nil {
+	f.results = filepath.Join(f.dir, "p1[1]", "results")
+	f.result(t, "plan", run.StatusPass, t0)
+	if _, err := Pack(f.options()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Pack(f.options()); err == nil || !strings.Contains(err.Error(), "PERMIT cannot be read") {
-		t.Fatalf("err %v", err)
+	if idx := readIndex(t, f.out); strings.Join(names(idx), " ") != "plan.json" {
+		t.Fatalf("files %v", names(idx))
+	}
+}
+
+// The folder appears whole or not at all, and no working folder is left beside it.
+func TestPackLeavesNoWorkingFolder(t *testing.T) {
+	f := newFixture(t)
+	f.result(t, "gate", run.StatusPass, t0)
+	if _, err := Pack(f.options()); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(f.out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(f.out) {
+		var got []string
+		for _, e := range entries {
+			got = append(got, e.Name())
+		}
+		t.Fatalf("beside the evidence folder: %v", got)
+	}
+}
+
+// A write that fails removes its working folder, so the same command can run again.
+func TestPackFailedWriteLeavesNothing(t *testing.T) {
+	f := newFixture(t)
+	f.result(t, "gate", run.StatusPass, t0)
+	files := []entry{newEntry("a.json", KindResult, []byte("{}")), newEntry("sub/b.json", KindResult, []byte("{}"))}
+	if err := writeFolder(f.out, files); err == nil {
+		t.Fatal("writing a file in a missing subfolder should fail")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(f.out))
+	if len(entries) != 0 {
+		t.Fatalf("a failed write left %d entries behind", len(entries))
+	}
+	if _, err := Pack(f.options()); err != nil {
+		t.Fatalf("a retry after the failure: %v", err)
 	}
 }
 

@@ -99,10 +99,9 @@ func TestEvidencePackErrorsExitTwo(t *testing.T) {
 			seedResult(t, h, "gate", run.StatusPass)
 			h.write(t, "full/old.json", "{}")
 		}, []string{"--out", "full"}, "not empty"},
-		{"unreadable permit", func(t *testing.T, h *harness) {
-			seedResult(t, h, "gate", run.StatusPass)
+		{"only an unreadable permit", func(t *testing.T, h *harness) {
 			h.write(t, ".glassops/permit.json", "{not json")
-		}, nil, "PERMIT cannot be read"},
+		}, nil, "no readable PERMIT"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,5 +162,39 @@ func TestEvidencePackAsAnAlwaysPipelineStep(t *testing.T) {
 	sort.Strings(files)
 	if strings.Join(files, " ") != "exec.1.json plan.json" || idx.Status != "fail" || idx.Decision != evidence.DecisionNone {
 		t.Fatalf("index files %v, status %q, decision %q", files, idx.Status, idx.Decision)
+	}
+}
+
+// A re-run keeps GITHUB_RUN_ID, so each later attempt gets its own folder and the attempts never
+// mix. The first attempt keeps the plain run id.
+func TestEvidencePackReRunGetsItsOwnFolder(t *testing.T) {
+	for attempt, want := range map[string]string{"1": "555", "2": "555-2", "": "555"} {
+		t.Run("attempt "+attempt, func(t *testing.T) {
+			h := newHarness(t)
+			seedResult(t, h, "gate", run.StatusPass)
+			h.env["GITHUB_ACTIONS"] = "true"
+			h.env["GITHUB_RUN_ID"] = "555"
+			h.env["GITHUB_RUN_ATTEMPT"] = attempt
+			if code := Execute(h.app, []string{"evidence", "pack", "--dir", h.dir, "--ci", "github"}); code != exitcode.OK {
+				t.Fatalf("exit %d\n%s", code, h.out)
+			}
+			idx := readEvidenceIndex(t, filepath.Join(h.dir, ".glassops", "evidence", want))
+			if idx.Run != want || idx.CI.RunID != "555" || idx.CI.RunAttempt != attempt {
+				t.Fatalf("index run %q ci %+v", idx.Run, idx.CI)
+			}
+		})
+	}
+}
+
+// An unreadable PERMIT warns, and the step results are still packed.
+func TestEvidencePackUnreadablePermitWarns(t *testing.T) {
+	h := newHarness(t)
+	seedResult(t, h, "gate", run.StatusFail)
+	h.write(t, ".glassops/permit.json", "{not json")
+	if code := h.exec("evidence", "pack"); code != exitcode.OK {
+		t.Fatalf("exit %d\n%s", code, h.out)
+	}
+	if !strings.Contains(h.out.String(), "left out permit.json: it is not a readable PERMIT") {
+		t.Fatalf("no warning:\n%s", h.out)
 	}
 }

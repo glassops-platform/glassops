@@ -26,7 +26,9 @@ pipelines:
       when: always
 ```
 
-The folder is `.glassops/evidence/<run>/`. `<run>` is the CI's run id (`GITHUB_RUN_ID`, `BITBUCKET_BUILD_NUMBER` or `CI_PIPELINE_ID`), or `local-<UTC time>` on a laptop. Set it with `--run`, or the whole folder with `--out`. See [`glassops evidence pack`](../reference/cli.md#glassops-evidence-pack) for every flag and exit code.
+The folder is `.glassops/evidence/<run>/`. `<run>` is the CI's run id (`GITHUB_RUN_ID`, `BITBUCKET_BUILD_NUMBER` or `CI_PIPELINE_ID`), or `local-<UTC time>` on a laptop. A GitHub re-run keeps its run id, so a second or later attempt gets `<run id>-<attempt>`, such as `123-2`, and never mixes with the first. Set the name with `--run`, or the whole folder with `--out`. See [`glassops evidence pack`](../reference/cli.md#glassops-evidence-pack) for every flag and exit code.
+
+**One PERMIT per pack.** The pack takes the PERMIT at `.glassops/permit.json`, or the file `--permit` names. Every `gate` writes that same file, so in a pipeline that runs `gate` twice, for example a deploy and then `gate --ops`, the folder holds the last one. Run `evidence pack` after each `gate` with its own `--out` to keep both.
 
 ---
 
@@ -40,17 +42,21 @@ The folder is `.glassops/evidence/<run>/`. `<run>` is the CI's run id (`GITHUB_R
 | `<step>.json` | For each step result in the results directory | The step's result, unchanged, such as `validate.json`, `gate.json`, `deploy.json`, `verify.json` and `exec.1.json` |
 | `index.json` | Always | What the folder holds, described by [`schemas/evidence-index.json`](https://github.com/glassops-platform/glassops/blob/main/schemas/evidence-index.json) |
 
-`index.json` records the run, the CI, the commit, the target's name, tier and kind, the decision (`allow`, `deny` or `none` when the run wrote no PERMIT), a summary of the PERMIT, the worst step status, and the name, size and sha256 of every file. A file in the results directory that the pack did not copy, such as one that is not valid JSON, is listed under `skipped` with the reason. `index.json` is written last, so a folder that has one is complete.
+Only JSON step results are copied. SARIF and JUnit files in the results directory are not.
 
-A PERMIT left behind by an earlier run is not this run's evidence. When the PERMIT is for another commit, or was issued before the run's first step started, the pack leaves it out, lists it under `skipped` and records the decision as `none`.
+`index.json` records the run, the CI, the commit, the target's name, tier and kind, the decision (`allow`, `deny` or `none` when there is no PERMIT of this run), a summary of the PERMIT, the worst step status, and the name, size and sha256 of every file. A file the pack did not copy is listed under `skipped` with the reason, for example a result that is not valid JSON.
 
-**The PERMIT holds the target's org Id** in `target.id`. The pack copies the PERMIT as signed, because changing any byte would break the signature. If you publish the folder, the org Id is public. An org Id is an identifier, not a credential. `index.json` does not repeat it.
+The folder is written whole or not at all. The pack writes every file into a working folder beside it and renames that folder at the end, so a folder at the final path always holds every file the index lists.
+
+Some PERMITs are not this run's evidence. A PERMIT for another commit, or one issued before the run's first step started, was left behind by an earlier run. A PERMIT that cannot be read is not evidence of anything. In each case the pack leaves it out, lists it under `skipped`, records the decision as `none` and still packs the step results.
+
+**Org Ids are in the evidence.** The PERMIT holds the target's org Id in `target.id`. The pack copies it as signed, because changing any byte would break the signature. Step results are copied unchanged too. `describe.json` records the org Id the login reached, and a failed guard check names both the org Id it expected and the one it reached. If you publish the folder, those org Ids are public. An org Id is an identifier, not a credential. `index.json` does not repeat any of them.
 
 ---
 
 ## Publish to a GitHub release
 
-This keeps every run's files as assets of one prerelease, named `<run>-<file>` so the runs do not collide. The job needs `contents: write`.
+This keeps every run's files as assets of one prerelease, named `<run>-<file>` so the runs do not collide. The job needs `contents: write`. A release holds a limited number of assets, so start a new release when it fills up.
 
 ### In your own workflow
 
@@ -62,20 +68,23 @@ Add this step after `glassops run deploy`:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          dir=".glassops/evidence/${GITHUB_RUN_ID}"
-          if [ ! -f "$dir/index.json" ]; then
-            echo "No evidence folder, nothing to publish"
-            exit 0
-          fi
-          mkdir -p evidence-upload
-          for f in "$dir"/*; do
-            cp "$f" "evidence-upload/${GITHUB_RUN_ID}-$(basename "$f")"
-          done
           gh release view governance-evidence >/dev/null 2>&1 ||
             gh release create governance-evidence --prerelease \
-              --title "Governance evidence" --notes "Evidence from governed runs."
-          gh release upload governance-evidence evidence-upload/* --clobber
+              --title "Governance evidence" --notes "Evidence from governed runs." ||
+            gh release view governance-evidence >/dev/null
+          for index in .glassops/evidence/*/index.json; do
+            [ -f "$index" ] || continue
+            dir=$(dirname "$index")
+            run=$(basename "$dir")
+            rm -rf evidence-upload && mkdir evidence-upload
+            for f in "$dir"/*; do
+              cp "$f" "evidence-upload/${run}-$(basename "$f")"
+            done
+            gh release upload governance-evidence evidence-upload/* --clobber
+          done
 ```
+
+The second `gh release view` covers two runs that both try to create the release at once. The loop does nothing when there is no evidence folder.
 
 ### With the reusable deploy workflow
 
@@ -92,34 +101,34 @@ Add this step after `glassops run deploy`:
       - uses: actions/download-artifact@v8
         with:
           name: glassops-deploy-evidence
-          path: evidence
+          path: downloaded
       - name: Publish the evidence
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          dir="evidence/evidence/${GITHUB_RUN_ID}"
-          if [ ! -f "$dir/index.json" ]; then
-            echo "No evidence folder, nothing to publish"
-            exit 0
-          fi
-          mkdir -p evidence-upload
-          for f in "$dir"/*; do
-            cp "$f" "evidence-upload/${GITHUB_RUN_ID}-$(basename "$f")"
-          done
           gh release view governance-evidence >/dev/null 2>&1 ||
             gh release create governance-evidence --prerelease \
-              --title "Governance evidence" --notes "Evidence from governed runs."
-          gh release upload governance-evidence evidence-upload/* --clobber
+              --title "Governance evidence" --notes "Evidence from governed runs." ||
+            gh release view governance-evidence >/dev/null
+          find downloaded -path '*/evidence/*/index.json' | while read -r index; do
+            dir=$(dirname "$index")
+            run=$(basename "$dir")
+            rm -rf evidence-upload && mkdir evidence-upload
+            for f in "$dir"/*; do
+              cp "$f" "evidence-upload/${run}-$(basename "$f")"
+            done
+            gh release upload governance-evidence evidence-upload/* --clobber
+          done
 ```
 
-Both jobs run in the same workflow run, so `GITHUB_RUN_ID` names the same folder.
+`find` locates the folder wherever the artifact puts it, so the step does not depend on how deep the download is.
 
 ---
 
 ## Check a Sigstore PERMIT without GlassOps
 
-With [Sigstore signing](../reference/sigstore-signing.md), anyone can check a published PERMIT with `cosign` alone. Name the identity, issuer and repository you expect to have signed it:
+With [Sigstore signing](../reference/sigstore-signing.md), anyone can check a published PERMIT with `cosign` alone. The GlassOps images sign with `cosign` v2.5.3, so check with `cosign` v2. Name the identity, issuer and repository you expect to have signed it:
 
 ```sh
 cosign verify-blob \
@@ -129,6 +138,8 @@ cosign verify-blob \
   --certificate-github-workflow-repository acme/sf-app \
   permit.payload.json
 ```
+
+The identity is the workflow that ran `gate`. When `gate` ran in the reusable `glassops-deploy.yml`, the identity is that workflow, `https://github.com/glassops-platform/glassops/.github/workflows/glassops-deploy.yml@<full ref>`, such as `@refs/tags/v1`. Every repository that calls it shares that identity, so `--certificate-github-workflow-repository` with your own repository is what ties the signature to your runs. See [Identity and the repository pin](../reference/sigstore-signing.md#identity-and-the-repository-pin).
 
 `Verified OK` means that workflow, in that repository, signed exactly those bytes, and that the signature is in the public transparency log. The payload is the whole PERMIT except the signature value, so read the decision, the target, the commit and the checks from it.
 

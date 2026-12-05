@@ -258,15 +258,15 @@ Copies the run's evidence into one folder: the PERMIT byte for byte, every step 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--out` | `<dir>/.glassops/evidence/<run>` | Evidence folder. It must not exist or must be empty |
-| `--run` | The CI run id, or `local-<UTC time>` | Run name in the index and the default folder. Letters, digits, dot, dash and underscore only |
-| `--permit` | `<dir>/.glassops/permit.json` | PERMIT file. A missing file means the run wrote no PERMIT, and the decision is `none` |
+| `--run` | The CI run id, with `-<attempt>` for a second or later GitHub attempt, or `local-<UTC time>` | Run name in the index and the default folder. It starts with a letter or digit, holds only letters, digits, dot, dash and underscore, and is at most 128 characters |
+| `--permit` | `<dir>/.glassops/permit.json` | PERMIT file. A missing file means the run wrote no PERMIT, and the decision is `none`. Every `gate` writes the default file, so a pipeline with two `gate` steps packs the last one unless each gets its own pack |
 
-It reads only the results directory and the PERMIT. It never logs in and needs no key. A PERMIT for another commit, or issued before the run's first step started, is left behind by an earlier run, so it is left out and listed under `skipped` in the index. So is any file in the results directory that is not a step result, and each one gets a warning annotation. An exec command's own result file is left out without a warning, as `report` does. `evidence pack` writes no result file of its own. On GitHub it sets the step output `evidence` to the folder.
+It reads only the results directory and the PERMIT. It never logs in and needs no key. A PERMIT that cannot be read, is for another commit, or was issued before the run's first step started is left out and listed under `skipped` in the index, and the step results are still packed. So is any JSON file in the results directory that is not a step result, and each one gets a warning annotation. SARIF and JUnit files are not copied. The folder is written in a working folder beside it and renamed at the end, so it appears whole or not at all. An exec command's own result file is left out without a warning, as `report` does. `evidence pack` writes no result file of its own. On GitHub it sets the step output `evidence` to the folder.
 
 | Exit | When |
 |---|---|
 | `0` | The folder is written, whatever the run decided |
-| `2` | There is no step result and no PERMIT, the PERMIT cannot be read, the folder already holds files, the run name is not allowed, or a file cannot be written |
+| `2` | There is no step result and no readable PERMIT, the folder already holds files, the run name is not allowed, or a file cannot be written |
 
 ### `glassops env create`
 

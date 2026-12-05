@@ -40,7 +40,7 @@ func newEvidencePackCommand(app *App, g *globals) *cobra.Command {
 			"when: always. It only reads, never logs in and writes no result of its own. Uploading\n" +
 			"the folder is left to the CI.\n" +
 			"It exits 0 when the folder is written, whatever the run decided, and 2 when there is\n" +
-			"nothing to pack, the PERMIT cannot be read, or the folder already holds files.",
+			"nothing to pack or the folder already holds files.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.evidencePack(g, o)
@@ -48,7 +48,7 @@ func newEvidencePackCommand(app *App, g *globals) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.outDir, "out", "", "evidence folder (default <dir>/.glassops/evidence/<run>)")
-	f.StringVar(&o.runName, "run", "", "run name in the index and the default folder (default the CI run id, or local-<UTC time>)")
+	f.StringVar(&o.runName, "run", "", "run name in the index and the default folder (default the CI run id, with -<attempt> after a re-run, or local-<UTC time>)")
 	f.StringVar(&o.permitPath, "permit", "", "PERMIT file (default <dir>/.glassops/permit.json)")
 	return cmd
 }
@@ -64,8 +64,13 @@ func (app *App) evidencePack(g *globals, o *evidencePackOptions) error {
 	}
 	cx := c.Context()
 	name := o.runName
-	if name == "" {
+	if name == "" && cx.RunID != "" {
+		// A re-run keeps the run id, so a later attempt gets its own folder and its files never
+		// mix with the first attempt's.
 		name = cx.RunID
+		if cx.RunAttempt != "" && cx.RunAttempt != "1" {
+			name += "-" + cx.RunAttempt
+		}
 	}
 	if name == "" {
 		name = "local-" + app.Now().UTC().Format("20060102T150405Z")
@@ -89,6 +94,7 @@ func (app *App) evidencePack(g *globals, o *evidencePackOptions) error {
 			Ref:        cx.Ref,
 			Event:      cx.Event,
 			RunID:      cx.RunID,
+			RunAttempt: cx.RunAttempt,
 		},
 		Commit:  cx.SHA,
 		Version: app.Version,
@@ -96,7 +102,7 @@ func (app *App) evidencePack(g *globals, o *evidencePackOptions) error {
 	})
 	if err != nil {
 		if errors.Is(err, evidence.ErrNothing) {
-			return fail(fmt.Errorf("no results in %s and no PERMIT, so there is nothing to pack", g.results()))
+			return fail(fmt.Errorf("no results in %s and no readable PERMIT, so there is nothing to pack", g.results()))
 		}
 		return fail(err)
 	}

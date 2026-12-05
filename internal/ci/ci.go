@@ -23,6 +23,8 @@ type Context struct {
 	PRNumber string
 	BaseRef  string // pull request base branch, empty outside a pull request
 	RunID    string
+	// RunAttempt is the attempt of a re-run run, "1" for the first, or "" when the CI has none.
+	RunAttempt string
 	// TriggeringActor is who started this run attempt. On a re-run it can differ from Actor.
 	TriggeringActor string
 	// PRAuthor, Labels and Approvals are approval evidence. Context only carries them. A

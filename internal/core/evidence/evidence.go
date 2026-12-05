@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/glassops-platform/glassops/internal/core/permit"
@@ -78,6 +79,7 @@ type CI struct {
 	Ref        string `json:"ref,omitempty"`
 	Event      string `json:"event,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
+	RunAttempt string `json:"run_attempt,omitempty"`
 }
 
 // Target names the target the run was for. The org Id is not repeated here. It stays in the
@@ -222,23 +224,57 @@ func Pack(o Options) (*Index, error) {
 		seen[e.file.Name] = true
 	}
 
-	if err := os.MkdirAll(o.OutDir, 0o755); err != nil {
-		return nil, fmt.Errorf("evidence: create %s: %w", o.OutDir, err)
-	}
 	for _, e := range all {
-		if err := os.WriteFile(filepath.Join(o.OutDir, e.file.Name), e.data, 0o644); err != nil {
-			return nil, fmt.Errorf("evidence: write %s: %w", e.file.Name, err)
-		}
 		idx.Files = append(idx.Files, e.file)
 	}
 	data, err := json.MarshalIndent(idx, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("evidence: encode the index: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(o.OutDir, IndexFile), append(data, '\n'), 0o644); err != nil {
-		return nil, fmt.Errorf("evidence: write the index: %w", err)
+	all = append(all, entry{file: File{Name: IndexFile}, data: append(data, '\n')})
+	if err := writeFolder(o.OutDir, all); err != nil {
+		return nil, err
 	}
 	return idx, nil
+}
+
+// writeFolder writes every file into a new folder next to dir and then renames it to dir, so
+// dir either stays as it was or holds every file. A failed write removes the new folder, so a
+// retry is not refused as "not empty". dir is empty or missing, which Pack checked.
+func writeFolder(dir string, files []entry) error {
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return fmt.Errorf("evidence: create %s: %w", parent, err)
+	}
+	tmp, err := os.MkdirTemp(parent, "."+filepath.Base(dir)+".tmp-")
+	if err != nil {
+		return fmt.Errorf("evidence: create a folder in %s: %w", parent, err)
+	}
+	done := false
+	defer func() {
+		if !done {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
+	// MkdirTemp makes the folder readable by its owner only. Evidence is for others to read.
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return fmt.Errorf("evidence: %w", err)
+	}
+	for _, e := range files {
+		if err := os.WriteFile(filepath.Join(tmp, e.file.Name), e.data, 0o644); err != nil {
+			return fmt.Errorf("evidence: write %s: %w", e.file.Name, err)
+		}
+	}
+	// An empty dir is in the way of the rename on Windows. os.Remove never removes a folder
+	// that holds files.
+	if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("evidence: %w", err)
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		return fmt.Errorf("evidence: move the evidence into %s: %w", dir, err)
+	}
+	done = true
+	return nil
 }
 
 // checkEmpty refuses an output folder that already holds anything, so a pack never mixes the
@@ -261,17 +297,19 @@ func checkEmpty(dir string) error {
 // for a Sigstore PERMIT the signed payload and the bundle as well. A PERMIT left by an earlier
 // run is not this run's evidence. One for another commit, or issued before this run's first
 // step started, is listed as skipped and returns no files. first is zero when there are no
-// results to compare with.
+// results to compare with. A PERMIT that cannot be read is listed as skipped too, so the step
+// results of a broken run are still packed.
 func packPermit(path string, idx *Index, first time.Time) ([]entry, error) {
+	name := filepath.Base(path)
 	p, err := permit.Read(path)
 	if err != nil {
-		return nil, fmt.Errorf("evidence: the PERMIT cannot be read: %w", err)
+		idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: "it is not a readable PERMIT: " + strings.TrimPrefix(err.Error(), "permit: ")})
+		return nil, nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("evidence: read the PERMIT: %w", err)
 	}
-	name := filepath.Base(path)
 	if idx.Commit != "" && p.Commit != idx.Commit {
 		idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: fmt.Sprintf("the PERMIT is for commit %s, not this run's commit %s, so an earlier run left it", p.Commit, idx.Commit)})
 		return nil, nil
@@ -303,8 +341,11 @@ func packPermit(path string, idx *Index, first time.Time) ([]entry, error) {
 		return out, nil
 	}
 	bundle, err := base64.StdEncoding.DecodeString(p.Signature.Value)
-	if err != nil {
-		return nil, errors.New("evidence: the PERMIT's Sigstore signature is not valid base64")
+	if err != nil || len(bundle) == 0 {
+		// The PERMIT is still the run's decision. With no bundle there is nothing to check it
+		// with, and the index says so.
+		idx.Skipped = append(idx.Skipped, Skipped{Name: BundleFile, Reason: "the PERMIT's Sigstore signature is empty or not valid base64, so there is no bundle to check it with"})
+		return out, nil
 	}
 	payload, err := permit.Canonical(p)
 	if err != nil {
@@ -317,15 +358,19 @@ func packPermit(path string, idx *Index, first time.Time) ([]entry, error) {
 // command's own result file is left out. Anything else is listed as skipped, so the index
 // shows that it was there.
 func packResults(dir string, idx *Index) ([]entry, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	if err != nil {
+	// ReadDir, not Glob, so a folder name with [ or * in it is not read as a pattern. It
+	// returns the entries sorted by name.
+	dirents, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("evidence: list results: %w", err)
 	}
-	sort.Strings(paths)
 	var out []entry
-	for _, p := range paths {
-		name := filepath.Base(p)
-		data, err := os.ReadFile(p)
+	for _, de := range dirents {
+		name := de.Name()
+		if !de.Type().IsRegular() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: "it cannot be read"})
 			continue
