@@ -2,12 +2,14 @@
 
 [![Docs Governance & Build](https://github.com/glassops-platform/glassops/actions/workflows/docs-governance-deploy.yml/badge.svg)](https://github.com/glassops-platform/glassops/actions/workflows/docs-governance-deploy.yml)
 [![Pages Deployment](https://github.com/glassops-platform/glassops/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/glassops-platform/glassops/actions/workflows/pages/pages-build-deployment)
+[![Release](https://img.shields.io/github/v/release/glassops-platform/glassops)](https://github.com/glassops-platform/glassops/releases/latest)
+[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-GlassOps%20CLI-blue?logo=github)](https://github.com/marketplace/actions/glassops-cli)
 
 > **Governance-first Salesforce DevOps.**
 
 ## Status
 
-GlassOps is a CI-agnostic command line tool that acts as the CI/CD layer for Salesforce delivery, with other platforms possible later. It is written in Go and replaces the older GitHub Action runtime that this repository once held.
+GlassOps is a CI-agnostic command line tool that acts as the CI/CD layer for Salesforce delivery, with other platforms possible later. It is written in Go and ships as release binaries, a container image and a GitHub Action. The action is listed on the GitHub Marketplace as [GlassOps CLI](https://github.com/marketplace/actions/glassops-cli) and runs one `glassops` command in the container. The CLI replaced the older GitHub Action runtime that this repository once held.
 
 The current release is v1.5.0. It adds `glassops evidence pack`, which copies a governed run's PERMIT and step results into one folder with an index, so a CI can archive them or publish them. For a PERMIT signed with Sigstore it also writes the signed bytes and the bundle as files, so anyone can check the signature with `cosign` alone. It also records a person's approval of a run of `schedule_ok` operations in the operations PERMIT, and lets each target declare its kind. v1.4.0 added governed operations: commands declared in `glassops.yaml` that run against a target under their own PERMIT from `gate --ops`, with values bound at gate and run as an argument list with no shell, plus `glassops op`, `glassops setup` and named logins on one target. v1.2.0 let each target choose a full or delta plan, ran pipeline exec steps logged in to a target under the PERMIT, and denied a PERMIT after a failed validate on production. v1.1.0 added opt-in Sigstore signing, Rego rules, a pull request comment and OpenTelemetry export. v1.0.0 was the first final release. All releases are on the [releases page](https://github.com/glassops-platform/glassops/releases). GlassOps has deployed a real Salesforce project to production through its full deploy pipeline: plan, validate, gate, deploy, verify and report, in a protected GitHub environment. [What is in which release](docs/reference/releases-and-licenses.md#what-is-in-which-release) lists every command and feature with the release that first has it.
 
@@ -75,9 +77,37 @@ Teams that:
 
 ## Quick Start
 
-The image to use is `ghcr.io/glassops-platform/glassops:v1`, which follows the latest 1.x release. For a reproducible run, use `ghcr.io/glassops-platform/glassops:1.0.0` or pin the image by digest. To build from a checkout instead, run `go build -o glassops ./cmd/glassops` for the CLI or `docker build -t glassops .` for the container image.
+### On GitHub
 
-On GitHub, [`examples/consumer/`](examples/consumer/) is the smallest working layout. It holds a `glassops.yaml` and two short workflows that call the reusable workflows `glassops-pr.yml` and `glassops-deploy.yml` from this repository. The deploy caller passes `GLASSOPS_PERMIT_KEY` by name, and the value lives only as a secret of the protected `glassops-deploy` environment. See the [GitHub deploy guide](docs/guides/deploy-with-github.md). Or run `glassops init` in a Salesforce DX project to generate a similar setup.
+[`examples/consumer/`](examples/consumer/) is the smallest working layout. It holds a `glassops.yaml` and two short workflows that call the reusable workflows `glassops-pr.yml` and `glassops-deploy.yml` from this repository. The deploy caller passes `GLASSOPS_PERMIT_KEY` by name, and the value lives only as a secret of the protected `glassops-deploy` environment. See the [GitHub deploy guide](docs/guides/deploy-with-github.md). Or run `glassops init` in a Salesforce DX project to generate a similar setup.
+
+For a step that does not fit a pipeline, the [GlassOps CLI action](https://github.com/marketplace/actions/glassops-cli) runs one command in the container:
+
+```yaml
+- uses: glassops-platform/glassops@v1
+  with:
+    command: doctor --auth --target prod
+    env: |
+      SF_JWT_KEY
+      SF_CLIENT_ID
+  env:
+    SF_JWT_KEY: ${{ secrets.SF_JWT_KEY }}
+    SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
+```
+
+| Input | Meaning |
+|---|---|
+| `command` | Required. The `glassops` arguments, such as `run pr` or `gate --target prod`. Split on spaces, with no shell quoting |
+| `image` | The container image to run. Empty means `ghcr.io/glassops-platform/glassops` at the tag the action was referenced by, or `latest` when the reference is a branch or a commit |
+| `env` | Names of environment variables to pass through to the container, one per line. Set the values with `env` on the step |
+| `github-token` | Passed to the container as `GITHUB_TOKEN`. Empty passes none. `gate` needs it |
+| `working-directory` | The directory `glassops` runs in, relative to the workspace. The default is `.` |
+
+The `exit-code` output is the exit code of `glassops`: 0 on pass, 1 on a failed policy or check and 2 on a tool error. `@v1` follows the latest 1.x release. For a reproducible run, pin a release tag such as `@v1.5.0` or a commit SHA, and set `image` to a version tag such as `1.5.0` or to an image digest.
+
+### On any other CI, or on your machine
+
+The image to use is `ghcr.io/glassops-platform/glassops:v1`, which follows the latest 1.x release. For a reproducible run, use `ghcr.io/glassops-platform/glassops:1.5.0` or pin the image by digest. Binaries for Linux, macOS and Windows are on the [releases page](https://github.com/glassops-platform/glassops/releases). To build from a checkout instead, run `go build -o glassops ./cmd/glassops` for the CLI or `docker build -t glassops .` for the container image.
 
 ---
 

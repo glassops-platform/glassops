@@ -88,6 +88,8 @@ Details:
 
 The reusable workflows and the `glassops-platform/glassops` action choose their default image from the tag they were called at. A call to `@v1` runs the image of the current `v1.x.y` release, and `@v1.2.3` runs the image of `v1.2.3`. When the reference is a branch or a commit, the image is `latest`. Pass the `image` input to override this. For a run you must reproduce exactly, pin a full version or an image digest.
 
+The action is listed on the GitHub Marketplace as [GlassOps CLI](https://github.com/marketplace/actions/glassops-cli). The listing was first published with v1.5.0.
+
 ### Tools in the images
 
 Both images, built from this repository, hold two more programs that GlassOps runs as separate commands:
