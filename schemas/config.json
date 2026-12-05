@@ -261,7 +261,12 @@
       "description": "Marks a named login as read only. gate --read proves it from the target. Each list is empty by default.",
       "type": "object",
       "additionalProperties": false,
+      "required": ["inspector"],
       "properties": {
+        "inspector": {
+          "description": "A second login of the same target that holds View Setup. It runs only GlassOps' own queries about this login and reads the API limits. No operation or step may use it.",
+          "$ref": "#/$defs/name"
+        },
         "apex": {
           "description": "The Apex classes the login may run. The PERMIT records the SHA-256 of each body.",
           "type": "array",
