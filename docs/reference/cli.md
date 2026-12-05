@@ -146,6 +146,17 @@ Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then 
 
 Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` or `--ops` was given. With `--ops` there are also `gate.kind` (`operations`), `gate.operations` and, when any operation takes params, `gate.operation_params` (the values by operation and param). The facts document carries `permit.kind` (`deploy` or `operations`) and one `permit.params.<operation>.<param>` fact per value, which a [Rego rule](rego-rules.md) can read.
 
+**`gate --read`.** A mode of `gate` that issues a [read PERMIT](permit-and-rules.md#read-permit) for read-only operations, for a trusted workflow that checks a pull request against production. This feature is not released yet. `glassops gate --read site-export --pr 12 --pr-head <sha> --param reads=artifacts/reads.json` needs a Sigstore policy: with HMAC configured it exits 2 and writes no PERMIT. The operations must be declared with `read: true`, on one target and one login, and `--target` is optional. It cannot be combined with `--ops`, `--plan`, `--deploy-command` or `--exec-command`, and `--no-connect` and an `ephemeral` target are refused, because the proof needs the org.
+
+| Flag | Meaning |
+|---|---|
+| `--read` | The read operations to authorize, comma separated |
+| `--pr` | The pull request number. Required with `--read` |
+| `--pr-head` | The head commit of the pull request that the caller checked. Required with `--read`, and the pull request's head at gate must be this commit |
+| `--param` | A value for a param, as for `--ops`. A `data` param takes the path of the file |
+
+It logs in as the operation's login and as the login's inspector, runs the guard on both, reads the pull request from the CI's API (a fork's pull request needs the fork label), reads the proof about the login as the inspector, and reads the API reserve. A login that is not proven read only, a pull request that is closed or has moved, or a reserve that is reached is exit 1, with the PERMIT written and `allow` false. A usage error, a missing Sigstore policy or a read that fails is exit 2.
+
 ### `glassops permit verify`
 
 Checks a PERMIT without logging in to the target, so any deploy tool can honour it. It checks the key, the signature, that the PERMIT allows, that it has not expired, that its lifetime is sound, and that it matches the target, the commit, the plan, the change set and the config. The order is in [PERMIT and rules](permit-and-rules.md#what-permit-verify-and-deploy-check).
@@ -156,6 +167,7 @@ Checks a PERMIT without logging in to the target, so any deploy tool can honour 
 | `--permit` | `<dir>/.glassops/permit.json` | PERMIT file |
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--deploy-command` | | Provider `exec` only. The command `deploy --` is about to run, as the same JSON array of strings `gate --deploy-command` takes. The PERMIT must bind exactly this command. With any other provider it is an error |
+| `--pr` | | For a read PERMIT only. The pull request number the PERMIT must be for. It is an error for any other PERMIT |
 
 Without `--deploy-command` the command is not checked, as `deploy` without `--` does not check it. With it, a PERMIT that binds no command, or another one, fails (exit 1).
 
@@ -261,7 +273,7 @@ Copies the run's evidence into one folder: the PERMIT byte for byte, every step 
 | `--run` | The CI run id, with `-<attempt>` for a second or later GitHub attempt, or `local-<UTC time>` | Run name in the index and the default folder. It starts with a letter or digit, holds only letters, digits, dot, dash and underscore, and is at most 128 characters |
 | `--permit` | `<dir>/.glassops/permit.json` | PERMIT file. A missing file means the run wrote no PERMIT, and the decision is `none`. Every `gate` writes the default file, so a pipeline with two `gate` steps packs the last one unless each gets its own pack |
 
-It reads only the results directory and the PERMIT. It never logs in and needs no key. A PERMIT that cannot be read, is for another commit, or was issued before the run's first step started is left out and listed under `skipped` in the index, and the step results are still packed. So is any JSON file in the results directory that is not a step result, and each one gets a warning annotation. SARIF and JUnit files are not copied. The folder is written in a working folder beside it and renamed at the end, so it appears whole or not at all. An exec command's own result file is left out without a warning, as `report` does. `evidence pack` writes no result file of its own. On GitHub it sets the step output `evidence` to the folder.
+For a read PERMIT it also copies each `data` param file as `data.<operation>.<param>` when its SHA-256 still matches the PERMIT, and the index has a `read` block with the pull request, the login and the proof summary. A data file that is missing or differs is left out and listed under `skipped`. It reads only the results directory and the PERMIT. It never logs in and needs no key. A PERMIT that cannot be read, is for another commit, or was issued before the run's first step started is left out and listed under `skipped` in the index, and the step results are still packed. So is any JSON file in the results directory that is not a step result, and each one gets a warning annotation. SARIF and JUnit files are not copied. The folder is written in a working folder beside it and renamed at the end, so it appears whole or not at all. An exec command's own result file is left out without a warning, as `report` does. `evidence pack` writes no result file of its own. On GitHub it sets the step output `evidence` to the folder.
 
 | Exit | When |
 |---|---|
@@ -426,6 +438,9 @@ It takes only the global flags `--dir`, `--config`, `--results-dir` and `--ci`. 
 | `0` | The command exited 0 |
 | `1` | The command exited with any other code |
 | `2` | There is no PERMIT, a check refused, or the command could not start, was stopped or was cancelled |
+| `3` | A read operation only. The API reserve was reached, so the command did not start. The result file is still written |
+
+A read operation needs a [read PERMIT](permit-and-rules.md#read-permit) made by [`gate --read`](#glassops-gate), and refuses an operations PERMIT by name. Before it runs the command it logs in as the read login and as the inspector, repeats the read-only proof as the inspector and stops with exit 2 when it differs from the PERMIT's, for example when a listed Apex class changed since gate. It then reads the API reserve as the inspector. Its result holds the checks `read_only` and `reserve`. The inspector never runs the command.
 
 ### `glassops setup`
 
@@ -554,6 +569,7 @@ Results, step outputs, CI annotations and error messages never contain the org's
 | `0` | Pass |
 | `1` | A policy or check failed. The tool itself worked |
 | `2` | A tool or infrastructure error stopped the command, or the command line was invalid |
+| `3` | A read operation was not started because the API reserve was reached. This code is not released yet. A pipeline run ranks it as 2 |
 
 A tool error is printed to stderr as `glassops: <message>` on one line. A line break inside the message is replaced, so output that a CI runner scans for commands cannot start a new line.
 

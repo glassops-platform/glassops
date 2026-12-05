@@ -103,7 +103,7 @@ For a step that does not fit a pipeline, the [GlassOps CLI action](https://githu
 | `github-token` | Passed to the container as `GITHUB_TOKEN`. Empty passes none. `gate` needs it |
 | `working-directory` | The directory `glassops` runs in, relative to the workspace. The default is `.` |
 
-The `exit-code` output is the exit code of `glassops`: 0 on pass, 1 on a failed policy or check and 2 on a tool error. `@v1` follows the latest 1.x release. For a reproducible run, pin a release tag such as `@v1.5.0` or a commit SHA, and set `image` to a version tag such as `1.5.0` or to an image digest.
+The `exit-code` output is the exit code of `glassops`: 0 on pass, 1 on a failed policy or check, 2 on a tool error and 3 when a read operation was not started because the API reserve was reached. `@v1` follows the latest 1.x release. For a reproducible run, pin a release tag such as `@v1.5.0` or a commit SHA, and set `image` to a version tag such as `1.5.0` or to an image digest.
 
 ### On any other CI, or on your machine
 

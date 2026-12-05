@@ -12,7 +12,7 @@ From the project root, with `git`, the Salesforce CLI, `sfdx-git-delta` (`sf plu
 glassops run pr --dry-run   # print the steps, run nothing
 ```
 
-`--dry-run` shows each step, its `when` and the global flags it receives. It writes nothing and removes nothing. A real run writes one result file to `.glassops/results/` per step, plus `run.json` for the whole run. The exit code is the worst of all steps: 0 pass, 1 a check or policy failed, 2 a tool error. Add `.glassops/` to your `.gitignore`: `init` does not, and the directory holds generated plans, PERMITs and results.
+`--dry-run` shows each step, its `when` and the global flags it receives. It writes nothing and removes nothing. A real run writes one result file to `.glassops/results/` per step, plus `run.json` for the whole run. The exit code is the worst of all steps: 0 pass, 1 a check or policy failed, 2 a tool error. A read operation that stops because the API reserve was reached exits 3, which ranks as 2 in a pipeline. Add `.glassops/` to your `.gitignore`: `init` does not, and the directory holds generated plans, PERMITs and results.
 
 **A fresh `init` project does not finish `glassops run pr` on a laptop.** The default `pr` pipeline is written for a pull request in CI, and two things are missing outside one:
 
@@ -114,7 +114,7 @@ pipelines:
 How `run` treats the steps:
 
 - **Empty plan.** After `plan` writes an empty plan, every later step that is not `when: always` is skipped. A pull request that changes no deployable source passes without logging in anywhere. A plan that cannot be read is an error, never an empty plan.
-- **Failure.** A step fails when its exit code is not 0. Later `success` steps are skipped. `failure` and `always` steps still run. The run exits with the worst code.
+- **Failure.** A step fails when its exit code is not 0. Later `success` steps are skipped. `failure` and `always` steps still run. The run exits with the worst code. Code 3, from a read operation stopped by the API reserve, counts as 2.
 - **Exec steps.** An `exec` step runs `sh -c` in the project directory. It gets `GLASSOPS_RESULTS_DIR`, the absolute path of the results directory, so a script can read or add to the results. Any non-zero exit is a fail. A command that cannot start is an error. The result is `exec.<n>.json`, with `n` counting exec steps from 1.
 - **Same flags everywhere.** Every glassops step receives the run's `--dir`, `--config`, `--results-dir` and `--ci`.
 - **Stale results.** A real run first removes `run.json` and the glassops result files left in the results directory by an earlier run, and keeps everything else. A `report` step cannot read an old run as evidence for this one.
