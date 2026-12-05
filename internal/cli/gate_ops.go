@@ -32,7 +32,7 @@ const (
 	opsNoPlanDetail   = "operations PERMIT, no plan"
 	configCommitMech  = "config_commit"
 	gateOpsFlagDetail = "--ops makes an operations PERMIT and reads no plan, so it cannot be combined with --plan, --deploy-command or --exec-command"
-	gateParamDetail   = "--param gives a value to an operation, so it needs --ops"
+	gateParamDetail   = "--param gives a value to an operation, so it needs --ops or --read"
 )
 
 // opsSkip is a rule that is not part of an operations PERMIT. It records a skipped result so the
@@ -184,7 +184,7 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	}
 	res.Facts["gate.operations"] = names
 
-	var missing []string
+	var missing, readOps []string
 	targetName := ""
 	var targets []string
 	for _, n := range names {
@@ -193,12 +193,18 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 			missing = append(missing, n)
 			continue
 		}
+		if op.Read {
+			readOps = append(readOps, n)
+		}
 		if !slices.Contains(targets, op.Target) {
 			targets = append(targets, op.Target)
 		}
 	}
 	if len(missing) > 0 {
 		return stop("ops", fmt.Errorf("operation %s is not declared in glassops.yaml at this commit%s", strings.Join(missing, ", "), knownOperations(cfg)))
+	}
+	if len(readOps) > 0 {
+		return stop("ops", fmt.Errorf("operation %s is a read operation (read: true), which no operations PERMIT can authorize. Run gate --read %s --pr <number> --pr-head <sha> for it", strings.Join(readOps, ", "), strings.Join(readOps, ",")))
 	}
 	if len(targets) > 1 {
 		slices.Sort(targets)

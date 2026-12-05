@@ -246,6 +246,10 @@ type Target struct {
 	// Auth stays the default login. Every login must reach the target's own org Id, because
 	// the guard runs on each. Read one with LoginAuth.
 	Logins map[string]Auth `yaml:"logins,omitempty" json:"logins,omitempty"`
+	// Reserve, when set, is the share or count of daily API requests that must stay left on
+	// the target. A read PERMIT's gate and op refuse below it. A login's own reserve replaces
+	// this one for that login. Nil means no check and no extra call.
+	Reserve *Reserve `yaml:"reserve,omitempty" json:"reserve,omitempty"`
 	// Plan holds what plan does for this target. Use Config.PlanScope to read the scope with
 	// the project default applied.
 	// It is a pointer so a target without it encodes as it did before the field existed.
@@ -291,6 +295,12 @@ type Auth struct {
 	URL         string `yaml:"url,omitempty" json:"url,omitempty"`
 	Token       string `yaml:"token,omitempty" json:"token,omitempty"`
 	InstanceURL string `yaml:"instance_url,omitempty" json:"instance_url,omitempty"`
+	// ReadOnly, on a named login only, says the login must be read only, and lists what it may
+	// have beyond reading records. See ReadOnly. Its presence marks the login read only.
+	ReadOnly *ReadOnly `yaml:"read_only,omitempty" json:"read_only,omitempty"`
+	// Reserve, on a named login only, is the API requests that must stay left when this login
+	// is used. It replaces the target's reserve for the login.
+	Reserve *Reserve `yaml:"reserve,omitempty" json:"reserve,omitempty"`
 }
 
 // Policy holds the rules gate evaluates.
@@ -306,6 +316,8 @@ type Policy struct {
 	Permit PermitSigning `yaml:"permit,omitempty" json:"permit,omitempty"`
 	// Operations holds the settings for an operations PERMIT, made by gate --ops.
 	Operations OperationsPolicy `yaml:"operations,omitempty" json:"operations,omitempty"`
+	// Reads holds the settings for a read PERMIT, made by gate --read.
+	Reads ReadsPolicy `yaml:"reads,omitempty" json:"reads,omitempty"`
 	// Rego adds Rego rules that run after the built-in rules.
 	Rego Rego `yaml:"rego,omitempty" json:"rego,omitempty"`
 }

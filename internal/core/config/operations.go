@@ -29,6 +29,10 @@ type Operation struct {
 	// Writes says the command may change records. It is evidence only, because GlassOps cannot
 	// see what a command does to the org.
 	Writes bool `yaml:"writes,omitempty" json:"writes,omitempty"`
+	// Read marks a read operation. It runs only under a read PERMIT, made by gate --read, and
+	// never under an operations PERMIT. It must name a login that is read only, and its run
+	// must be a list.
+	Read bool `yaml:"read,omitempty" json:"read,omitempty"`
 	// ScheduleOK says the operation may run with no person approving at run time. The reviewed
 	// config on the default branch is its approval.
 	ScheduleOK bool `yaml:"schedule_ok,omitempty" json:"schedule_ok,omitempty"`
@@ -192,6 +196,9 @@ func checkOperations(c *Config) []string {
 		}
 		if _, err := t.LoginAuth(op.Login); err != nil {
 			add("%s.login: target %s: %v", where, op.Target, err)
+		}
+		if op.Read {
+			problems = append(problems, checkReadOperation(where, op, t)...)
 		}
 	}
 

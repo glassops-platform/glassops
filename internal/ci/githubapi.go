@@ -58,6 +58,58 @@ type apiPull struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	State string `json:"state"`
+	Head  struct {
+		SHA  string `json:"sha"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
+	} `json:"head"`
+	Base struct {
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
+	} `json:"base"`
+}
+
+// PullInfo is what a read PERMIT needs to know about a pull request.
+type PullInfo struct {
+	// State is open or closed.
+	State   string
+	HeadSHA string
+	// Fork is true when the head repository is not the base repository. A pull request whose
+	// head repository is gone counts as a fork.
+	Fork   bool
+	Labels []string
+	// HeadRepo is the full name of the head repository, or "" when it is gone.
+	HeadRepo string
+}
+
+// PullInfo reads a pull request from GET /repos/{repo}/pulls/{number}: its state, head commit,
+// whether it comes from a fork and its labels.
+func (a *GitHubAPI) PullInfo(ctx context.Context, repo string, number int) (PullInfo, error) {
+	if !validRepo(repo) {
+		return PullInfo{}, fmt.Errorf("github api: repository %q is not owner/name", repo)
+	}
+	if number <= 0 {
+		return PullInfo{}, fmt.Errorf("github api: pull request number %d is not valid", number)
+	}
+	var p apiPull
+	if _, err := a.get(ctx, "/repos/"+repo+"/pulls/"+strconv.Itoa(number), &p); err != nil {
+		return PullInfo{}, err
+	}
+	info := PullInfo{State: p.State, HeadSHA: p.Head.SHA, Fork: true}
+	if p.Head.Repo != nil && p.Base.Repo != nil && p.Head.Repo.FullName != "" &&
+		strings.EqualFold(p.Head.Repo.FullName, p.Base.Repo.FullName) {
+		info.Fork = false
+	}
+	if p.Head.Repo != nil {
+		info.HeadRepo = p.Head.Repo.FullName
+	}
+	for _, l := range p.Labels {
+		info.Labels = append(info.Labels, l.Name)
+	}
+	return info, nil
 }
 
 // PullForCommit returns the pull request a commit came from, from
@@ -138,31 +190,49 @@ type apiEvent struct {
 // for the label, as long as no later "unlabeled" event removed it. It returns "" when the
 // events do not show the label as added. Reading the events needs the issues: read permission.
 func (a *GitHubAPI) LabelAdder(ctx context.Context, repo string, number int, label string) (string, error) {
+	e, err := a.lastLabelEvent(ctx, repo, number, label)
+	return e.Actor.Login, err
+}
+
+// LabelAddedAt returns when label was last added to issue or pull request number, and false when
+// the events do not show it as added (never added, or removed since). A label removed and added
+// again counts from the later time. Reading the events needs the issues: read permission.
+func (a *GitHubAPI) LabelAddedAt(ctx context.Context, repo string, number int, label string) (time.Time, bool, error) {
+	e, err := a.lastLabelEvent(ctx, repo, number, label)
+	if err != nil || e.ID == 0 {
+		return time.Time{}, false, err
+	}
+	return e.CreatedAt, true, nil
+}
+
+// lastLabelEvent returns the most recent "labeled" event for label that no later "unlabeled"
+// event undid, or the zero event.
+func (a *GitHubAPI) lastLabelEvent(ctx context.Context, repo string, number int, label string) (apiEvent, error) {
 	if !validRepo(repo) {
-		return "", fmt.Errorf("github api: repository %q is not owner/name", repo)
+		return apiEvent{}, fmt.Errorf("github api: repository %q is not owner/name", repo)
 	}
 	if number <= 0 {
-		return "", fmt.Errorf("github api: issue number %d is not valid", number)
+		return apiEvent{}, fmt.Errorf("github api: issue number %d is not valid", number)
 	}
 	path := "/repos/" + repo + "/issues/" + strconv.Itoa(number) + "/events"
 	url := a.baseURL + path + "?per_page=100"
 	var all []apiEvent
 	for page := 0; url != ""; page++ {
 		if page == maxEventPages {
-			return "", fmt.Errorf("github api: GET %s: more than %d pages of events", path, maxEventPages)
+			return apiEvent{}, fmt.Errorf("github api: GET %s: more than %d pages of events", path, maxEventPages)
 		}
 		// The token goes only to the API root it was configured for.
 		if !strings.HasPrefix(url, a.baseURL+"/") {
-			return "", fmt.Errorf("github api: GET %s: the next page is outside the API root", path)
+			return apiEvent{}, fmt.Errorf("github api: GET %s: the next page is outside the API root", path)
 		}
 		var events []apiEvent
 		status, next, err := a.fetch(ctx, url, path, &events)
 		if err != nil {
 			if status == http.StatusForbidden {
 				// GitHub also answers 403 for a rate limit, so the hint says "if".
-				return "", fmt.Errorf("%w. If the token lacks the permission, grant issues: read to the job (permissions: issues: read), because reading who added a label needs it", err)
+				return apiEvent{}, fmt.Errorf("%w. If the token lacks the permission, grant issues: read to the job (permissions: issues: read), because reading who added a label needs it", err)
 			}
-			return "", err
+			return apiEvent{}, err
 		}
 		all = append(all, events...)
 		url = next
@@ -173,19 +243,71 @@ func (a *GitHubAPI) LabelAdder(ctx context.Context, repo string, number int, lab
 		}
 		return all[i].ID < all[j].ID
 	})
-	adder := ""
+	var last apiEvent
 	for _, e := range all {
 		if e.Label.Name != label {
 			continue
 		}
 		switch e.Event {
 		case "labeled":
-			adder = e.Actor.Login
+			last = e
 		case "unlabeled":
-			adder = ""
+			last = apiEvent{}
 		}
 	}
-	return adder, nil
+	return last, nil
+}
+
+// maxRunPages caps how many pages of workflow runs FirstPullRequestRun reads.
+const maxRunPages = 10
+
+// FirstPullRequestRun returns when GitHub first created a pull_request workflow run of this
+// repository for commit headSHA, from GET /repos/{repo}/actions/runs, and false when there is
+// none. The time is set by GitHub, not by the commit's author. Reading runs needs the
+// actions: read permission.
+func (a *GitHubAPI) FirstPullRequestRun(ctx context.Context, repo, headSHA string) (time.Time, bool, error) {
+	if !validRepo(repo) {
+		return time.Time{}, false, fmt.Errorf("github api: repository %q is not owner/name", repo)
+	}
+	if !shaPattern.MatchString(headSHA) {
+		return time.Time{}, false, fmt.Errorf("github api: commit %q is not a SHA", headSHA)
+	}
+	path := "/repos/" + repo + "/actions/runs"
+	url := a.baseURL + path + "?event=pull_request&per_page=100&head_sha=" + strings.ToLower(headSHA)
+	var first time.Time
+	found := false
+	for page := 0; url != ""; page++ {
+		if page == maxRunPages {
+			return time.Time{}, false, fmt.Errorf("github api: GET %s: more than %d pages of runs", path, maxRunPages)
+		}
+		if !strings.HasPrefix(url, a.baseURL+"/") {
+			return time.Time{}, false, fmt.Errorf("github api: GET %s: the next page is outside the API root", path)
+		}
+		var body struct {
+			Runs []struct {
+				CreatedAt time.Time `json:"created_at"`
+				HeadSHA   string    `json:"head_sha"`
+				Event     string    `json:"event"`
+			} `json:"workflow_runs"`
+		}
+		status, next, err := a.fetch(ctx, url, path, &body)
+		if err != nil {
+			if status == http.StatusForbidden {
+				return time.Time{}, false, fmt.Errorf("%w. If the token lacks the permission, grant actions: read to the job (permissions: actions: read), because ordering a label against a push needs it", err)
+			}
+			return time.Time{}, false, err
+		}
+		for _, r := range body.Runs {
+			if !strings.EqualFold(r.HeadSHA, headSHA) || r.Event != "pull_request" || r.CreatedAt.IsZero() {
+				continue
+			}
+			if !found || r.CreatedAt.Before(first) {
+				first, found = r.CreatedAt, true
+			}
+		}
+		url = next
+	}
+	return first, found, nil
 }
 
 // apiApproval is one entry from the run approvals endpoint.

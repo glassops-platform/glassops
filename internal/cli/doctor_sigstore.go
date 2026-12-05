@@ -27,15 +27,33 @@ func init() {
 func doctorSigstore(app *App, cfg *config.Config) []run.Check {
 	deploy := permit.Method(cfg) == config.SigningSigstore
 	ops := len(cfg.Operations) > 0 && cfg.Policy.OperationsSigningMethod() == config.SigningSigstore
-	if !deploy && !ops {
+	reads := cfg.HasReadOperations()
+	if !deploy && !ops && !reads {
 		return nil
 	}
+	if reads && !deploy {
+		// Reads are signed with Sigstore only. Without it, gate --read stops, so say so here.
+		out := []run.Check{{Name: "reads.signing", Status: run.StatusFail,
+			Detail: "read operations are declared, and a read PERMIT is signed with Sigstore only. Set policy.permit.signing: sigstore"}}
+		if !ops {
+			return out
+		}
+		return append(out, doctorSigstoreChecks(app, cfg, false, ops, reads)...)
+	}
+	return doctorSigstoreChecks(app, cfg, deploy, ops, reads)
+}
+
+// doctorSigstoreChecks are the checks for the kinds of PERMIT that use sigstore.
+func doctorSigstoreChecks(app *App, cfg *config.Config, deploy, ops, reads bool) []run.Check {
 	checks := []run.Check{app.cosignCheck(), app.sigstoreCICheck()}
 	if deploy {
 		checks = append(checks, sigstoreIdentityCheck("permit.identity", cfg.Policy.Permit, reusableWorkflowRefs(projectDirOf(cfg))))
 	}
 	if ops {
 		checks = append(checks, sigstoreIdentityCheck("operations.identity", cfg.Policy.OperationsPermit(), nil))
+	}
+	if reads {
+		checks = append(checks, sigstoreIdentityCheck("reads.identity", cfg.Policy.ReadsPermit(), nil))
 	}
 	return append(checks, app.sigstoreRepositoryCheck(cfg.Policy.Permit))
 }

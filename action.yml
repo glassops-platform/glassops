@@ -28,7 +28,7 @@ inputs:
 
 outputs:
   exit-code:
-    description: The exit code of glassops. 0 passed, 1 a policy or check failed, 2 a tool or infrastructure error.
+    description: The exit code of glassops. 0 passed, 1 a policy or check failed, 2 a tool or infrastructure error, 3 a read operation that was not started because the API reserve was reached.
     value: ${{ steps.run.outputs.exit-code }}
 
 runs:

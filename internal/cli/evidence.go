@@ -86,6 +86,7 @@ func (app *App) evidencePack(g *globals, o *evidencePackOptions) error {
 	idx, err := evidence.Pack(evidence.Options{
 		ResultsDir: g.results(),
 		PermitPath: permitPathOf(g, o.permitPath),
+		Dir:        g.dir,
 		OutDir:     out,
 		Run:        name,
 		CI: evidence.CI{

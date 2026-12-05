@@ -72,6 +72,10 @@ Keyless signing writes to the public Rekor transparency log. Each signing record
 
 ---
 
+## Read PERMITs
+
+A [read PERMIT](permit-and-rules.md#read-permit) is signed with Sigstore only. With `policy.permit.signing` set to anything else, `gate --read` exits 2 and writes no PERMIT, because an HMAC key held by a workflow that runs for pull requests would be a bigger exposure than the read it allows. `policy.reads.identity` and `policy.reads.issuer` name the workflow that signs read PERMITs when it differs from the deploy workflow, and `permit verify` pins that identity. This feature is not released yet.
+
 ## Doctor checks
 
 With `policy.permit.signing: sigstore`, or with declared operations signed with Sigstore, `glassops doctor` adds these checks. It adds none when both use HMAC.
@@ -82,6 +86,8 @@ With `policy.permit.signing: sigstore`, or with declared operations signed with 
 | `permit.sigstore` | Fails on Bitbucket Pipelines or GitLab CI. On GitHub Actions it passes when the job can request an OIDC token and fails when it cannot. A pull request job without the token gets a warning only. Off any CI it is skipped, because only verifying works there |
 | `permit.identity` | Passes with a `warning:` detail when the issuer is not the GitHub one, when the identity is not shaped like a GitHub workflow identity, or when your workflows call `glassops-deploy.yml` at a ref the identity does not name |
 | `operations.identity` | The same as `permit.identity`, for the identity operations PERMITs are checked against, when operations are signed with Sigstore. It does not look for the reusable workflow, which deploys only |
+| `reads.identity` | The same as `permit.identity`, for the identity read PERMITs are checked against, when read operations are declared |
+| `reads.signing` | Fails when read operations are declared and `policy.permit.signing` is not `sigstore` |
 | `permit.repository` | Reports the repository that will be pinned and where it came from. It warns when none is known, or when the configured one differs from the running repository |
 
 ---

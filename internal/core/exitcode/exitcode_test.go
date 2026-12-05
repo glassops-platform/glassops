@@ -14,6 +14,9 @@ func TestWorst(t *testing.T) {
 		{[]int{OK, OK}, OK},
 		{[]int{OK, Fail}, Fail},
 		{[]int{Error, Fail, OK}, Error},
+		{[]int{Fail, Reserve, OK}, Reserve},
+		{[]int{Reserve, Error}, Error},
+		{[]int{Error, Reserve}, Error},
 	}
 	for _, tc := range cases {
 		if got := Worst(tc.codes...); got != tc.want {

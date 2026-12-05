@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/glassops-platform/glassops/internal/ci"
+	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/guard"
 	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/pipeline"
@@ -90,7 +91,19 @@ type sessionStep struct {
 type opRun struct {
 	cmd    permit.OperationCommand
 	params map[string]permit.ParamValue
+	// read is true for a read operation, which runs under a read PERMIT. pm is that PERMIT. The
+	// session is then checked again before the command runs, see recheckRead.
+	read bool
+	pm   permit.Permit
+	// argv, when not nil, is the argument list to run in place of cmd.Argv. It differs only in
+	// the paths of private copies of the data files. cleanup removes the copies.
+	argv    []string
+	cleanup func()
 }
+
+// errReserve marks a stop because the API requests left are below the reserve. The command
+// has not run, and the step exits with exitcode.Reserve.
+var errReserve = errors.New("the API reserve is reached")
 
 // revoke ends the session's token so a copy the command made stops working. A failure is a
 // warning: the command has run, and the token still expires on its own.
@@ -209,8 +222,37 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 		as = " as login " + s.Login
 	}
 	res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s%s, tier %s, kind %s", t.Name, as, t.Tier, info.Kind))
+	if op != nil && op.read {
+		// The PERMIT can be minutes old, so what gate proved about the login is proved again, and
+		// the API requests left are read again, right before the command runs.
+		if err := app.recheckRead(ctx, c, proj, t, sess, op.pm, res); err != nil {
+			_ = sess.Close()
+			return nil, err
+		}
+	}
+	if op != nil && len(proj.cfg.Operations[s.Op].DataParams()) > 0 {
+		// The last step before the command: the data files are copied, and the copies are
+		// hashed, so what the command reads is what the PERMIT bound.
+		dop := proj.cfg.Operations[s.Op]
+		paths, cleanup, err := stageDataParams(g.dir, s.Op, dop, op.params)
+		if err != nil {
+			_ = sess.Close()
+			return fail("data", err)
+		}
+		argv, err := dop.CommandWithPaths(permit.Values(op.params), paths)
+		if err != nil {
+			cleanup()
+			_ = sess.Close()
+			return fail("data", err)
+		}
+		op.argv, op.cleanup = argv, cleanup
+		res.AddCheck("data", run.StatusPass, fmt.Sprintf("data params %s were copied and hashed again, and the command gets the copies", strings.Join(dop.DataParams(), ", ")))
+	}
 	env, err := enver.SessionEnv(sess)
 	if err != nil {
+		if op != nil && op.cleanup != nil {
+			op.cleanup()
+		}
 		_ = sess.Close()
 		return fail("session", err)
 	}
@@ -268,7 +310,16 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 	if err != nil {
 		return fail("commit", err)
 	}
-	verifier, err := permit.VerifierFor(permit.ForKind(proj.cfg, permit.KindOperations), permit.Keys{HMACKey: app.permitKey, NewHMAC: permitFuncs.signer})
+	kind := permit.KindOperations
+	if op.Read {
+		kind = permit.KindRead
+		// A read PERMIT is signed with Sigstore only. With another method configured, nothing
+		// here could tell a real read PERMIT from one a pull request's code signed.
+		if permit.Method(proj.cfg) != config.SigningSigstore {
+			return fail("permit", errors.New(gateReadSigstore))
+		}
+	}
+	verifier, err := permit.VerifierFor(permit.ForKind(proj.cfg, kind), permit.Keys{HMACKey: app.permitKey, NewHMAC: permitFuncs.signer})
 	if err != nil {
 		return fail("permit", err)
 	}
@@ -284,17 +335,31 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 		res.Facts["exec.permit_id"] = pm.ID
 	}
 	res.Facts["exec.permit_kind"] = pm.KindOf()
-	err = permit.VerifyOperations(pm, verifier, permit.ExpectOps{
-		TargetName:      t.Name,
-		TargetID:        proj.provider.CanonicalID(t.ID),
-		CanonicalID:     proj.provider.CanonicalID,
-		Commit:          commit,
-		ConfigSHA256:    cfgSHA,
-		Operation:       s.Op,
-		OperationConfig: &op,
-		Now:             app.Now(),
-		MaxTTL:          proj.cfg.Policy.Operations.TTLDuration(),
-	})
+	if op.Read {
+		err = permit.VerifyRead(pm, verifier, permit.ExpectRead{
+			TargetName:      t.Name,
+			TargetID:        proj.provider.CanonicalID(t.ID),
+			CanonicalID:     proj.provider.CanonicalID,
+			Commit:          commit,
+			ConfigSHA256:    cfgSHA,
+			Operation:       s.Op,
+			OperationConfig: &op,
+			Now:             app.Now(),
+			MaxTTL:          proj.cfg.Policy.Reads.TTLDuration(),
+		})
+	} else {
+		err = permit.VerifyOperations(pm, verifier, permit.ExpectOps{
+			TargetName:      t.Name,
+			TargetID:        proj.provider.CanonicalID(t.ID),
+			CanonicalID:     proj.provider.CanonicalID,
+			Commit:          commit,
+			ConfigSHA256:    cfgSHA,
+			Operation:       s.Op,
+			OperationConfig: &op,
+			Now:             app.Now(),
+			MaxTTL:          proj.cfg.Policy.Operations.TTLDuration(),
+		})
+	}
 	if err != nil {
 		return fail("permit", fmt.Errorf("PERMIT %s does not allow operation %s: %w", pm.ID, s.Op, err))
 	}
@@ -305,6 +370,9 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 		return fail("permit", fmt.Errorf("PERMIT %s does not allow operation %s: %w", pm.ID, s.Op, err))
 	}
 	detail := fmt.Sprintf("operations PERMIT %s binds operation %s for %s at %s", pm.ID, s.Op, t.Name, short(commit))
+	if op.Read {
+		detail = fmt.Sprintf("read PERMIT %s binds operation %s for %s at %s, for pull request %d", pm.ID, s.Op, t.Name, short(commit), pm.PullRequest.Number)
+	}
 	if len(params) > 0 {
 		detail += ", with " + paramsText(params)
 	}
@@ -321,6 +389,12 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 		}
 		res.AddCheck("files", run.StatusPass, fmt.Sprintf("file params %s are the blobs the PERMIT bound", strings.Join(files, ", ")))
 	}
+	if files := op.DataParams(); len(files) > 0 {
+		if err := checkDataParams(g, s.Op, op, params); err != nil {
+			return fail("data", err)
+		}
+		res.AddCheck("data", run.StatusPass, fmt.Sprintf("data params %s are the files the PERMIT bound", strings.Join(files, ", ")))
+	}
 	if cmd.Argv != nil {
 		// Windows runs a .cmd or .bat program through cmd.exe, so a value with cmd.exe syntax in
 		// it is refused here, before any login.
@@ -328,7 +402,68 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 			return fail("argv", err)
 		}
 	}
-	return &opRun{cmd: cmd, params: params}, nil
+	return &opRun{cmd: cmd, params: params, read: op.Read, pm: pm}, nil
+}
+
+// recheckRead is the check an op step makes of a read operation, after the guard and right before
+// the command runs. The inspector login reads what the read login can change, and the result
+// must still be what the PERMIT recorded, so a class whose body changed after gate, a new class
+// or a new permission stops the run. Then it reads the API requests left, and stops with
+// errReserve when they are below the reserve. It adds each check to res.
+func (app *App) recheckRead(ctx context.Context, c ci.CI, proj *project, t providers.Target, sess providers.Session, pm permit.Permit, res *run.Result) error {
+	fail := func(check string, err error) error {
+		res.AddCheck(check, run.StatusError, err.Error())
+		return err
+	}
+	if pm.ReadOnly == nil {
+		return fail("read_only", errors.New("the PERMIT records no read-only proof"))
+	}
+	if err := app.recheckPullRequest(ctx, c, proj.cfg, pm, res); err != nil {
+		return err
+	}
+	ct := proj.cfg.Targets[t.Name]
+	ro, ok := ct.LoginReadOnly(t.Login)
+	if !ok {
+		return fail("read_only", fmt.Errorf("login %q of target %s is not read only in the config", t.Login, t.Name))
+	}
+	it, inspectorName, err := app.readInspector(proj.cfg, t.Name, t.Login)
+	if err != nil {
+		return fail("read_only", err)
+	}
+	insp, _, err := app.connect(ctx, proj.provider, it)
+	if err != nil {
+		return fail("guard.inspector", err)
+	}
+	defer insp.Close()
+	res.AddCheck("guard.inspector", run.StatusPass, fmt.Sprintf("logged in to %s as inspector login %s", t.Name, inspectorName))
+
+	f, err := inspectLogin(ctx, proj.provider, insp, sess)
+	if err != nil {
+		return fail("read_only", err)
+	}
+	rp := judgeReadOnly(t.Login, ro, f)
+	for _, ch := range rp.checks {
+		if ch.Outcome.Denies() {
+			return fail(ch.Rule, errors.New(ch.Detail))
+		}
+	}
+	if diffs := sameProof(*pm.ReadOnly, rp.proof); len(diffs) > 0 {
+		return fail("read_only", fmt.Errorf("what login %s can change differs from what the PERMIT recorded at gate: %s", t.Login, strings.Join(diffs, ", ")))
+	}
+	res.AddCheck("read_only", run.StatusPass, fmt.Sprintf("login %s can still change nothing the PERMIT did not record, and %d code bodies match their hashes", t.Login, len(pm.ReadOnly.Code)))
+
+	r, reached, err := readReserve(ctx, proj.provider, ct, t.Login, insp)
+	switch {
+	case err != nil:
+		return fail(checkReserve, err)
+	case r == nil:
+		return nil
+	case reached:
+		res.AddCheck(checkReserve, run.StatusFail, r.Detail+". Nothing ran")
+		return errReserve
+	}
+	res.AddCheck(checkReserve, run.StatusPass, r.Detail)
+	return nil
 }
 
 // protectedEnv names the variables a command that holds a session must never see: the PERMIT

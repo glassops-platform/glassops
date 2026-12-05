@@ -64,6 +64,7 @@ One entry per org. The key is the target name that `--target` takes.
 | `branch` | The git branch that deploys to this target. `plan --from auto` uses its merge base when the target has no deployed tag |
 | `auth` | The login. See [Authentication](cli.md#authentication) |
 | `logins` | Extra named logins to the same org, a map of name to an `auth` block. `auth` stays the default login. A name is a lower case letter, then lower case letters, digits, `_` or `-`. See below |
+| `reserve` | Optional. The floor of daily API requests that must stay left for a read operation, `api_requests` as a share or a count. See [read operations](#read-operations-and-read-only-logins) |
 | `plan.scope` | `full` or `delta`, for `plan --target` with this target. It wins over `salesforce.delta.enabled`. See [plan scope](cli.md#glassops-plan) |
 
 A name under `environments` can also have an entry here, to set its `tier` or `plan.scope`. Its org Id and login still come from `env create`.
@@ -233,6 +234,59 @@ Each param sets at least one limit:
 Every value, whatever its limits, is at most 256 bytes, valid UTF-8 and free of NUL bytes. A value that starts with `-` is refused unless `enum` lists it, so a value cannot add an option to the command. A `pattern` is checked on its own before it is anchored, so a pattern such as `a)|(b` that would close the group early is refused.
 
 The first element of a list `run` is the program, and it cannot hold a placeholder, so a value never picks what runs. On Windows, a program that resolves to a `.cmd` or `.bat` file runs through `cmd.exe`, which reads some characters as syntax. Such an operation refuses to run, before any login, when an argument after the program holds any of `" % & | < > ^ ! ( )`, a carriage return, a line feed or a tab.
+
+#### Data params
+
+A param with `data: true` takes a path to a file whose bytes the PERMIT binds by hash. It is for a read operation that is handed a file of requests, such as a list of calls to compare. A data param sets `max_bytes`, the largest file in bytes (at most 16 MiB), and may set `format: json`, which requires the file to be valid JSON. It cannot also be a `file` param. The path follows the same rules as a `file` param, except that the file need not be tracked in git: it can be a file the workflow wrote, such as files checked out from a pull request as data. It must be a regular file inside the project, and a link is refused. The PERMIT records `{value, sha256}`, and `op` and `permit verify` hash the file again.
+
+### Read operations and read-only logins
+
+A read operation runs under a [read PERMIT](permit-and-rules.md#read-permit). This feature is not released yet.
+
+```yaml
+targets:
+  prod:
+    id: $PROD_ORG_ID
+    tier: prod
+    auth: { method: sfdx-url, url: $SF_PROD_URL }
+    reserve: { api_requests: 0.4 }
+    logins:
+      site-build:
+        method: sfdx-url
+        url: $SF_SITE_URL
+        read_only:
+          inspector: inspector
+          apex: [SiteExportResource]
+          allow_write: [Audit_Log__c]
+      inspector: { method: sfdx-url, url: $SF_INSPECT_URL }
+operations:
+  site-export:
+    target: prod
+    login: site-build
+    read: true
+    run: [node, web/read.mjs, "{reads}"]
+    params:
+      reads: { data: true, max_bytes: 1048576, format: json }
+```
+
+| Field | Meaning |
+|---|---|
+| `operations.<name>.read` | `true` makes the operation a read operation. It needs a `login` that has `read_only`, a list `run`, and no `writes`. `gate --ops` refuses it, and only `gate --read` issues a PERMIT for it |
+| `logins.<name>.read_only.inspector` | Required. Another login of the same target that holds View Setup. GlassOps uses it only for its own queries about this login and for the reserve reading. It cannot be this login, cannot itself be `read_only`, and no operation or pipeline step may use it |
+| `read_only.apex`, `read_only.pages` | The Apex classes and Visualforce pages the login may run, by API name (with the namespace prefix `ns__Name` for a packaged one). The PERMIT records the SHA-256 of each body. Empty by default, so any class the login can run is a deny |
+| `read_only.flows` | The flows the login may run, by API name. A flow the login can run that is not listed is a deny. The PERMIT records each flow's active version Id, so a version activated later is a change |
+| `read_only.allow_write` | Objects the login may be able to create, edit or delete anyway, such as a log object. Empty by default |
+| `reserve` | On a target, or on a named login (a login's own wins). `api_requests` is the floor of daily API requests that must stay left. A number from 0 up to and including 1 is a share of the daily maximum, rounded up, and a number above 1 is a count. Read as the inspector, at gate and again at `op`. It cannot be set on the default `auth` |
+
+`auth` is the default login and is never read only, so `read_only` and `reserve` are not allowed there.
+
+#### `policy.reads`
+
+| Field | Meaning |
+|---|---|
+| `ttl` | The longest lifetime of a read PERMIT. Default `10m`, from `1m` to `24h` |
+| `identity`, `issuer` | The Sigstore identity a read PERMIT must be signed by, when it differs from `policy.permit`. They apply only with `signing: sigstore`. A read PERMIT is signed with Sigstore only, so `policy.permit.signing` must be `sigstore` |
+| `fork_label` | The label a maintainer puts on a fork's pull request before it is read. Default `glassops:read` |
 
 ### `salesforce`
 

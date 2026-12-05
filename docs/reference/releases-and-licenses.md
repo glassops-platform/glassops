@@ -4,7 +4,7 @@ This page describes how a GlassOps release is cut, which image tags exist, and h
 
 ## What is in which release
 
-v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0, v1.2.0, v1.4.0 and v1.5.0 are minor releases. There is no v1.3.0. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1, v1.2.0-rc.2, v1.3.0-rc.1, v1.4.0-rc.1, v1.5.0-rc.1 and v1.5.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.5.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.5.0 too. The rows for v1.3.0-rc.1 first reached a final release in v1.4.0.
+v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0, v1.2.0, v1.4.0 and v1.5.0 are minor releases. There is no v1.3.0. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1, v1.2.0-rc.2, v1.3.0-rc.1, v1.4.0-rc.1, v1.5.0-rc.1 and v1.5.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.5.0, except the rows marked unreleased. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.5.0 too. The rows for v1.3.0-rc.1 first reached a final release in v1.4.0.
 
 The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest minor release only. If you pin a 1.0 version, move to v1.5.0 or `@v1`.
 
@@ -63,6 +63,7 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | [`glassops evidence pack`](cli.md#glassops-evidence-pack), its `index.json` ([`schemas/evidence-index.json`](https://github.com/glassops-platform/glassops/blob/main/schemas/evidence-index.json)), the signed payload and bundle of a Sigstore PERMIT as files, and `.glassops/evidence/` in the `glassops-deploy.yml` artifact, which now sets `include-hidden-files` so the hidden `.glassops/` folder is uploaded. See [Publish governance evidence](../guides/publish-evidence.md) | v1.5.0-rc.2 |
 | `GITHUB_RUN_ATTEMPT` passed into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so a re-run packs its evidence into its own folder | v1.5.0-rc.2 |
 | A person's environment approval of a run of `schedule_ok` operations recorded as `approver` in the operations PERMIT's [`separation_of_duties`](permit-and-rules.md#operations-permit) block, as evidence that is never required | v1.5.0-rc.2 |
+| The [read PERMIT](permit-and-rules.md#read-permit): `gate --read`, `operations.<name>.read`, `read_only` logins with an inspector, `reserve`, `policy.reads`, `data` params, `permit verify --pr`, and exit code 3 for a reached API reserve | Unreleased |
 
 ## Release tags
 

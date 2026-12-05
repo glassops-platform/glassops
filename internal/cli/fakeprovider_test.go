@@ -26,6 +26,9 @@ type fakeProvider struct {
 	seed       func(providers.Session, providers.SeedRequest) (providers.SeedResult, error)
 	runTests   func(providers.Session, providers.TestRequest) (providers.TestResult, error)
 	verifyFn   func(providers.Session, providers.VerifyRequest) (providers.VerifyResult, error)
+	// readOnly answers ReadOnlyFacts and apiReserve answers CheckAPIReserve. Unset ones fail.
+	readOnly   func(inspector, subject providers.Session) (providers.ReadOnlyFacts, error)
+	apiReserve func(inspector providers.Session, req providers.ReserveRequest) (providers.ReserveResult, error)
 	// configure is called by loadProject. Nil accepts every config.
 	configure func(*config.Config) error
 
@@ -104,12 +107,28 @@ func (f *fakeProvider) Deploy(_ context.Context, s providers.Session, cs provide
 
 // The fake implements every optional capability. Each unset func fails.
 var (
-	_ providers.Environments = (*fakeProvider)(nil)
-	_ providers.Seeder       = (*fakeProvider)(nil)
-	_ providers.Tester       = (*fakeProvider)(nil)
-	_ providers.Verifier     = (*fakeProvider)(nil)
-	_ providers.Configurable = (*fakeProvider)(nil)
+	_ providers.Environments     = (*fakeProvider)(nil)
+	_ providers.Seeder           = (*fakeProvider)(nil)
+	_ providers.Tester           = (*fakeProvider)(nil)
+	_ providers.Verifier         = (*fakeProvider)(nil)
+	_ providers.Configurable     = (*fakeProvider)(nil)
+	_ providers.ReadOnlyReporter = (*fakeProvider)(nil)
+	_ providers.APIReserver      = (*fakeProvider)(nil)
 )
+
+func (f *fakeProvider) ReadOnlyFacts(_ context.Context, inspector, subject providers.Session) (providers.ReadOnlyFacts, error) {
+	if f.readOnly == nil {
+		return providers.ReadOnlyFacts{}, errors.New("fake: no readOnly set")
+	}
+	return f.readOnly(inspector, subject)
+}
+
+func (f *fakeProvider) CheckAPIReserve(_ context.Context, inspector providers.Session, req providers.ReserveRequest) (providers.ReserveResult, error) {
+	if f.apiReserve == nil {
+		return providers.ReserveResult{}, errors.New("fake: no apiReserve set")
+	}
+	return f.apiReserve(inspector, req)
+}
 
 func (f *fakeProvider) CreateEnv(_ context.Context, hub providers.Session, req providers.EnvRequest) (providers.Env, error) {
 	if f.createEnv == nil {

@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -111,6 +116,13 @@ func (app *App) bindOperations(g *globals, cfg *config.Config, names []string, g
 				}
 				pv.Blob = blob
 			}
+			if limits.Data {
+				sum, err := dataDigest(g.dir, v, limits)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", source, err)
+				}
+				pv.SHA256 = sum
+			}
 			params[p] = pv
 		}
 		cmd, err := permit.ResolveOperation(op, params)
@@ -150,6 +162,141 @@ func (app *App) fileBlob(g *globals, rev, path string) (string, error) {
 		return "", fmt.Errorf("file %s in the working tree differs from %s. Its bytes must equal the committed file, so a checkout that converts its line endings is refused", path, short(rev))
 	}
 	return blob, nil
+}
+
+// dataDigest reads the data file rel under dir and returns its SHA-256, in hex. The file need
+// not be tracked in git. It must be a regular file inside dir that is no larger than the
+// param's max_bytes, and valid JSON when the param's format is json. A symbolic link, to a file
+// outside dir or inside it, is refused, so a link cannot make a path name other bytes than the
+// ones read.
+func dataDigest(dir, rel string, limits config.Param) (string, error) {
+	data, err := readDataFile(dir, rel, limits.MaxBytes)
+	if err != nil {
+		return "", err
+	}
+	if limits.Format == config.DataFormatJSON && !json.Valid(data) {
+		return "", fmt.Errorf("data file %s is not valid JSON", rel)
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// readDataFile reads the regular file rel under dir, refusing a symbolic link anywhere on its
+// path, a file outside dir and a file larger than max bytes.
+func readDataFile(dir, rel string, max int) ([]byte, error) {
+	if err := config.CheckFilePath(rel); err != nil {
+		return nil, err
+	}
+	full := filepath.Join(dir, filepath.FromSlash(rel))
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: %v", rel, err)
+	}
+	real, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: %v", rel, errors.Unwrap(err))
+	}
+	if r, err := filepath.Rel(root, real); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.Clean(real) != filepath.Join(root, filepath.FromSlash(rel)) {
+		return nil, fmt.Errorf("data file %s reaches outside the project dir through a link", rel)
+	}
+	// The file is opened once, without following a link where the platform can say so, and the
+	// open handle is what is checked and read. A path swapped for a link after the open changes
+	// nothing, and one swapped before it is refused by the flag or by the same-file check.
+	pre, err := os.Lstat(full)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: %w", rel, errors.Unwrap(err))
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, fmt.Errorf("data file %s is not a regular file, and a symbolic link is refused", rel)
+	}
+	f, err := os.OpenFile(full, os.O_RDONLY|noFollowFlag, 0)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: cannot be opened, or is a link", rel)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || !os.SameFile(pre, st) {
+		return nil, fmt.Errorf("data file %s changed while it was opened, or is not a regular file", rel)
+	}
+	if st.Size() > int64(max) {
+		return nil, fmt.Errorf("data file %s is %d bytes, and max_bytes is %d", rel, st.Size(), max)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: cannot be read", rel)
+	}
+	if len(data) > max {
+		return nil, fmt.Errorf("data file %s is more than max_bytes %d", rel, max)
+	}
+	return data, nil
+}
+
+// stageDataParams copies each data file of op into a private directory, checks the copy against
+// the SHA-256 the PERMIT bound, and returns the copies' paths by param name. The command is given
+// the copy, so a file swapped after the check cannot reach it. cleanup removes the directory, and
+// is safe to call more than once. On an error nothing is left behind.
+func stageDataParams(dir, opName string, op config.Operation, ps map[string]permit.ParamValue) (paths map[string]string, cleanup func(), err error) {
+	cleanup = func() {}
+	names := op.DataParams()
+	if len(names) == 0 {
+		return nil, cleanup, nil
+	}
+	tmp, err := os.MkdirTemp("", "glassops-data-")
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("data params: cannot make a private directory: %v", err)
+	}
+	if err := os.Chmod(tmp, 0o700); err != nil && runtime.GOOS != "windows" {
+		_ = os.RemoveAll(tmp)
+		return nil, cleanup, fmt.Errorf("data params: cannot protect the private directory: %v", err)
+	}
+	cleanup = func() { _ = os.RemoveAll(tmp) }
+	paths = map[string]string{}
+	for _, name := range names {
+		v, ok := ps[name]
+		if !ok || v.SHA256 == "" {
+			cleanup()
+			return nil, func() {}, fmt.Errorf("%w: the permit records no SHA-256 for data param %s.%s", permit.ErrMismatch, opName, name)
+		}
+		data, err := readDataFile(dir, v.Value, op.Params[name].MaxBytes)
+		if err == nil && op.Params[name].Format == config.DataFormatJSON && !json.Valid(data) {
+			err = fmt.Errorf("data file %s is not valid JSON", v.Value)
+		}
+		if err == nil {
+			if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != v.SHA256 {
+				err = fmt.Errorf("%w: data file %s is SHA-256 %s, and the PERMIT bound %s", permit.ErrMismatch, v.Value, short(hex.EncodeToString(sum[:])), short(v.SHA256))
+			}
+		}
+		if err == nil {
+			path := filepath.Join(tmp, name+".json")
+			if err = os.WriteFile(path, data, 0o600); err == nil {
+				paths[name] = path
+			}
+		}
+		if err != nil {
+			cleanup()
+			return nil, func() {}, err
+		}
+	}
+	return paths, cleanup, nil
+}
+
+// checkDataParams checks, for each data param of op, that the file now holds the bytes whose
+// SHA-256 the PERMIT recorded. A changed, missing or oversize file refuses the run.
+func checkDataParams(g *globals, opName string, op config.Operation, ps map[string]permit.ParamValue) error {
+	for _, name := range op.DataParams() {
+		v, ok := ps[name]
+		if !ok || v.SHA256 == "" {
+			return fmt.Errorf("%w: the permit records no SHA-256 for data param %s.%s", permit.ErrMismatch, opName, name)
+		}
+		sum, err := dataDigest(g.dir, v.Value, op.Params[name])
+		if err != nil {
+			return err
+		}
+		if sum != v.SHA256 {
+			return fmt.Errorf("%w: data file %s is SHA-256 %s, and the PERMIT bound %s", permit.ErrMismatch, v.Value, short(sum), short(v.SHA256))
+		}
+	}
+	return nil
 }
 
 // execDigests returns the digests of the bindings' commands, sorted and without repeats.
@@ -210,6 +357,9 @@ func paramsText(ps map[string]permit.ParamValue) string {
 		s := fmt.Sprintf("%s=%q", name, v.Value)
 		if v.Blob != "" {
 			s += " (blob " + short(v.Blob) + ")"
+		}
+		if v.SHA256 != "" {
+			s += " (sha256 " + short(v.SHA256) + ")"
 		}
 		parts = append(parts, s)
 	}

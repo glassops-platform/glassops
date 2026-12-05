@@ -43,11 +43,67 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string" },
-        "kind": { "enum": ["deploy", "operations"] },
+        "kind": { "enum": ["deploy", "operations", "read"] },
         "allow": { "type": "boolean" },
         "issued_at": { "type": "string", "format": "date-time" },
         "expires_at": { "type": "string", "format": "date-time" },
         "signature_alg": { "type": "string" }
+      }
+    },
+    "read": {
+      "description": "Set for a read PERMIT: the pull request it served, the read-only proof and the data files it bound.",
+      "type": "object",
+      "required": ["pull_request", "read_only"],
+      "additionalProperties": false,
+      "properties": {
+        "pull_request": {
+          "type": "object",
+          "required": ["number", "head_sha", "fork"],
+          "additionalProperties": false,
+          "properties": {
+            "number": { "type": "integer", "minimum": 1 },
+            "head_sha": { "type": "string" },
+            "fork": { "type": "boolean" },
+            "label": { "type": "string" }
+          }
+        },
+        "read_only": {
+          "type": "object",
+          "required": ["login", "writable_objects", "system_permissions", "code"],
+          "additionalProperties": false,
+          "properties": {
+            "login": { "type": "string" },
+            "writable_objects": { "type": ["array", "null"], "items": { "type": "string" } },
+            "system_permissions": { "type": ["array", "null"], "items": { "type": "string" } },
+            "code": {
+              "type": ["array", "null"],
+              "items": {
+                "type": "object",
+                "required": ["type", "name", "sha256"],
+                "additionalProperties": false,
+                "properties": {
+                  "type": { "enum": ["apex", "flow", "page"] },
+                  "name": { "type": "string" },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                }
+              }
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["operation", "param", "file", "sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "operation": { "type": "string" },
+              "param": { "type": "string" },
+              "file": { "type": "string" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        }
       }
     },
     "status": { "enum": ["pass", "fail", "error"] },
@@ -59,7 +115,7 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1 },
-          "kind": { "enum": ["permit", "signed-payload", "sigstore-bundle", "result"] },
+          "kind": { "enum": ["permit", "signed-payload", "sigstore-bundle", "result", "data"] },
           "step": { "type": "string" },
           "status": { "enum": ["pass", "fail", "error", "skipped", "empty"] },
           "bytes": { "type": "integer", "minimum": 0 },

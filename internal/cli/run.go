@@ -314,10 +314,18 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 	var argv []string
 	if s.Target != "" {
 		ss, err := app.execSession(ctx, g, c, s, res)
+		if errors.Is(err, errReserve) {
+			// A refusal to start, not a failure. The code tells a workflow to fall back.
+			_ = app.finishCode(res, c, g)
+			return exitcode.Reserve
+		}
 		if err != nil {
 			return app.finishCode(res, c, g)
 		}
 		if ss.op != nil {
+			if ss.op.cleanup != nil {
+				defer ss.op.cleanup()
+			}
 			if len(ss.op.params) > 0 {
 				res.Facts["op.params"] = permit.Values(ss.op.params)
 			}
@@ -325,6 +333,10 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 				argv = ss.op.cmd.Argv
 				label = argvText(argv)
 				res.Facts["exec.argv"] = argv
+				if ss.op.argv != nil {
+					// Only the paths of the data file copies differ, and the digest is the bound one.
+					argv = ss.op.argv
+				}
 				res.Facts["exec.argv_sha256"] = ss.op.cmd.Digest
 			}
 		}

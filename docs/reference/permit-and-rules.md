@@ -11,7 +11,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | Field | Meaning |
 |---|---|
 | `id` | A random identifier, in hex |
-| `kind` | Optional. Absent means a deploy PERMIT, as every PERMIT before v1.3 was. `operations` means an [operations PERMIT](#operations-permit), made by `gate --ops`, which can never authorize a deploy. A reader older than v1.3 refuses a PERMIT that carries it |
+| `kind` | Optional. Absent means a deploy PERMIT, as every PERMIT before v1.3 was. `operations` means an [operations PERMIT](#operations-permit), made by `gate --ops`, which can never authorize a deploy. `read` means a [read PERMIT](#read-permit), made by `gate --read`, which can authorize a read operation and nothing else. A reader older than v1.3 refuses a PERMIT that carries it |
 | `allow` | `true` or `false`. A deny is recorded as a PERMIT too |
 | `issued_at`, `expires_at` | When it was made and when it stops being valid. The lifetime is `policy.permit_ttl`, or less when the target's tier has deploy windows: the PERMIT then expires when the window that held the gate's clock closes, or when a blackout that covers the tier next begins |
 | `target` | The target `name`, `tier`, `id` and `kind`. The Id and kind are what the login reported, unless `--no-connect` was used. Then `kind` is the kind the config requires, from the tier or `targets.<name>.kind`, and `kind_source` is `declared`. `kind_source` is absent when the guard observed the kind or the kind is `unknown`. A reader older than the release that added it refuses a PERMIT that carries it |
@@ -22,7 +22,10 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `deploy_command_sha256` | Provider exec only, when `gate` ran with `--deploy-command`. The SHA-256 of the command as a JSON array of strings. The command text is never stored |
 | `exec_commands_sha256` | Only when `gate` ran with `--exec-command` or `--ops`. The sorted SHA-256 of each exec step command that may run logged in to the target. A run text is hashed as a one element JSON array of strings. An operation whose `run` is a list is hashed as `argv:v1`, a newline, then the argument list its values make as a JSON array, so the two kinds of digest can never be equal. The text is never stored |
 | `operations` | Only for an operations PERMIT. The sorted names of the operations it was issued for. It is evidence, and the signature covers it. The command hashes above are what bind |
-| `operation_params` | Only for an operations PERMIT whose operations take [params](config.md#operation-params). For each operation, the value `gate` bound for each param: `{"publish-site": {"site": "Portfolio"}}`. A `file` param records `{"value": "scripts/apex/x.apex", "blob": "<sha>"}`, the file's git blob at the commit. The run takes its values from here and nowhere else. A reader older than v1.4 refuses a PERMIT that carries it |
+| `operation_params` | Only for an operations PERMIT whose operations take [params](config.md#operation-params). For each operation, the value `gate` bound for each param: `{"publish-site": {"site": "Portfolio"}}`. A `file` param records `{"value": "scripts/apex/x.apex", "blob": "<sha>"}`, the file's git blob at the commit. The run takes its values from here and nowhere else. A `data` param records `{"value": "artifacts/reads.json", "sha256": "<hash of the file's bytes>"}`, and a command that has one is hashed as `argv:v2`, which adds the hash of each data file. A reader older than v1.4 refuses a PERMIT that carries it |
+| `pull_request` | Only for a read PERMIT. The pull request `number`, its `head_sha`, whether it is from a `fork`, the fork `label` found, and the `run_id` of the workflow run that started the trusted job. See [Read PERMIT](#read-permit) |
+| `read_only` | Only for a read PERMIT. The proof for the one login: `login`, `writable_objects`, `system_permissions` and `code`, the Apex classes and pages it can run with the SHA-256 of each body |
+| `reserve` | Only for a read PERMIT on a target or login with a reserve. The daily API requests `remaining`, the `max`, and the `floor` that had to stay left |
 | `validation` | Optional. The deploy Id of a passed check-only validation, its test level and `passed` |
 | `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
 | `separation_of_duties` | How the separation of duties rule was met. See below |
@@ -158,6 +161,66 @@ The operation step and `glassops op` read the values from the PERMIT only. They 
 An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm. When the scheduled job is a different workflow from the deploy, also set `policy.operations.identity` to that workflow, see [`policy.operations`](config.md#policyoperations).
 
 Rego rules see `permit.kind` in the facts, `deploy` or `operations`, and one `permit.params.<operation>.<param>` fact per bound value, so a team can write rules of its own for operations and their values.
+
+---
+
+## Read PERMIT
+
+A read PERMIT lets a trusted workflow run a read-only command against production for one pull request. The usual case is a pull request check that exports live data from production to compare it with a branch. The check must be able to read production, and the pull request's code must not be able to write to it. `glassops gate --read <name>[,<name>] --pr <n> --pr-head <sha>` issues a PERMIT of kind `read`. The operations are declared with `read: true`, see [Read operations](config.md#read-operations-and-read-only-logins). This feature is not released yet.
+
+The pattern is a trusted reader. The workflow that holds the credentials runs on `workflow_run`, so it runs the default branch's code and not the pull request's. It checks out the pull request's files as data and never runs them. A fork's pull request is read only after a maintainer puts the label `glassops:read` (or `policy.reads.fork_label`) on it, and the label is read again at gate. The job needs `actions: read`, `issues: read` and `pull-requests: read`. After a maintainer labels a fork's pull request, the maintainer runs the trusted job again.
+
+A read PERMIT differs from an operations PERMIT in these ways:
+
+| | Operations PERMIT | Read PERMIT |
+|---|---|---|
+| `kind` | `operations` | `read` |
+| Signing | `policy.operations.signing` | Sigstore only. With HMAC configured, `gate --read` exits 2 and writes no PERMIT |
+| Lifetime | `policy.operations.ttl`, default 15 minutes | `policy.reads.ttl`, default 10 minutes, from 1 minute to 24 hours |
+| `pull_request` | absent | `number`, `head_sha`, `fork` and `label` |
+| `read_only` | absent | The proof for one login: `login`, `writable_objects`, `system_permissions` and `code` with the SHA-256 of each class and page body |
+| `reserve` | absent | `remaining`, `max` and `floor` of the daily API requests, when a reserve is configured |
+| `operation_params` | the value, and the blob of a `file` param | also `{value, sha256}` for a `data` param, the hash of the file's bytes |
+| Approval | reviewed config, or the approval a deploy needs | always the reviewed config |
+| One PERMIT is for | any operations on one target | one target and one login, and one pull request |
+
+What `gate --read` checks, in the PERMIT's `checks`:
+
+- `guard` and `guard.inspector`: the org Id and tier guard, for the read login and for its inspector. Both log in as named logins, never the default login.
+- `default_branch`, `tree` and `config_commit`, as for an operations PERMIT. The default branch is the branch whose code runs, so a pull request cannot change the commands.
+- `pull_request`: `gate --read` runs only in a job that a `workflow_run` event started, and it reads that event's payload, which GitHub wrote. `--pr` and `--pr-head` usually come from an artifact the pull request's own workflow made, so they are checked against the event, and a mismatch is a deny. The event's `event` must be `pull_request`. Its `head_sha` must be `--pr-head`. Its `head_repository` must be the head repository the API gives for pull request `--pr`. When the event lists pull requests, as it does for a pull request from the same repository, `--pr` must be one of them. A fork's event lists none, so the head repository and head commit carry the binding there. The run id goes into the PERMIT's `pull_request` block as `run_id`. Then the pull request, read from the API, must be open with head `--pr-head`. For a fork, the newest `labeled` event for the label must come after the time GitHub first created a `pull_request` workflow run for this head. That time is set by GitHub, not by the commit's author. A label added for an earlier head is therefore not enough, because a push after it makes a later head. A head with no such run, or an answer that cannot be read, is a deny. `op` makes the same check of the pull request again just before it runs the command, and stops with exit 2 and the `pull_request` check when the pull request is closed, has moved, or for a fork has lost its label.
+- `read_only.objects`, `read_only.system` and `read_only.code`: the proof described below.
+- `reserve`: the daily API requests left are at least the configured floor. See [`reserve`](config.md#read-operations-and-read-only-logins).
+- `blackout`, and `separation_of_duties` with the mode `reviewed_config`.
+- The plan rules (`plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed`) are skipped with the detail `read PERMIT, no plan`.
+
+### The read-only proof
+
+A login is read only when it cannot change production by any route. `gate --read` does not take the config's word for it. It asks the target.
+
+A least-privilege read login, such as a user on an integration license, usually cannot read its own permissions, and cannot read the API limits either, because both need View Setup. So each read-only login names a second login, the inspector, with `read_only.inspector`. The inspector holds View Setup. GlassOps uses it only for its own queries about the read login and for the reserve reading. No operation, pipeline step or exec step may use it, and a config that does is refused. Both logins are guarded.
+
+The proof has three parts, each a check in the PERMIT:
+
+- `read_only.objects`: the permission sets of the login (a profile's own set, any permission set, and the sets inside any permission set group) grant no create, edit, delete or modify-all on any object, apart from the objects `read_only.allow_write` names. Explicit grants are the rule. Describe flags are not, because many platform objects every user can write (chatter, files, preferences) show as writable for every login, so a rule built on them would refuse every login.
+- `read_only.system`: API access is on, and none of these system permissions is: ModifyAllData, ModifyMetadata, AuthorApex, CustomizeApplication, ManageUsers, ManageProfilesPermissionsets, AssignPermissionSets, ManageInternalUsers, ResetPasswords, ManageRoles, ManageSharing, InstallPackaging, ImportCustomObjects, RunFlow, ManageDataIntegrations, TransferAnyEntity, ManageCustomPermissions, EditReadonlyFields, ManageAuthProviders, ManageRemoteAccess, ManageEncryptionKeys, ManageCertificates, ManageNamedCredentials and ManageExternalConnections. The inspector first describes `PermissionSet` and asks only for the permissions the org has, because a permission the org lacks cannot be held. The first six and API access must exist, or the proof fails closed. RunFlow is refused because a user with it can start an autolaunched flow that runs in system mode, and that flow can write when the user cannot.
+- `read_only.code`: the Apex classes, Visualforce pages and flows the login can run are exactly the ones `read_only.apex`, `read_only.pages` and `read_only.flows` list. Apex runs in system mode, so a user with no write permission can still write through a class it is allowed to run. The check hashes the raw body of each class and page, and the PERMIT records the hashes. A flow has no body to hash, so the PERMIT records its active version Id in the same field, and a version activated after gate changes it. A class, page or flow that is not listed, or a listed one that changed, is a deny. A class whose body comes back empty or not at all, or that the inspector cannot see, fails closed. An answer that is not complete, or a permission set the query did not return, fails closed too.
+
+The proof does not cover objects every user can write, such as Chatter, files, preferences and share rows. They are outside what it shows, and the pass detail of `read_only.objects` says so.
+
+`glassops op` repeats the proof as the inspector just before it runs the command, and stops with exit 2 when it differs from the one in the PERMIT, for example when a listed class was edited after gate.
+
+### Data params
+
+A param with `data: true` takes a file of at most `max_bytes` that holds JSON. The value is the file's path, and the PERMIT records `{value, sha256}`. The hash is part of the bound command digest, so a file edited after gate no longer matches. `op` and `permit verify` hash the file again. The file must be a regular file inside the project, and a link is refused. At `op` the file is opened once, copied into a private directory, and the copy is hashed. The command is given the copy's path in place of the original, and the directory is removed afterwards, so a file swapped after the check cannot reach the command. `evidence pack` copies each data file next to the PERMIT as `data.<operation>.<param>`.
+
+### Using and verifying a read PERMIT
+
+A read PERMIT can authorize a read operation and nothing else. `deploy`, an exec step that carries its own `run`, `gate --ops` and an operation that is not a read operation each refuse it by name, and an operations or deploy PERMIT cannot run a read operation. `permit verify` checks a read PERMIT without a plan, and `permit verify --pr <n>` also requires the pull request number. Sigstore verification pins the workflow identity, so a PERMIT made by another workflow fails.
+
+Rego rules see `permit.kind` as `read`, and the facts `ops.names`, `read.login`, `read.pr.number`, `read.pr.fork`, `read.objects_writable`, `read.code` (a list such as `apex:SiteExportResource`) and `read.reserve_left`.
+
+An operation stopped because the API reserve was reached exits with code 3, a refusal to start, and still writes its result file.
 
 ---
 

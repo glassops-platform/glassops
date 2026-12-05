@@ -45,6 +45,75 @@ func pickLimit(rows []limitRow, name string) (limit, bool) {
 	return limit{}, false
 }
 
+// readLimits runs "sf org list limits" for the session and decodes the rows. refused is true
+// when Salesforce refused the read because the daily API cap is spent. what names the org in
+// an error, such as "the Dev Hub".
+func (p *Provider) readLimits(ctx context.Context, sess *session, what string) (rows []limitRow, refused bool, err error) {
+	env, err := p.sf(ctx, sess, "", "org", "list", "limits", "--target-org", sess.alias)
+	if err != nil {
+		var se *SFError
+		text := err.Error()
+		if errors.As(err, &se) {
+			text += " " + se.Name + " " + se.Message + " " + string(se.Data)
+		}
+		if limitRefused.MatchString(text) {
+			return nil, true, nil
+		}
+		return nil, false, fmt.Errorf("salesforce: could not read %s limits: %s", what, scrub(err.Error(), nil))
+	}
+	if err := json.Unmarshal(env.Result, &rows); err != nil {
+		return nil, false, fmt.Errorf("salesforce: could not read %s limits answer", what)
+	}
+	return rows, false, nil
+}
+
+// CheckAPIReserve reads the target's daily API limit once, as the session's user, and says
+// whether fewer requests are left than the reserve. It reads DailyApiRequests only, because
+// a production org has no scratch org limits. It reports the reserve reached when the target
+// refuses the read because its daily cap is spent. A read that fails for any other reason, or
+// that lacks DailyApiRequests, is an error and never a pass.
+func (p *Provider) CheckAPIReserve(ctx context.Context, s providers.Session, req providers.ReserveRequest) (providers.ReserveResult, error) {
+	sess, ok := asSession(s)
+	if !ok {
+		return providers.ReserveResult{}, errors.New("salesforce: the reserve check needs a session from this provider")
+	}
+	cr := config.Reserve{APIRequests: req.APIRequests}
+	if msg := cr.Problem(); msg != "" {
+		return providers.ReserveResult{}, fmt.Errorf("salesforce: the API reserve is not valid: %s", msg)
+	}
+	rows, refused, err := p.readLimits(ctx, sess, "the target's")
+	if err != nil {
+		return providers.ReserveResult{}, err
+	}
+	if refused {
+		return providers.ReserveResult{
+			Reached: true,
+			Detail:  "the target refused the limits read because its daily API cap is spent",
+			Facts:   map[string]any{"reserve.api_reserve_requested": req.APIRequests, "reserve.read_refused": true},
+		}, nil
+	}
+	api, ok := pickLimit(rows, "DailyApiRequests")
+	if !ok {
+		return providers.ReserveResult{}, errors.New("salesforce: the limits answer lacks DailyApiRequests")
+	}
+	floor := cr.Count(api.max)
+	res := providers.ReserveResult{
+		Remaining: api.remaining, Max: api.max, Floor: floor,
+		Facts: map[string]any{
+			"reserve.api_remaining": api.remaining,
+			"reserve.api_max":       api.max,
+			"reserve.api_reserve":   floor,
+		},
+	}
+	if api.remaining < floor {
+		res.Reached = true
+		res.Detail = fmt.Sprintf("API reserve reached: %d of %d daily requests left, reserve %d", api.remaining, api.max, floor)
+		return res, nil
+	}
+	res.Detail = fmt.Sprintf("%d of %d daily requests left, reserve %d", api.remaining, api.max, floor)
+	return res, nil
+}
+
 // CheckReserve reads the hub's limits once and says whether env create may go on. It
 // reports the reserve reached when DailyApiRequests remaining is below the reserve, when
 // DailyScratchOrgs or ActiveScratchOrgs has none left, or when the hub refuses the read
@@ -61,25 +130,16 @@ func (p *Provider) CheckReserve(ctx context.Context, hub providers.Session, req 
 	}
 	v := req.APIRequests
 
-	env, err := p.sf(ctx, sess, "", "org", "list", "limits", "--target-org", sess.alias)
+	rows, refused, err := p.readLimits(ctx, sess, "the Dev Hub")
 	if err != nil {
-		var se *SFError
-		text := err.Error()
-		if errors.As(err, &se) {
-			text += " " + se.Name + " " + se.Message + " " + string(se.Data)
-		}
-		if limitRefused.MatchString(text) {
-			return providers.ReserveResult{
-				Reached: true,
-				Detail:  "the Dev Hub refused the limits read because its daily API cap is spent",
-				Facts:   map[string]any{"env.reserve.api_reserve_requested": v, "env.reserve.read_refused": true},
-			}, nil
-		}
-		return providers.ReserveResult{}, fmt.Errorf("salesforce: could not read the Dev Hub limits: %s", scrub(err.Error(), nil))
+		return providers.ReserveResult{}, err
 	}
-	var rows []limitRow
-	if err := json.Unmarshal(env.Result, &rows); err != nil {
-		return providers.ReserveResult{}, errors.New("salesforce: could not read the Dev Hub limits answer")
+	if refused {
+		return providers.ReserveResult{
+			Reached: true,
+			Detail:  "the Dev Hub refused the limits read because its daily API cap is spent",
+			Facts:   map[string]any{"env.reserve.api_reserve_requested": v, "env.reserve.read_refused": true},
+		}, nil
 	}
 	api, ok1 := pickLimit(rows, "DailyApiRequests")
 	daily, ok2 := pickLimit(rows, "DailyScratchOrgs")
