@@ -71,6 +71,7 @@ func NewRootCommand(app *App) *cobra.Command {
 		newVerifyCommand(app, g),
 		newOpCommand(app, g),
 		newSetupCommand(app, g),
+		newEvidenceCommand(app, g),
 	)
 	return root
 }

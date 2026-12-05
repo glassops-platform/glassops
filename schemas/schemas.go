@@ -14,3 +14,8 @@ var Result []byte
 //
 //go:embed engine-result.json
 var EngineResult []byte
+
+// EvidenceIndex is the index.json glassops evidence pack writes.
+//
+//go:embed evidence-index.json
+var EvidenceIndex []byte

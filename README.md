@@ -31,13 +31,14 @@ The CLI lives at the repository root (`cmd/`, `internal/`, `schemas/`). Each ste
 | `deploy` | Deploys the change set, only under a valid PERMIT, then moves the deployed tag |
 | `verify` | After a deploy, checks that the target holds what the plan says |
 | `report` | Summarises every result as markdown and SARIF |
+| `evidence pack` | Copies the PERMIT and every step result into one folder with an index, for archiving or publishing |
 | `env create`, `env delete`, `env sweep` | Create, delete and sweep ephemeral scratch orgs that later steps use |
 | `test` | Runs Apex tests with coverage on a target and writes JUnit XML |
 | `check` | Runs your own project scripts |
 | `analyze` | Runs the Code Analyzer and records violation counts. Needs `analyze.enabled: true` and the `glassops-analyzer` image |
 | `run` | Runs a named pipeline from `glassops.yaml`, such as the default `pr` and `deploy` |
 
-Commands exit 0 on pass, 1 on a failed check and 2 on a tool error, and every command except `report` writes a result file to `.glassops/results/`. See the [CLI reference](docs/reference/cli.md), the [configuration reference](docs/reference/config.md), [PERMIT and rules](docs/reference/permit-and-rules.md), [Run a pipeline](docs/guides/run-a-pipeline.md) and the [GitHub deploy guide](docs/guides/deploy-with-github.md).
+Commands exit 0 on pass, 1 on a failed check and 2 on a tool error, and every command except `report` and `evidence pack` writes a result file to `.glassops/results/`. See the [CLI reference](docs/reference/cli.md), the [configuration reference](docs/reference/config.md), [PERMIT and rules](docs/reference/permit-and-rules.md), [Run a pipeline](docs/guides/run-a-pipeline.md) and the [GitHub deploy guide](docs/guides/deploy-with-github.md).
 
 ---
 
@@ -51,6 +52,7 @@ Commands exit 0 on pass, 1 on a failed check and 2 on a tool error, and every co
 - **Deploy with GitHub:** [`deploy-with-github.md`](docs/guides/deploy-with-github.md)
 - **Bitbucket and GitLab:** [`other-ci.md`](docs/guides/other-ci.md)
 - **Scratch org definitions and settings:** [`scratch-org-settings.md`](docs/guides/scratch-org-settings.md)
+- **Publish governance evidence:** [`publish-evidence.md`](docs/guides/publish-evidence.md)
 - **The exec provider:** [`exec-provider.md`](docs/reference/exec-provider.md)
 - **Sigstore signing (opt-in):** [`sigstore-signing.md`](docs/reference/sigstore-signing.md)
 - **Rego rules (opt-in):** [`rego-rules.md`](docs/reference/rego-rules.md)

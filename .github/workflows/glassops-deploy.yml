@@ -199,4 +199,5 @@ jobs:
             .glassops/results/
             .glassops/plan.json
             .glassops/permit.json
+            .glassops/evidence/
           if-no-files-found: warn

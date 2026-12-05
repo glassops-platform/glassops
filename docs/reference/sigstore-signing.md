@@ -48,6 +48,8 @@ A missing `cosign` or a missing repository is a tool error (exit 2). A signature
 
 The `signature` block of a Sigstore PERMIT has the algorithm `sigstore-bundle` and no `key_id`. Its value is the cosign bundle in standard base64. Two bundle shapes are accepted. The one that `cosign` v2 writes with `sign-blob --bundle` holds `base64Signature`, `cert` and `rekorBundle`. The newer protobuf bundle carries a `mediaType` that starts with `application/vnd.dev.sigstore.bundle`. Anything else is refused. The images carry `cosign` v2.5.3.
 
+`glassops evidence pack` writes the signed payload and the bundle as two files, so anyone can check a published PERMIT with `cosign verify-blob` and no GlassOps install. See [Check a Sigstore PERMIT without GlassOps](../guides/publish-evidence.md#check-a-sigstore-permit-without-glassops).
+
 ---
 
 ## Identity and the repository pin
