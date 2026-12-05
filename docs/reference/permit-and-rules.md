@@ -141,7 +141,7 @@ What `gate --ops` checks, in the PERMIT's `checks`:
 - `tree`: git `HEAD` is the run's commit and no tracked file is modified, the check `deploy` makes. The script a command runs is then the reviewed one.
 - `config_commit`: `glassops.yaml` is committed. The commit that last changed it is recorded.
 - `blackout`, unless `policy.operations.blackout` is `false`. `window`, only when `policy.operations.window` is `true`. Each is recorded as skipped, with the reason, when it does not apply. The PERMIT also expires at a blackout start, and at a window end when the window rule applies, when either is before `policy.operations.ttl`.
-- `separation_of_duties`: for operations that are all `schedule_ok`, a pass whose mechanism is `config_commit`. The PERMIT's `separation_of_duties` block has `mode` `reviewed_config` and the mechanism `config_commit:<sha>`. Otherwise the configured rule applies, as it does to a deploy.
+- `separation_of_duties`: for operations that are all `schedule_ok`, a pass whose mechanism is `config_commit`. The PERMIT's `separation_of_duties` block has `mode` `reviewed_config` and the mechanism `config_commit:<sha>`. On GitHub, a run that is not a `schedule` run also reads who approved it in a protected environment, the same read a deploy makes, which needs `actions: read`. When an approved review is found, in the environment `approval.environment` names when it is set, its login goes into the block as `approver` and the check's detail says so. It is evidence only and never required, so the reviewed config is still the approval. A read that fails warns and never denies. Otherwise the configured rule applies, as it does to a deploy.
 - `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are skipped with the detail `operations PERMIT, no plan`.
 - `command.<operation>`: one pass per operation whose `run` is a list, whose detail is the exact argument list and the values, such as `runs ["sf","community","publish","--name","Portfolio","--json"] as an argument list, with no shell, with site="Portfolio"`.
 
@@ -277,7 +277,7 @@ A label approver may be the pull request author. The explicit approval by a list
 
 Label approval has unit tests but has not yet run against a real repository. Environment approval has run on a real project.
 
-The PERMIT's `separation_of_duties` block records the result. Its `mode` is `enforced`, `waived_by_config`, `satisfied_by_approval` or `not_applicable` (the rule is off, or the PERMIT is an ephemeral automatic one). It also holds the author, the deployer and, for an approval, the mechanism and approver.
+The PERMIT's `separation_of_duties` block records the result. Its `mode` is `enforced`, `waived_by_config`, `satisfied_by_approval` or `not_applicable` (the rule is off, or the PERMIT is an ephemeral automatic one), or `reviewed_config` for an [operations PERMIT](#operations-permit) of `schedule_ok` operations. It also holds the author, the deployer and, for an approval, the mechanism and approver. A `reviewed_config` block can also name an approver, a person who approved the run although nothing required it.
 
 ### `analyzer_max_severity`
 

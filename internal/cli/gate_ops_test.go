@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -483,5 +485,122 @@ func TestDeployGateRecordsPermitKindFactOnly(t *testing.T) {
 	}
 	if p := readPermit(t, h); p.Kind != "" || p.KindOf() != "deploy" {
 		t.Fatalf("kind %q", p.Kind)
+	}
+}
+
+// A person's approval of a run of schedule_ok operations is recorded as evidence, never
+// required (B-019). The reviewed config stays the approval.
+func TestGateOpsRecordsAnApprovalOfAScheduleOKRun(t *testing.T) {
+	h, _ := opsHarness(t, "")
+	gs := newGitHubServer(t, defaultRoutes())
+	h.useAPI(gs)
+	if code := h.ops("heartbeat"); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	p := readPermit(t, h)
+	s := p.SeparationOfDuties
+	if s == nil || s.Mode != "reviewed_config" || s.Mechanism != "config_commit:"+opsConfigCommit || s.Approver != "rdbumstead" {
+		t.Fatalf("sod %+v", s)
+	}
+	c, ok := findCheck(p.Checks, "separation_of_duties")
+	if !ok || c.Outcome != policy.Pass || c.Mechanism != "config_commit" ||
+		!strings.Contains(c.Detail, "on main is the approval") ||
+		!strings.Contains(c.Detail, "rdbumstead also approved this run in environment glassops-deploy") {
+		t.Fatalf("separation_of_duties = %+v", c)
+	}
+	if got := readFacts(t, h).Approvals(); len(got) != 1 || got[0].Approver != "rdbumstead" {
+		t.Fatalf("ci.approvals fact %+v", got)
+	}
+	// Only the run's approvals are read, not the pull request.
+	for _, hit := range gs.hits {
+		if !strings.HasSuffix(hit, "/approvals") {
+			t.Fatalf("gate --ops read %s, want only the run approvals", hit)
+		}
+	}
+}
+
+// A scheduled run has no person to approve it, so nothing is read.
+func TestGateOpsScheduledRunReadsNoApprovals(t *testing.T) {
+	h, _ := opsHarness(t, "")
+	gs := newGitHubServer(t, defaultRoutes())
+	h.useAPI(gs)
+	h.env["GITHUB_EVENT_NAME"] = "schedule"
+	if code := h.ops("heartbeat"); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	if n := gs.count(); n != 0 {
+		t.Fatalf("%d API calls on a scheduled run, want 0: %v", n, gs.hits)
+	}
+	if s := readPermit(t, h).SeparationOfDuties; s == nil || s.Approver != "" || s.Mode != "reviewed_config" {
+		t.Fatalf("sod %+v", s)
+	}
+}
+
+// A failed read is a warning and never denies, because the approval was never required.
+func TestGateOpsApprovalReadFailureStillAllows(t *testing.T) {
+	h, _ := opsHarness(t, "")
+	routes := defaultRoutes()
+	routes["/repos/"+gateRepo+"/actions/runs/"+gateRunID+"/approvals"] = "500 issue-labels.json"
+	h.useAPI(newGitHubServer(t, routes))
+	if code := h.ops("heartbeat"); code != exitcode.OK {
+		t.Fatalf("exit %d, want 0 with the approval read failing. output:\n%s", code, h.out)
+	}
+	p := readPermit(t, h)
+	if !p.Allow || p.SeparationOfDuties == nil || p.SeparationOfDuties.Approver != "" {
+		t.Fatalf("allow %v sod %+v", p.Allow, p.SeparationOfDuties)
+	}
+	c, _ := findCheck(p.Checks, "separation_of_duties")
+	if c.Outcome != policy.Pass || !strings.Contains(c.Detail, "approvals could not be read, so none is recorded") {
+		t.Fatalf("separation_of_duties = %+v", c)
+	}
+	for _, ch := range p.Checks {
+		if strings.HasPrefix(ch.Rule, "evidence.") {
+			t.Fatalf("a failed optional read added %+v", ch)
+		}
+	}
+	if !strings.Contains(h.out.String(), "::warning::gate: This run's approvals could not be read") {
+		t.Fatalf("no warning annotation:\n%s", h.out)
+	}
+}
+
+// With approval.environment set, only an approval in that environment is recorded.
+func TestGateOpsApprovalInAnotherEnvironmentIsNotRecorded(t *testing.T) {
+	h, _ := opsHarness(t, "policy:\n  rules:\n    separation_of_duties:\n      tiers: [prod]\n      approval:\n        environment: ops-approvals\n")
+	h.useAPI(newGitHubServer(t, defaultRoutes()))
+	if code := h.ops("heartbeat"); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	p := readPermit(t, h)
+	if s := p.SeparationOfDuties; s == nil || s.Approver != "" {
+		t.Fatalf("sod %+v, want no approver from environment glassops-deploy", s)
+	}
+	if c, _ := findCheck(p.Checks, "separation_of_duties"); strings.Contains(c.Detail, "also approved") {
+		t.Fatalf("detail %q", c.Detail)
+	}
+}
+
+// A rejected approval is not an approval, so it is not recorded. The fixtures are real
+// captures, so this one review is served inline.
+func TestGateOpsRejectedApprovalIsNotRecorded(t *testing.T) {
+	h, _ := opsHarness(t, "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/"+gateRepo+"/actions/runs/"+gateRunID+"/approvals" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"user":{"login":"reviewer-one"},"state":"rejected","comment":"no","environments":[{"name":"glassops-deploy"}]}]`))
+	}))
+	t.Cleanup(srv.Close)
+	h.env["GITHUB_TOKEN"] = syntheticToken
+	h.env["GITHUB_API_URL"] = srv.URL
+	if code := h.ops("heartbeat"); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	p := readPermit(t, h)
+	if s := p.SeparationOfDuties; s == nil || s.Approver != "" {
+		t.Fatalf("sod %+v, want no approver from a rejected review", s)
+	}
+	if got := readFacts(t, h).Approvals(); len(got) != 1 || got[0].State != "rejected" {
+		t.Fatalf("the review read is still evidence in ci.approvals: %+v", got)
 	}
 }
