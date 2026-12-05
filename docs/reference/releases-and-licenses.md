@@ -61,6 +61,7 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | `GLASSOPS_PERMIT_KEY`, `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` [removed](config.md#tools) from every sf command GlassOps runs, every exec step with a target and every plugin install | v1.4.0-rc.1 |
 | [`targets.<name>.kind`](config.md#targets), checked by the guard, and `kind_source: declared` in the PERMIT target and the `target.kind_source` fact when `gate --no-connect` records a kind from the config | unreleased |
 | [`glassops evidence pack`](cli.md#glassops-evidence-pack), its `index.json` ([`schemas/evidence-index.json`](https://github.com/glassops-platform/glassops/blob/main/schemas/evidence-index.json)), the signed payload and bundle of a Sigstore PERMIT as files, and `.glassops/evidence/` in the `glassops-deploy.yml` artifact, which now sets `include-hidden-files` so the hidden `.glassops/` folder is uploaded. See [Publish governance evidence](../guides/publish-evidence.md) | unreleased |
+| A person's environment approval of a run of `schedule_ok` operations recorded as `approver` in the operations PERMIT's [`separation_of_duties`](permit-and-rules.md#operations-permit) block, as evidence that is never required | unreleased |
 
 ## Release tags
 

@@ -53,6 +53,10 @@ type opsReviewed struct {
 	commit   string
 	branch   string
 	onBranch bool
+	// approval is a person's approval of this run, when one was found. It is evidence only.
+	approval *facts.Approval
+	// approvalNote says why no approval could be read, when the read failed.
+	approvalNote string
 }
 
 func (opsReviewed) Name() string { return sodRule }
@@ -64,12 +68,46 @@ func (r opsReviewed) Evaluate(policy.Input) []policy.Result {
 		detail = fmt.Sprintf("schedule_ok operations %s: the config at commit %s is the approval only once it is reviewed on %s, and the default_branch check requires that",
 			ops, short(r.commit), r.branch)
 	}
+	switch {
+	case r.approval != nil:
+		detail += fmt.Sprintf(". %s also approved this run in environment %s, which is recorded as evidence and was not required",
+			r.approval.Approver, r.approval.Environment)
+	case r.approvalNote != "":
+		detail += ". " + r.approvalNote
+	}
 	return []policy.Result{{
 		Rule:      sodRule,
 		Outcome:   policy.Pass,
 		Detail:    detail,
 		Mechanism: configCommitMech,
 	}}
+}
+
+// opsRunApproval reads who approved this run in a protected environment, for a run whose
+// operations are all schedule_ok. It reads nothing on a scheduled run, which no person
+// approves, or without the API. Only an approved environment approval counts, in the
+// environment policy.rules.separation_of_duties.approval names when it names one. It returns
+// nil when there is none. The approvals it read go into the facts as ci.approvals.
+func (r *gateRun) opsRunApproval(ctx context.Context, c ci.Context) (*facts.Approval, error) {
+	if c.Event == "schedule" || c.Token == "" || c.Repo == "" || c.RunID == "" {
+		return nil, nil
+	}
+	api := ci.NewGitHubAPI(r.app.Getenv("GITHUB_API_URL"), c.Token, nil)
+	got, err := api.RunApprovals(ctx, c.Repo, c.RunID)
+	if err != nil {
+		return nil, err
+	}
+	r.doc.Set(facts.CIApprovals, got)
+	want := ""
+	if sod := r.cfg.Policy.Rules.SeparationOfDuties; sod != nil && sod.Approval != nil {
+		want = sod.Approval.Environment
+	}
+	for _, a := range got {
+		if a.Mechanism == "environment" && a.State == "approved" && a.Approver != "" && (want == "" || a.Environment == want) {
+			return &a, nil
+		}
+	}
+	return nil, nil
 }
 
 // opsRules builds the rules an operations PERMIT runs from the rules gate has: window and
@@ -225,6 +263,18 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	// The API is read only for approval evidence, which an operation that every reviewed
 	// config approves does not need.
 	gr.ciFacts(ctx, cictx, !reviewedOnly)
+	// The reviewed config approves them, so a person's approval of this run is only evidence.
+	// It is read when there could be one, and a failed read warns and never denies.
+	var runApproval *facts.Approval
+	approvalNote := ""
+	if reviewedOnly {
+		a, err := gr.opsRunApproval(ctx, cictx)
+		if err != nil {
+			approvalNote = "This run's approvals could not be read, so none is recorded: " + err.Error()
+			c.Annotate(ci.Warning, "gate: "+approvalNote)
+		}
+		runApproval = a
+	}
 
 	checks := []policy.Result{guardCheck}
 	allow := guardCheck.Outcome != policy.Fail
@@ -273,7 +323,8 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	now := app.Now().UTC()
 	var reviewed *opsReviewed
 	if reviewedOnly {
-		reviewed = &opsReviewed{names: names, commit: cfgCommit, branch: branch, onBranch: branchCheck.Outcome == policy.Pass}
+		reviewed = &opsReviewed{names: names, commit: cfgCommit, branch: branch, onBranch: branchCheck.Outcome == policy.Pass,
+			approval: runApproval, approvalNote: approvalNote}
 	}
 	in := policy.Input{Facts: gr.doc, Config: cfg, Now: now}
 	evs := policy.Evaluators(opsRules(cfg, gateRules(), reviewed), cfg)
@@ -316,6 +367,9 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	if reviewedOnly {
 		actor, _ := gr.doc.String(facts.CIActor)
 		p.SeparationOfDuties = &permit.SoD{Mode: "reviewed_config", Mechanism: configCommitMech + ":" + cfgCommit, Deployer: actor}
+		if runApproval != nil {
+			p.SeparationOfDuties.Approver = runApproval.Approver
+		}
 	} else {
 		p.SeparationOfDuties = sodBlock(checks, gr.doc)
 	}
