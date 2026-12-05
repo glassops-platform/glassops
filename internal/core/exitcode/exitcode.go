@@ -8,13 +8,33 @@ const (
 	Fail = 1
 	// Error means a tool or infrastructure problem stopped the command.
 	Error = 2
+	// Reserve means glassops op stopped before it ran the command because the target's daily
+	// API requests left are below the reserve the config sets. Nothing ran and nothing
+	// failed, so a workflow can fall back to stored data on this code alone.
+	Reserve = 3
 )
 
-// Worst returns the most severe of the given codes: Error over Fail over OK.
+// severity orders the codes. Reserve is a refusal to start, so it ranks above Fail and below
+// Error: a run that both errored and hit the reserve still exits with Error.
+func severity(code int) int {
+	switch code {
+	case OK:
+		return 0
+	case Fail:
+		return 1
+	case Reserve:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// Worst returns the most severe of the given codes: Error over Reserve over Fail over OK. A
+// code this package does not define counts as Error.
 func Worst(codes ...int) int {
 	worst := OK
 	for _, c := range codes {
-		if c > worst {
+		if severity(c) > severity(worst) {
 			worst = c
 		}
 	}

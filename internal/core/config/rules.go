@@ -149,6 +149,7 @@ func Check(c *Config) []string {
 		}
 	}
 	problems = append(problems, checkLogins(c)...)
+	problems = append(problems, checkReads(c)...)
 	problems = append(problems, checkOperations(c)...)
 	problems = append(problems, checkTools(c)...)
 	return problems

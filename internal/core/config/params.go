@@ -22,6 +22,16 @@ type Param struct {
 	// File makes the value a clean relative path to a file tracked in git at the PERMIT's
 	// commit. The PERMIT records the file's blob, so its contents are bound too.
 	File bool `yaml:"file,omitempty" json:"file,omitempty"`
+	// Data makes the value a clean relative path to a file that need not be tracked in git,
+	// such as an artifact an earlier job wrote. gate reads it once, checks it against MaxBytes
+	// and Format, and the PERMIT records its SHA-256. op refuses to run when the file's digest
+	// differs, and the digest is part of the digest of the command the PERMIT binds.
+	Data bool `yaml:"data,omitempty" json:"data,omitempty"`
+	// MaxBytes is the most a data file may hold. It is required with Data.
+	MaxBytes int `yaml:"max_bytes,omitempty" json:"max_bytes,omitempty"`
+	// Format, with Data, says what the file must be. The only value is json: it must parse as
+	// JSON. Empty means no check of the content.
+	Format string `yaml:"format,omitempty" json:"format,omitempty"`
 	// Default is the value gate --ops uses when no --param gives one. It must pass the limits
 	// above. Nil means there is none, and the value must be given.
 	Default *string `yaml:"default,omitempty" json:"default,omitempty"`
@@ -29,6 +39,12 @@ type Param struct {
 
 // MaxParamValueBytes is the longest value a param takes.
 const MaxParamValueBytes = 256
+
+// MaxDataBytes is the largest max_bytes a data param may set.
+const MaxDataBytes = 16 << 20
+
+// DataFormatJSON is the only format a data param may require.
+const DataFormatJSON = "json"
 
 // paramNamePattern is the rule for param and placeholder names, the same as for every other
 // name in the config.
@@ -44,7 +60,7 @@ func (p Param) regexp() (*regexp.Regexp, error) {
 }
 
 // HasLimit reports whether the param sets at least one limit.
-func (p Param) HasLimit() bool { return len(p.Enum) > 0 || p.Pattern != "" || p.File }
+func (p Param) HasLimit() bool { return len(p.Enum) > 0 || p.Pattern != "" || p.File || p.Data }
 
 // CheckValue checks v against the rules for every value and the param's own limits. It does not
 // look at git: a file value is checked as a path only. The error says which rule failed.
@@ -67,12 +83,23 @@ func (p Param) CheckValue(v string) error {
 			return fmt.Errorf("%q does not match the pattern %s", v, p.Pattern)
 		}
 	}
-	if p.File {
+	if p.File || p.Data {
 		if err := CheckFilePath(v); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// DataParams returns the names of the params with data: true, sorted.
+func (o Operation) DataParams() []string {
+	var out []string
+	for _, name := range sortedKeys(o.Params) {
+		if o.Params[name].Data {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // checkValueBytes applies the rules every value and every enum entry follows: at most
@@ -293,7 +320,20 @@ func checkParams(where string, op Operation) []string {
 			add("%s: run never uses {%s}", pw, name)
 		}
 		if !p.HasLimit() {
-			add("%s: a param needs at least one limit: enum, pattern or file", pw)
+			add("%s: a param needs at least one limit: enum, pattern, file or data", pw)
+		}
+		switch {
+		case p.Data && p.File:
+			add("%s: a param is either file (tracked in git) or data (not tracked), not both", pw)
+		case p.Data && p.MaxBytes <= 0:
+			add("%s.max_bytes: a data param needs max_bytes, the most its file may hold", pw)
+		case p.Data && p.MaxBytes > MaxDataBytes:
+			add("%s.max_bytes: %d is more than the limit %d", pw, p.MaxBytes, MaxDataBytes)
+		case !p.Data && (p.MaxBytes != 0 || p.Format != ""):
+			add("%s: max_bytes and format apply only with data: true", pw)
+		}
+		if p.Format != "" && p.Format != DataFormatJSON {
+			add("%s.format: %q is not json", pw, p.Format)
 		}
 		for i, e := range p.Enum {
 			if err := checkValueBytes(e); err != nil {

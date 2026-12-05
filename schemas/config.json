@@ -71,6 +71,10 @@
           "additionalProperties": { "$ref": "#/$defs/param" }
         },
         "login": { "$ref": "#/$defs/name" },
+        "read": {
+          "description": "A read operation. It runs only under a read PERMIT made by gate --read, as a login that has read_only, and its run must be a list.",
+          "type": "boolean"
+        },
         "writes": { "type": "boolean" },
         "schedule_ok": { "type": "boolean" }
       },
@@ -98,6 +102,20 @@
           "description": "The value is a clean relative path to a file tracked in git at the PERMIT's commit. The PERMIT records its blob.",
           "type": "boolean"
         },
+        "data": {
+          "description": "The value is a clean relative path to a file that need not be tracked in git, such as an artifact. The PERMIT records its SHA-256, and op refuses to run when the file differs. Needs max_bytes.",
+          "type": "boolean"
+        },
+        "max_bytes": {
+          "description": "With data, the most the file may hold.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216
+        },
+        "format": {
+          "description": "With data, json requires the file to parse as JSON.",
+          "enum": ["json"]
+        },
         "default": {
           "description": "The value gate --ops uses when no --param gives one. It must pass the limits.",
           "type": "string",
@@ -107,7 +125,8 @@
       "anyOf": [
         { "required": ["enum"] },
         { "required": ["pattern"] },
-        { "required": ["file"], "properties": { "file": { "const": true } } }
+        { "required": ["file"], "properties": { "file": { "const": true } } },
+        { "required": ["data"], "properties": { "data": { "const": true } } }
       ]
     },
     "pluginVersion": {
@@ -161,9 +180,14 @@
         "branch": { "type": "string", "minLength": 1 },
         "auth": { "$ref": "#/$defs/auth" },
         "logins": {
+          "description": "Extra named logins to the same target. A login with read_only is a read-only login, which a read operation needs.",
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/name" },
           "additionalProperties": { "$ref": "#/$defs/auth" }
+        },
+        "reserve": {
+          "description": "The daily API requests that must stay left on the target. A read PERMIT's gate and op refuse below it.",
+          "$ref": "#/$defs/reserve"
         },
         "plan": {
           "type": "object",
@@ -187,7 +211,9 @@
             "username": { "$ref": "#/$defs/envOrText" },
             "client_id": { "$ref": "#/$defs/envRef" },
             "key": { "$ref": "#/$defs/envRef" },
-            "instance_url": { "type": "string", "format": "uri" }
+            "instance_url": { "type": "string", "format": "uri" },
+            "read_only": { "$ref": "#/$defs/readOnly" },
+            "reserve": { "$ref": "#/$defs/reserve" }
           },
           "required": ["username", "client_id", "key"],
           "additionalProperties": false
@@ -195,7 +221,9 @@
         {
           "properties": {
             "method": { "const": "sfdx-url" },
-            "url": { "$ref": "#/$defs/envRef" }
+            "url": { "$ref": "#/$defs/envRef" },
+            "read_only": { "$ref": "#/$defs/readOnly" },
+            "reserve": { "$ref": "#/$defs/reserve" }
           },
           "required": ["url"],
           "additionalProperties": false
@@ -204,7 +232,9 @@
           "properties": {
             "method": { "const": "access-token" },
             "token": { "$ref": "#/$defs/envRef" },
-            "instance_url": { "type": "string", "format": "uri" }
+            "instance_url": { "type": "string", "format": "uri" },
+            "read_only": { "$ref": "#/$defs/readOnly" },
+            "reserve": { "$ref": "#/$defs/reserve" }
           },
           "required": ["token", "instance_url"],
           "additionalProperties": false
@@ -212,6 +242,42 @@
       ]
     },
     "envOrText": { "type": "string", "minLength": 1 },
+    "reserve": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api_requests"],
+      "properties": {
+        "api_requests": {
+          "description": "A share of the daily API cap above 0 and below 1, or a whole number of requests of 1 or more.",
+          "anyOf": [
+            { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+            { "type": "integer", "minimum": 1 }
+          ]
+        }
+      }
+    },
+    "apiName": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+    "readOnly": {
+      "description": "Marks a named login as read only. gate --read proves it from the target. Each list is empty by default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apex": {
+          "description": "The Apex classes the login may run. The PERMIT records the SHA-256 of each body.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/apiName" }
+        },
+        "flows": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/apiName" } },
+        "pages": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/apiName" } },
+        "allow_write": {
+          "description": "The objects the login may be able to create, edit or delete anyway.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/apiName" }
+        }
+      }
+    },
     "policy": {
       "type": "object",
       "additionalProperties": false,
@@ -280,6 +346,33 @@
             "blackout": {
               "description": "Apply the blackout rule to operations. Default true.",
               "type": "boolean"
+            }
+          }
+        },
+        "reads": {
+          "description": "Settings for a read PERMIT, made by gate --read. Reads are always signed with sigstore, so policy.permit.signing must be sigstore.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ttl": {
+              "description": "How long a read PERMIT stays valid, as a Go duration between 1m and 24h. Default 10m.",
+              "type": "string",
+              "minLength": 1
+            },
+            "identity": {
+              "description": "The certificate identity a read PERMIT must carry, usually the workflow that reads. Empty means permit.identity.",
+              "type": "string",
+              "minLength": 1
+            },
+            "issuer": {
+              "description": "The OIDC issuer for identity. Empty means permit.issuer.",
+              "type": "string",
+              "minLength": 1
+            },
+            "fork_label": {
+              "description": "The label a maintainer puts on a pull request from a fork before a read is made for it. Default glassops:read.",
+              "type": "string",
+              "minLength": 1
             }
           }
         },
