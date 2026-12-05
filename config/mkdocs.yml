@@ -90,6 +90,7 @@ nav:
           - "Deploy with GitHub": docs/guides/deploy-with-github.md
           - "Bitbucket and GitLab": docs/guides/other-ci.md
           - "Scratch Org Settings": docs/guides/scratch-org-settings.md
+          - "Publish Governance Evidence": docs/guides/publish-evidence.md
 
     - Reference:
           - "CLI Reference": docs/reference/cli.md

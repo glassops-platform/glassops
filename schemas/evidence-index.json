@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/glassops-platform/glassops/schemas/evidence-index.json",
+  "title": "glassops evidence index",
+  "description": "The index.json that glassops evidence pack writes next to the files it copies.",
+  "type": "object",
+  "required": ["schema", "glassops_version", "created", "run", "ci", "decision", "files"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "glassops.evidence/v1" },
+    "glassops_version": { "type": "string" },
+    "created": { "type": "string", "format": "date-time" },
+    "run": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+    "ci": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "repository": { "type": "string" },
+        "ref": { "type": "string" },
+        "event": { "type": "string" },
+        "run_id": { "type": "string" },
+        "run_attempt": { "type": "string" }
+      }
+    },
+    "commit": { "type": "string" },
+    "target": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "tier": { "type": "string" },
+        "kind": { "type": "string" },
+        "kind_source": { "type": "string" }
+      }
+    },
+    "decision": { "enum": ["allow", "deny", "none"] },
+    "permit": {
+      "type": "object",
+      "required": ["id", "kind", "allow", "issued_at", "expires_at", "signature_alg"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["deploy", "operations"] },
+        "allow": { "type": "boolean" },
+        "issued_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "signature_alg": { "type": "string" }
+      }
+    },
+    "status": { "enum": ["pass", "fail", "error"] },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "bytes", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["permit", "signed-payload", "sigstore-bundle", "result"] },
+          "step": { "type": "string" },
+          "status": { "enum": ["pass", "fail", "error", "skipped", "empty"] },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  }
+}

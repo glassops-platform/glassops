@@ -18,6 +18,7 @@
 | `glassops deploy` | Deploys the change set to a target, only under a valid PERMIT |
 | `glassops verify` | After a deploy, checks that the target holds what the plan says |
 | `glassops report` | Summarises every result for the CI and writes SARIF |
+| `glassops evidence pack` | Copies the PERMIT and every step result into one folder with an index, for archiving or publishing |
 | `glassops env create` | Creates the ephemeral environment (a scratch org) that later steps use |
 | `glassops env delete` | Deletes that environment |
 | `glassops env sweep` | Deletes old environments that a cancelled run left behind |
@@ -249,6 +250,23 @@ Reads every result in the results directory. It writes a markdown summary to the
 | `--pr-comment` | `false` | On a GitHub pull request run, also post the summary as one pull request comment, created the first time and updated after. `report.pr_comment: true` does the same. A failed post only warns. See [Pull request comment](pr-comment-and-telemetry.md#pull-request-comment) |
 
 `report` exits with the worst status among the results: `0` when all pass, `1` when any failed, `2` when any errored. That lets a CI run it after a failed step with `if: always()` and still fail the job. It also exits `2` when there are no results or one cannot be read.
+
+### `glassops evidence pack`
+
+Copies the run's evidence into one folder: the PERMIT byte for byte, every step result in the results directory, and an `index.json` that names each file with its size and sha256. A Sigstore PERMIT also gets `permit.payload.json`, the exact bytes the signature covers, and `permit.sigstore.json`, its cosign bundle, so anyone can check it with `cosign verify-blob`. Run it with `when: always`, because a deny is evidence too. See [Publish governance evidence](../guides/publish-evidence.md) for the folder, the index and an upload recipe.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--out` | `<dir>/.glassops/evidence/<run>` | Evidence folder. It must not exist or must be empty |
+| `--run` | The CI run id, with `-<attempt>` for a second or later GitHub attempt, or `local-<UTC time>` | Run name in the index and the default folder. It starts with a letter or digit, holds only letters, digits, dot, dash and underscore, and is at most 128 characters |
+| `--permit` | `<dir>/.glassops/permit.json` | PERMIT file. A missing file means the run wrote no PERMIT, and the decision is `none`. Every `gate` writes the default file, so a pipeline with two `gate` steps packs the last one unless each gets its own pack |
+
+It reads only the results directory and the PERMIT. It never logs in and needs no key. A PERMIT that cannot be read, is for another commit, or was issued before the run's first step started is left out and listed under `skipped` in the index, and the step results are still packed. So is any JSON file in the results directory that is not a step result, and each one gets a warning annotation. SARIF and JUnit files are not copied. The folder is written in a working folder beside it and renamed at the end, so it appears whole or not at all. An exec command's own result file is left out without a warning, as `report` does. `evidence pack` writes no result file of its own. On GitHub it sets the step output `evidence` to the folder.
+
+| Exit | When |
+|---|---|
+| `0` | The folder is written, whatever the run decided |
+| `2` | There is no step result and no readable PERMIT, the folder already holds files, the run name is not allowed, or a file cannot be written |
 
 ### `glassops env create`
 
