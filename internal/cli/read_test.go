@@ -646,3 +646,30 @@ func mustRead(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+// doctor fails when read operations exist and the signing method is not sigstore, and checks the
+// read identity when it is.
+func TestDoctorReadSigning(t *testing.T) {
+	gh := map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", permit.RepositoryEnv: sigstoreRepo,
+		permit.OIDCRequestURLEnv: "https://example.invalid/token", permit.OIDCRequestTokenEnv: "syntheticRequestToken"}
+	for name, tc := range map[string]struct {
+		policy string
+		want   map[string]run.Status
+	}{
+		"hmac":     {"  permit_ttl: 90m\n", map[string]run.Status{"reads.signing": run.StatusFail}},
+		"sigstore": {readSigstorePermit, map[string]run.Status{"reads.identity": run.StatusPass, "reads.signing": ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := gateHarness(t, readConfig(tc.policy, ""))
+			h.env = gh
+			h.tools["cosign version"] = "GitVersion:    v2.4.1\n"
+			h.exec("doctor")
+			r := h.result(t, "doctor")
+			for check, want := range tc.want {
+				if got := checkStatus(r, check); got != want {
+					t.Errorf("%s: %q, want %q (%s)", check, got, want, detailOf(r, check))
+				}
+			}
+		})
+	}
+}
