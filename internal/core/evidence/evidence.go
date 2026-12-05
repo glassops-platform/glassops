@@ -44,6 +44,8 @@ const (
 	KindPayload = "signed-payload"
 	KindBundle  = "sigstore-bundle"
 	KindResult  = "result"
+	// KindData is a data param file a read PERMIT bound, such as the list of reads.
+	KindData = "data"
 )
 
 // Decisions the index records.
@@ -102,6 +104,23 @@ type PermitSummary struct {
 	SignatureAlg string    `json:"signature_alg"`
 }
 
+// DataFile is a data param file a read PERMIT bound, copied into the folder as File.
+type DataFile struct {
+	Operation string `json:"operation"`
+	Param     string `json:"param"`
+	// File is the name in the evidence folder.
+	File   string `json:"file"`
+	SHA256 string `json:"sha256"`
+}
+
+// ReadSummary is what the index says about a read PERMIT: the pull request it served, the
+// read-only proof and the data files, so a reader sees what was read and for whom.
+type ReadSummary struct {
+	PullRequest permit.PullRequest `json:"pull_request"`
+	ReadOnly    permit.ReadOnly    `json:"read_only"`
+	Data        []DataFile         `json:"data,omitempty"`
+}
+
 // File is one file in the evidence folder.
 type File struct {
 	Name   string `json:"name"`
@@ -129,6 +148,8 @@ type Index struct {
 	Target          *Target        `json:"target,omitempty"`
 	Decision        string         `json:"decision"`
 	Permit          *PermitSummary `json:"permit,omitempty"`
+	// Read is set for a read PERMIT.
+	Read *ReadSummary `json:"read,omitempty"`
 	// Status is the worst status among the step results: error, then fail, then pass. It
 	// is empty when the pack holds no step result.
 	Status  string    `json:"status,omitempty"`
@@ -147,6 +168,8 @@ type Options struct {
 	// Run names the run in the index.
 	Run string
 	CI  CI
+	// Dir is the project dir. A read PERMIT's data files are read from under it.
+	Dir string
 	// Commit is the CI commit. When it is empty the PERMIT's commit is used.
 	Commit  string
 	Version string
@@ -192,7 +215,7 @@ func Pack(o Options) (*Index, error) {
 	var permitEntries []entry
 	if o.PermitPath != "" {
 		if _, err := os.Stat(o.PermitPath); err == nil {
-			es, err := packPermit(o.PermitPath, idx, firstStarted(results))
+			es, err := packPermit(o.PermitPath, o.Dir, idx, firstStarted(results))
 			if err != nil {
 				return nil, err
 			}
@@ -299,7 +322,7 @@ func checkEmpty(dir string) error {
 // step started, is listed as skipped and returns no files. first is zero when there are no
 // results to compare with. A PERMIT that cannot be read is listed as skipped too, so the step
 // results of a broken run are still packed.
-func packPermit(path string, idx *Index, first time.Time) ([]entry, error) {
+func packPermit(path, dir string, idx *Index, first time.Time) ([]entry, error) {
 	name := filepath.Base(path)
 	p, err := permit.Read(path)
 	if err != nil {
@@ -337,6 +360,9 @@ func packPermit(path string, idx *Index, first time.Time) ([]entry, error) {
 	}
 
 	out := []entry{newEntry(PermitFile, KindPermit, raw)}
+	if p.KindOf() == permit.KindRead {
+		out = append(out, packRead(p, dir, idx)...)
+	}
 	if p.Signature.Alg != permit.SigstoreAlgorithm {
 		return out, nil
 	}
@@ -352,6 +378,84 @@ func packPermit(path string, idx *Index, first time.Time) ([]entry, error) {
 		return nil, fmt.Errorf("evidence: rebuild the signed payload: %w", err)
 	}
 	return append(out, newEntry(PayloadFile, KindPayload, payload), newEntry(BundleFile, KindBundle, bundle)), nil
+}
+
+// packRead records a read PERMIT's pull request and read-only proof in the index and copies
+// each data param file it bound. A file that is missing, or whose digest differs from the one
+// the PERMIT recorded, is listed as skipped and not copied, because it is not what was read.
+func packRead(p permit.Permit, dir string, idx *Index) []entry {
+	if p.PullRequest == nil || p.ReadOnly == nil {
+		return nil
+	}
+	sum := &ReadSummary{PullRequest: *p.PullRequest, ReadOnly: *p.ReadOnly}
+	var out []entry
+	ops := make([]string, 0, len(p.OperationParams))
+	for op := range p.OperationParams {
+		ops = append(ops, op)
+	}
+	sort.Strings(ops)
+	for _, op := range ops {
+		params := p.OperationParams[op]
+		names := make([]string, 0, len(params))
+		for n := range params {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			v := params[n]
+			if v.SHA256 == "" {
+				continue
+			}
+			name := "data." + op + "." + n
+			rel := filepath.Join(dir, filepath.FromSlash(v.Value))
+			data, err := readData(dir, rel)
+			switch {
+			case err != nil:
+				idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: fmt.Sprintf("the data file %s cannot be read: %v", v.Value, err)})
+				continue
+			case hexSum(data) != v.SHA256:
+				idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: fmt.Sprintf("the data file %s differs from the digest the PERMIT bound, so it is not what was read", v.Value)})
+				continue
+			}
+			e := newEntry(name, KindData, data)
+			out = append(out, e)
+			sum.Data = append(sum.Data, DataFile{Operation: op, Param: n, File: name, SHA256: v.SHA256})
+		}
+	}
+	idx.Read = sum
+	return out
+}
+
+// maxDataFile is the most a data file copied into the evidence folder may hold.
+const maxDataFile = 16 << 20
+
+// readData reads a regular file under dir, refusing a symbolic link and a file that is over
+// maxDataFile.
+func readData(dir, path string) ([]byte, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, errors.New("it is outside the project dir")
+	}
+	st, err := os.Stat(real)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > maxDataFile {
+		return nil, errors.New("it is not a regular file of a size the pack takes")
+	}
+	return os.ReadFile(real)
+}
+
+func hexSum(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
 }
 
 // packResults reads every *.json in dir. Step results are copied, oldest first. An exec

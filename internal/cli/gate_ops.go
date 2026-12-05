@@ -32,7 +32,7 @@ const (
 	opsNoPlanDetail   = "operations PERMIT, no plan"
 	configCommitMech  = "config_commit"
 	gateOpsFlagDetail = "--ops makes an operations PERMIT and reads no plan, so it cannot be combined with --plan, --deploy-command or --exec-command"
-	gateParamDetail   = "--param gives a value to an operation, so it needs --ops"
+	gateParamDetail   = "--param gives a value to an operation, so it needs --ops or --read"
 )
 
 // opsSkip is a rule that is not part of an operations PERMIT. It records a skipped result so the

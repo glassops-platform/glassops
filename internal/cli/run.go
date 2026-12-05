@@ -314,6 +314,11 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 	var argv []string
 	if s.Target != "" {
 		ss, err := app.execSession(ctx, g, c, s, res)
+		if errors.Is(err, errReserve) {
+			// A refusal to start, not a failure. The code tells a workflow to fall back.
+			_ = app.finishCode(res, c, g)
+			return exitcode.Reserve
+		}
 		if err != nil {
 			return app.finishCode(res, c, g)
 		}

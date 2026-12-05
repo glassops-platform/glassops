@@ -53,7 +53,7 @@ func (app *App) runOp(ctx context.Context, g *globals, name string) error {
 	path := permitPathOf(g, "")
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		res.Facts["exec.op"] = name
-		res.AddCheck("permit", run.StatusError, fmt.Sprintf("there is no PERMIT at %s. glassops op never gates, so run gate --ops %s first", path, name))
+		res.AddCheck("permit", run.StatusError, fmt.Sprintf("there is no PERMIT at %s. glassops op never gates, so run gate --ops %s first, or gate --read %s --pr <number> --pr-head <sha> for a read operation", path, name, name))
 		return app.finish(res, c, g)
 	}
 	s := pipeline.Step{Name: config.ExecStep, Op: name, When: pipeline.Success, Raw: "op " + name}

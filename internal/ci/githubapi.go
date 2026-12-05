@@ -58,6 +58,53 @@ type apiPull struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	State string `json:"state"`
+	Head  struct {
+		SHA  string `json:"sha"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
+	} `json:"head"`
+	Base struct {
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
+	} `json:"base"`
+}
+
+// PullInfo is what a read PERMIT needs to know about a pull request.
+type PullInfo struct {
+	// State is open or closed.
+	State   string
+	HeadSHA string
+	// Fork is true when the head repository is not the base repository. A pull request whose
+	// head repository is gone counts as a fork.
+	Fork   bool
+	Labels []string
+}
+
+// PullInfo reads a pull request from GET /repos/{repo}/pulls/{number}: its state, head commit,
+// whether it comes from a fork and its labels.
+func (a *GitHubAPI) PullInfo(ctx context.Context, repo string, number int) (PullInfo, error) {
+	if !validRepo(repo) {
+		return PullInfo{}, fmt.Errorf("github api: repository %q is not owner/name", repo)
+	}
+	if number <= 0 {
+		return PullInfo{}, fmt.Errorf("github api: pull request number %d is not valid", number)
+	}
+	var p apiPull
+	if _, err := a.get(ctx, "/repos/"+repo+"/pulls/"+strconv.Itoa(number), &p); err != nil {
+		return PullInfo{}, err
+	}
+	info := PullInfo{State: p.State, HeadSHA: p.Head.SHA, Fork: true}
+	if p.Head.Repo != nil && p.Base.Repo != nil && p.Head.Repo.FullName != "" &&
+		strings.EqualFold(p.Head.Repo.FullName, p.Base.Repo.FullName) {
+		info.Fork = false
+	}
+	for _, l := range p.Labels {
+		info.Labels = append(info.Labels, l.Name)
+	}
+	return info, nil
 }
 
 // PullForCommit returns the pull request a commit came from, from

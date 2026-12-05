@@ -19,6 +19,8 @@ type permitVerifyOptions struct {
 	planPath   string
 	// deployCommand is the JSON array given to --deploy-command, as gate takes it.
 	deployCommand string
+	// pr is the pull request number a read PERMIT must be for. Zero means any.
+	pr int
 }
 
 func newPermitCommand(app *App, g *globals) *cobra.Command {
@@ -35,7 +37,7 @@ func newPermitVerifyCommand(app *App, g *globals) *cobra.Command {
 	o := &permitVerifyOptions{}
 	cmd := &cobra.Command{
 		Use:   "verify",
-		Short: "Check that a PERMIT allows this deploy",
+		Short: "Check that a PERMIT allows this deploy, operation or read",
 		Long: "permit verify checks the PERMIT's signature and that it allows a deploy of this\n" +
 			"plan, at this commit, with this config, to this target, before it expires. It\n" +
 			"exits 0 when the PERMIT holds and 1 when it does not, so any deploy tool can honour\n" +
@@ -54,6 +56,7 @@ func newPermitVerifyCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.permitPath, "permit", "", "PERMIT file (default <dir>/.glassops/permit.json)")
 	f.StringVar(&o.planPath, "plan", "", "change set file (default <dir>/.glassops/plan.json)")
 	f.StringVar(&o.deployCommand, "deploy-command", "", `provider exec only: the command deploy -- is about to run, as a JSON array of strings, as gate takes it. The PERMIT must bind exactly this command`)
+	f.IntVar(&o.pr, "pr", 0, "a read PERMIT only: require the PERMIT to be for this pull request number")
 	_ = cmd.MarkFlagRequired("target")
 	return cmd
 }
@@ -107,6 +110,14 @@ func (app *App) permitVerify(g *globals, o *permitVerifyOptions) error {
 	// An operations PERMIT binds no plan, so it has its own check, which reads none.
 	if peek, perr := permit.Read(permitPathOf(g, o.permitPath)); perr == nil && peek.KindOf() == permit.KindOperations {
 		return app.permitVerifyOps(g, o, res, c, proj, loaded, t, peek, stop)
+	}
+
+	// A read PERMIT binds no plan either.
+	if peek, perr := permit.Read(permitPathOf(g, o.permitPath)); perr == nil && peek.KindOf() == permit.KindRead {
+		return app.permitVerifyRead(g, o, res, c, proj, loaded, t, peek, stop)
+	}
+	if o.pr != 0 {
+		return stop("pr", errors.New("--pr applies to a read PERMIT, and this PERMIT is not one"))
 	}
 
 	planPath := o.planPath

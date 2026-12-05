@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -111,6 +116,13 @@ func (app *App) bindOperations(g *globals, cfg *config.Config, names []string, g
 				}
 				pv.Blob = blob
 			}
+			if limits.Data {
+				sum, err := dataDigest(g.dir, v, limits)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", source, err)
+				}
+				pv.SHA256 = sum
+			}
 			params[p] = pv
 		}
 		cmd, err := permit.ResolveOperation(op, params)
@@ -150,6 +162,85 @@ func (app *App) fileBlob(g *globals, rev, path string) (string, error) {
 		return "", fmt.Errorf("file %s in the working tree differs from %s. Its bytes must equal the committed file, so a checkout that converts its line endings is refused", path, short(rev))
 	}
 	return blob, nil
+}
+
+// dataDigest reads the data file rel under dir and returns its SHA-256, in hex. The file need
+// not be tracked in git. It must be a regular file inside dir that is no larger than the
+// param's max_bytes, and valid JSON when the param's format is json. A symbolic link, to a file
+// outside dir or inside it, is refused, so a link cannot make a path name other bytes than the
+// ones read.
+func dataDigest(dir, rel string, limits config.Param) (string, error) {
+	data, err := readDataFile(dir, rel, limits.MaxBytes)
+	if err != nil {
+		return "", err
+	}
+	if limits.Format == config.DataFormatJSON && !json.Valid(data) {
+		return "", fmt.Errorf("data file %s is not valid JSON", rel)
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// readDataFile reads the regular file rel under dir, refusing a symbolic link anywhere on its
+// path, a file outside dir and a file larger than max bytes.
+func readDataFile(dir, rel string, max int) ([]byte, error) {
+	if err := config.CheckFilePath(rel); err != nil {
+		return nil, err
+	}
+	full := filepath.Join(dir, filepath.FromSlash(rel))
+	st, err := os.Lstat(full)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: %w", rel, errors.Unwrap(err))
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("data file %s is not a regular file, and a symbolic link is refused", rel)
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: %v", rel, err)
+	}
+	real, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: %v", rel, err)
+	}
+	if r, err := filepath.Rel(root, real); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.Clean(real) != filepath.Join(root, filepath.FromSlash(rel)) {
+		return nil, fmt.Errorf("data file %s reaches outside the project dir through a link", rel)
+	}
+	if st.Size() > int64(max) {
+		return nil, fmt.Errorf("data file %s is %d bytes, and max_bytes is %d", rel, st.Size(), max)
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: cannot be opened", rel)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: cannot be read", rel)
+	}
+	if len(data) > max {
+		return nil, fmt.Errorf("data file %s is more than max_bytes %d", rel, max)
+	}
+	return data, nil
+}
+
+// checkDataParams checks, for each data param of op, that the file now holds the bytes whose
+// SHA-256 the PERMIT recorded. A changed, missing or oversize file refuses the run.
+func checkDataParams(g *globals, opName string, op config.Operation, ps map[string]permit.ParamValue) error {
+	for _, name := range op.DataParams() {
+		v, ok := ps[name]
+		if !ok || v.SHA256 == "" {
+			return fmt.Errorf("%w: the permit records no SHA-256 for data param %s.%s", permit.ErrMismatch, opName, name)
+		}
+		sum, err := dataDigest(g.dir, v.Value, op.Params[name])
+		if err != nil {
+			return err
+		}
+		if sum != v.SHA256 {
+			return fmt.Errorf("%w: data file %s is SHA-256 %s, and the PERMIT bound %s", permit.ErrMismatch, v.Value, short(sum), short(v.SHA256))
+		}
+	}
+	return nil
 }
 
 // execDigests returns the digests of the bindings' commands, sorted and without repeats.
@@ -210,6 +301,9 @@ func paramsText(ps map[string]permit.ParamValue) string {
 		s := fmt.Sprintf("%s=%q", name, v.Value)
 		if v.Blob != "" {
 			s += " (blob " + short(v.Blob) + ")"
+		}
+		if v.SHA256 != "" {
+			s += " (sha256 " + short(v.SHA256) + ")"
 		}
 		parts = append(parts, s)
 	}

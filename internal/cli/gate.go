@@ -56,9 +56,14 @@ type gateOptions struct {
 	execCommands []string
 	// ops names the operations of an operations PERMIT, from --ops. Empty means a deploy gate.
 	ops []string
-	// params are the --param values for the operations in ops, each <op>.<param>=<value>, or
-	// <param>=<value> when ops names one operation.
+	// params are the --param values for the operations in ops or read, each
+	// <op>.<param>=<value>, or <param>=<value> when one operation is named.
 	params []string
+	// read names the read operations of a read PERMIT, from --read. With prNumber and prHead
+	// it makes a read PERMIT for one pull request.
+	read     []string
+	prNumber int
+	prHead   string
 }
 
 func newGateCommand(app *App, g *globals) *cobra.Command {
@@ -83,7 +88,11 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"It runs the blackout rule, and the window rule when policy.operations.window\n" +
 			"is true. --param gives a value to an operation whose run is a list with params.\n" +
 			"Each value is checked against its limits before any rule runs, and the PERMIT\n" +
-			"records it, so the operation runs with exactly that value.",
+			"records it, so the operation runs with exactly that value.\n" +
+			"With --read, --pr and --pr-head it makes a read PERMIT for read operations and one pull\n" +
+			"request. It needs Sigstore signing. It logs in with the read operation's read-only\n" +
+			"login and its inspector, proves the login is read only, checks the pull request and\n" +
+			"the API reserve, and binds the data params the pull request's job produced.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.gate(cmd.Context(), g, o)
@@ -97,7 +106,10 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.deployCommand, "deploy-command", "", `provider exec only: the command deploy -- will run, as a JSON array of strings such as '["./deploy.sh","--prod"]'. The PERMIT binds its sha256, never the text`)
 	f.StringArrayVar(&o.execCommands, "exec-command", nil, "the run text of a pipeline exec step that may run with a session on the target, exactly as written. Repeat for each step. The PERMIT binds its sha256, never the text")
 	f.StringSliceVar(&o.ops, "ops", nil, "operation names from glassops.yaml, comma separated, to make an operations PERMIT with no plan")
-	f.StringArrayVar(&o.params, "param", nil, "with --ops, a value for an operation param, as <operation>.<param>=<value>, or <param>=<value> when --ops names one operation. Repeat for each param. The PERMIT records the value")
+	f.StringSliceVar(&o.read, "read", nil, "read operation names from glassops.yaml, comma separated, to make a read PERMIT for one pull request. Needs --pr and --pr-head")
+	f.IntVar(&o.prNumber, "pr", 0, "with --read, the number of the pull request the reads are for")
+	f.StringVar(&o.prHead, "pr-head", "", "with --read, the head commit of that pull request. The PERMIT is made only when the pull request is still at this commit")
+	f.StringArrayVar(&o.params, "param", nil, "with --ops or --read, a value for an operation param, as <operation>.<param>=<value>, or <param>=<value> when --ops names one operation. Repeat for each param. The PERMIT records the value")
 	return cmd
 }
 
@@ -138,6 +150,15 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	cfg := loaded.Config
 	rememberProjectDir(cfg, g.dir)
+	if len(o.ops) > 0 && len(o.read) > 0 {
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--ops and --read make different PERMITs, so give only one")}
+	}
+	if len(o.read) > 0 {
+		return app.gateRead(ctx, g, o, c, proj, loaded)
+	}
+	if o.prNumber != 0 || o.prHead != "" {
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--pr and --pr-head belong to --read")}
+	}
 	if len(o.ops) > 0 {
 		return app.gateOps(ctx, g, o, c, proj, loaded)
 	}
@@ -145,7 +166,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New(gateParamDetail)}
 	}
 	if o.target == "" {
-		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("gate needs --target, or --ops to make an operations PERMIT")}
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("gate needs --target, or --ops or --read to make a PERMIT with no plan")}
 	}
 
 	res := run.New("gate", app.Now)
@@ -571,12 +592,22 @@ func readResult(path string) (run.Result, bool, error) {
 // and the Id and kind come from what the target reports. It returns the PERMIT target, the
 // guard's check, and whether the guard ran and passed.
 func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect bool) (permit.Target, policy.Result, bool) {
+	pt, check, sess := r.targetFactsKeep(ctx, t, noConnect)
+	if sess != nil {
+		_ = sess.Close()
+	}
+	return pt, check, sess != nil
+}
+
+// targetFactsKeep is targetFacts, but it returns the session the guard logged in with, which the
+// caller must close, or nil when the guard did not run or did not pass.
+func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noConnect bool) (permit.Target, policy.Result, providers.Session) {
 	pt := permit.Target{Name: t.Name, Tier: t.Tier, ID: t.ID, Kind: configuredKind(t)}
 	if pt.Kind != string(providers.KindUnknown) {
 		pt.KindSource = permit.KindDeclared
 	}
 	check := policy.Result{Rule: "guard", Outcome: policy.Skipped, Detail: fmt.Sprintf("--no-connect, so the guard did not run and the configured Id and %s are recorded", declaredKindText(pt.Kind))}
-	connected := false
+	var kept providers.Session
 	if !noConnect {
 		s, info, err := r.app.connect(ctx, r.proj.provider, t)
 		var mm *guard.MismatchError
@@ -592,13 +623,12 @@ func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect
 			check = policy.Result{Rule: "guard", Outcome: policy.Fail, Detail: "the guard could not run"}
 			r.evidenceFail("target", err.Error())
 		default:
-			_ = s.Close()
+			kept = s
 			r.doc.Merge(r.proj.provider.Name()+".", info.Facts)
 			pt.ID = info.ID
 			pt.Kind = string(info.Kind)
 			pt.KindSource = ""
 			check = policy.Result{Rule: "guard", Outcome: policy.Pass, Detail: fmt.Sprintf("%s %s", info.Kind, info.ID)}
-			connected = true
 		}
 	}
 	r.doc.Set(facts.TargetName, pt.Name)
@@ -608,7 +638,7 @@ func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect
 	if pt.KindSource != "" {
 		r.doc.Set(facts.TargetKindSource, pt.KindSource)
 	}
-	return pt, check, connected
+	return pt, check, kept
 }
 
 // configuredKind is the kind the guard requires for a target: its tier's rule, or else the
