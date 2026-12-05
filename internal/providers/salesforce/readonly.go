@@ -323,6 +323,9 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 		NamespacePrefix *string `json:"NamespacePrefix"`
 		Body            *string `json:"Body"`
 		Markup          *string `json:"Markup"`
+		// LengthWithoutComments is -1 for a managed class whose source is hidden. Its Body
+		// is then a placeholder or a stub of the global signatures, not the code that runs.
+		LengthWithoutComments *int `json:"LengthWithoutComments"`
 	}
 	add := func(kind string, ids []string, q string, body func(codeRow) *string) error {
 		if len(ids) == 0 {
@@ -339,12 +342,18 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 			b := body(r)
 			// A body that is null, or empty, is one the inspector cannot read, such as a
 			// protected managed class. Hashing it would give every such class the same hash.
-			if b == nil || *b == "" {
-				return fmt.Errorf("salesforce: the %s %s came back with no body, so its hash cannot be recorded", kind, r.Name)
-			}
 			name := r.Name
 			if r.NamespacePrefix != nil && *r.NamespacePrefix != "" {
 				name = *r.NamespacePrefix + "__" + name
+			}
+			if b == nil || *b == "" {
+				return fmt.Errorf("salesforce: the %s %s came back with no body, so its hash cannot be recorded", kind, name)
+			}
+			// A managed class or page whose source is hidden returns a placeholder or a stub
+			// in place of the code that runs. Its hash would not change when the package is
+			// upgraded, so it is refused whether or not it is listed.
+			if hiddenSource(*b, r.LengthWithoutComments) {
+				return fmt.Errorf("salesforce: the %s %s is managed code whose source is hidden, so what it runs cannot be checked. Remove its access from the read login", kind, name)
 			}
 			sum := sha256.Sum256([]byte(*b))
 			out.Code = append(out.Code, providers.ExecutableCode{Type: kind, Name: name, SHA256: hex.EncodeToString(sum[:])})
@@ -358,7 +367,7 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 		}
 		return nil
 	}
-	if err := add(providers.CodeApex, classIDs, "SELECT Id, Name, NamespacePrefix, Body FROM ApexClass WHERE Id IN ", func(r codeRow) *string { return r.Body }); err != nil {
+	if err := add(providers.CodeApex, classIDs, "SELECT Id, Name, NamespacePrefix, Body, LengthWithoutComments FROM ApexClass WHERE Id IN ", func(r codeRow) *string { return r.Body }); err != nil {
 		return providers.ReadOnlyFacts{}, err
 	}
 	if err := add(providers.CodePage, pageIDs, "SELECT Id, Name, NamespacePrefix, Markup FROM ApexPage WHERE Id IN ", func(r codeRow) *string { return r.Markup }); err != nil {
@@ -406,4 +415,17 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 		return strings.Compare(a.Name, b.Name)
 	})
 	return out, nil
+}
+
+// hiddenSourcePlaceholder is the body Salesforce returns for a managed class or page whose
+// source is not visible to the org.
+const hiddenSourcePlaceholder = "(hidden)"
+
+// hiddenSource reports whether a class or page body is not the code that runs: the hidden
+// placeholder, or a class whose length without comments is -1.
+func hiddenSource(body string, lengthWithoutComments *int) bool {
+	if strings.TrimSpace(body) == hiddenSourcePlaceholder {
+		return true
+	}
+	return lengthWithoutComments != nil && *lengthWithoutComments == -1
 }

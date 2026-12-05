@@ -63,7 +63,8 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | [`glassops evidence pack`](cli.md#glassops-evidence-pack), its `index.json` ([`schemas/evidence-index.json`](https://github.com/glassops-platform/glassops/blob/main/schemas/evidence-index.json)), the signed payload and bundle of a Sigstore PERMIT as files, and `.glassops/evidence/` in the `glassops-deploy.yml` artifact, which now sets `include-hidden-files` so the hidden `.glassops/` folder is uploaded. See [Publish governance evidence](../guides/publish-evidence.md) | v1.5.0-rc.2 |
 | `GITHUB_RUN_ATTEMPT` passed into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so a re-run packs its evidence into its own folder | v1.5.0-rc.2 |
 | A person's environment approval of a run of `schedule_ok` operations recorded as `approver` in the operations PERMIT's [`separation_of_duties`](permit-and-rules.md#operations-permit) block, as evidence that is never required | v1.5.0-rc.2 |
-| The [read PERMIT](permit-and-rules.md#read-permit): `gate --read`, `operations.<name>.read`, `read_only` logins with an inspector, `reserve`, `policy.reads`, `data` params, `permit verify --pr`, and exit code 3 for a reached API reserve | Unreleased |
+| The [read PERMIT](permit-and-rules.md#read-permit): `gate --read`, `operations.<name>.read`, `read_only` logins with an inspector, `reserve`, `policy.reads`, `data` params, `permit verify --pr`, and exit code 3 for a reached API reserve | v1.6.0-rc.1 |
+| `read_only.code` refusing a managed Apex class or Visualforce page whose source is hidden, listed or not | Unreleased |
 
 ## Release tags
 
