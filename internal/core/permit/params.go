@@ -16,6 +16,24 @@ import (
 // which starts with [, so no argv digest can equal a run text digest.
 const argvDomain = "argv:v1\n"
 
+// argvDataDomain starts the bytes DataArgvDigest hashes.
+const argvDataDomain = "argv:v2\n"
+
+// DataArgvDigest is the value exec_commands_sha256 lists for an operation whose run is a list
+// and takes data params: the sha256, in hex, of "argv:v2", a newline, and a canonical JSON
+// object {"argv": [...], "data": {"<param>": "<sha256 of the file>"}}. The digest of each data
+// file is part of what the PERMIT binds, so the command and its data cannot be told apart. An
+// empty argv gives "".
+func DataArgvDigest(argv []string, data map[string]string) string {
+	if len(argv) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	h.Write([]byte(argvDataDomain))
+	h.Write(canonicalJSON(map[string]any{"argv": argv, "data": data}))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // ArgvDigest is the value exec_commands_sha256 lists for an operation whose run is a list:
 // the sha256, in hex, of "argv:v1", a newline, and the argv as a canonical JSON array of
 // strings. Each argument stays one element. An empty argv gives "".
@@ -30,29 +48,32 @@ func ArgvDigest(argv []string) string {
 }
 
 // ParamValue is one value a PERMIT records for an operation param. A file param also records
-// the git blob of the file at the PERMIT's commit, so the file's contents are bound too. In
-// JSON a value without a blob is a plain string, and one with a blob is
-// {"value": "...", "blob": "..."}.
+// the git blob of the file at the PERMIT's commit, so the file's contents are bound too. A data
+// param records the SHA-256 of the file as gate read it. In JSON a plain value is a string, a
+// file value is {"value": "...", "blob": "..."} and a data value is
+// {"value": "...", "sha256": "..."}.
 type ParamValue struct {
-	Value string
-	Blob  string
+	Value  string
+	Blob   string
+	SHA256 string
 }
 
 type paramValueFile struct {
-	Value string `json:"value"`
-	Blob  string `json:"blob"`
+	Value  string `json:"value"`
+	Blob   string `json:"blob,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
-// MarshalJSON writes a plain string, or an object when the value has a blob.
+// MarshalJSON writes a plain string, or an object when the value has a blob or a digest.
 func (v ParamValue) MarshalJSON() ([]byte, error) {
-	if v.Blob == "" {
+	if v.Blob == "" && v.SHA256 == "" {
 		return json.Marshal(v.Value)
 	}
 	return json.Marshal(paramValueFile(v))
 }
 
-// UnmarshalJSON reads a string, or an object with exactly value and blob. Any other field is
-// refused, because it would not be covered the way the signer wrote it.
+// UnmarshalJSON reads a string, or an object with value and exactly one of blob and sha256.
+// Any other field is refused, because it would not be covered the way the signer wrote it.
 func (v *ParamValue) UnmarshalJSON(data []byte) error {
 	data = bytes.TrimSpace(data)
 	if len(data) > 0 && data[0] == '"' {
@@ -63,10 +84,10 @@ func (v *ParamValue) UnmarshalJSON(data []byte) error {
 	dec.DisallowUnknownFields()
 	var f paramValueFile
 	if err := dec.Decode(&f); err != nil {
-		return fmt.Errorf("a param value is a string or {value, blob}: %w", err)
+		return fmt.Errorf("a param value is a string, {value, blob} or {value, sha256}: %w", err)
 	}
-	if f.Blob == "" {
-		return errors.New("a param value object needs a blob")
+	if (f.Blob == "") == (f.SHA256 == "") {
+		return errors.New("a param value object needs exactly one of blob and sha256")
 	}
 	*v = ParamValue(f)
 	return nil
@@ -105,7 +126,38 @@ func ResolveOperation(op config.Operation, params map[string]ParamValue) (Operat
 	if err != nil {
 		return OperationCommand{}, err
 	}
+	// Each param carries the proof its kind needs, and no other kind's.
+	data := map[string]string{}
+	for name, v := range params {
+		decl := op.Params[name]
+		switch {
+		case decl.Data && !validSHA256(v.SHA256):
+			return OperationCommand{}, fmt.Errorf("param %s is a data param and needs the SHA-256 of its file", name)
+		case !decl.Data && v.SHA256 != "":
+			return OperationCommand{}, fmt.Errorf("param %s is not a data param, so it records no SHA-256", name)
+		case decl.Data && v.Blob != "":
+			return OperationCommand{}, fmt.Errorf("param %s is a data param, so it records no git blob", name)
+		case decl.Data:
+			data[name] = v.SHA256
+		}
+	}
+	if len(data) > 0 {
+		return OperationCommand{Argv: argv, Digest: DataArgvDigest(argv, data)}, nil
+	}
 	return OperationCommand{Argv: argv, Digest: ArgvDigest(argv)}, nil
+}
+
+// validSHA256 reports whether s is 64 lower case hex digits.
+func validSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // checkOperationParams refuses values recorded for an operation the PERMIT does not list.

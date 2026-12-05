@@ -11,6 +11,13 @@ import (
 // records. gate --read proves it from the target, so a login that can write, or can run code
 // that is not listed here, is refused. Every list is empty by default.
 type ReadOnly struct {
+	// Inspector names another login on the same target that can read the setup data about this
+	// login's user: its permission sets, the objects and system permissions they grant and the
+	// Apex classes it can run. A read login is often an integration user that cannot read any
+	// of that about itself, so a second login with View Setup does the reading. GlassOps runs
+	// only its own queries as the inspector, and no operation or step may use it. It also reads
+	// the API requests left. It is required.
+	Inspector string `yaml:"inspector,omitempty" json:"inspector,omitempty"`
 	// Apex, Flows and Pages are the executable code the login may run: the Apex classes, Flows
 	// and pages its profile and permission sets give it. Apex runs in system mode, so a class
 	// can write even when the login has no write permission, and each one the login can run must
@@ -195,10 +202,50 @@ func checkReads(c *Config) []string {
 				}
 			}
 			if ro := a.ReadOnly; ro != nil {
+				switch {
+				case ro.Inspector == "":
+					add("%s.read_only.inspector: a read-only login needs an inspector, another login on this target that can read the setup data about it", where)
+				case ro.Inspector == ln:
+					add("%s.read_only.inspector: a login cannot inspect itself, because the user it checks cannot be trusted to report on itself", where)
+				default:
+					in, ok := t.Logins[ro.Inspector]
+					switch {
+					case !ok:
+						add("%s.read_only.inspector: %q is not a login on target %s", where, ro.Inspector, name)
+					case in.ReadOnly != nil:
+						add("%s.read_only.inspector: %q is itself read_only. The inspector is a login that can read setup data, not a read login", where, ro.Inspector)
+					}
+				}
 				problems = append(problems, checkNames(where+".read_only.apex", ro.Apex)...)
 				problems = append(problems, checkNames(where+".read_only.flows", ro.Flows)...)
 				problems = append(problems, checkNames(where+".read_only.pages", ro.Pages)...)
 				problems = append(problems, checkNames(where+".read_only.allow_write", ro.AllowWrite)...)
+			}
+		}
+	}
+
+	// An inspector login only reads setup data for GlassOps. Nothing else may log in with it,
+	// so a command never holds the credential that can read the proof it is judged by.
+	inspectors := map[string]map[string]bool{}
+	for tn, t := range c.Targets {
+		for _, a := range t.Logins {
+			if a.ReadOnly != nil && a.ReadOnly.Inspector != "" {
+				if inspectors[tn] == nil {
+					inspectors[tn] = map[string]bool{}
+				}
+				inspectors[tn][a.ReadOnly.Inspector] = true
+			}
+		}
+	}
+	for _, name := range sortedKeys(c.Operations) {
+		if op := c.Operations[name]; op.Login != "" && inspectors[op.Target][op.Login] {
+			add("operations.%s.login: %q is an inspector login, which only GlassOps' own queries may use", name, op.Login)
+		}
+	}
+	for _, pn := range sortedKeys(c.Pipelines) {
+		for i, s := range c.Pipelines[pn] {
+			if s.Login != "" && inspectors[s.Target][s.Login] {
+				add("pipelines.%s[%d].login: %q is an inspector login, which only GlassOps' own queries may use", pn, i, s.Login)
 			}
 		}
 	}

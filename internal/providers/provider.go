@@ -342,13 +342,17 @@ type ReserveRequest struct {
 	APIRequests float64
 }
 
-// ReserveResult is what a provider found on the hub. It holds counts only, never a name,
-// a username or a URL.
+// ReserveResult is what a provider found on the hub or the target. It holds counts only,
+// never a name, a username or a URL.
 type ReserveResult struct {
-	// Reached is true when env create must not create anything.
+	// Reached is true when env create, or a read, must not go on.
 	Reached bool
 	// Detail says why in one plain sentence.
 	Detail string
+	// Remaining, Max and Floor are the daily API requests left, the daily cap and the number
+	// that had to stay left. CheckAPIReserve sets them. They are zero when the provider read
+	// no daily API figure.
+	Remaining, Max, Floor int
 	// Facts are the counts read, such as env.reserve.api_remaining.
 	Facts map[string]any
 }
@@ -360,6 +364,75 @@ type ReserveResult struct {
 type EnvReserver interface {
 	// CheckReserve reads the hub's limits once.
 	CheckReserve(ctx context.Context, hub Session, req ReserveRequest) (ReserveResult, error)
+}
+
+// APIReserver is implemented by providers that can read how many daily API requests a target
+// has left, as the user of a session. It is separate from EnvReserver, which reads a Dev Hub
+// and its scratch org limits. gate --read and op call it for a target or login that sets a
+// reserve. A failure to read is an error, never a pass.
+type APIReserver interface {
+	// CheckAPIReserve reads the daily API limit once as the session's user and says whether
+	// fewer requests are left than req asks to keep.
+	CheckAPIReserve(ctx context.Context, s Session, req ReserveRequest) (ReserveResult, error)
+}
+
+// Executable code types in ExecutableCode.Type.
+const (
+	CodeApex = "apex"
+	CodeFlow = "flow"
+	CodePage = "page"
+)
+
+// ExecutableCode is one piece of code the session's user can run, with the SHA-256 of its body
+// as the target holds it, in hex.
+type ExecutableCode struct {
+	// Type is CodeApex, CodeFlow or CodePage.
+	Type   string
+	Name   string
+	SHA256 string
+}
+
+// ObjectGrant is a permission set that lets the subject create, edit, delete or modify all
+// records of an object.
+type ObjectGrant struct {
+	Object string
+	// Via names the permission set that grants it.
+	Via string
+}
+
+// ReadOnlyFacts is what a target reports about what one user could change. It holds names and
+// hashes only, never a body, a username or a URL.
+type ReadOnlyFacts struct {
+	// ObjectGrants are the objects the user's permission sets let it create, edit, delete or
+	// modify all of, each with the set that grants it. Objects every user can write
+	// regardless of permission sets, such as Chatter, files and preferences, are not listed.
+	ObjectGrants []ObjectGrant
+	// SystemPermissions are the system permissions the user holds that let it change data,
+	// metadata or users, such as ModifyAllData. A permission that only reads, such as
+	// ViewAllData, is not listed.
+	SystemPermissions []string
+	// APIEnabled is true when at least one of the user's permission sets lets it use the API.
+	APIEnabled bool
+	// ViewAllData is true when the user can read every record. It is allowed and recorded.
+	ViewAllData bool
+	// Code is the executable code the user can run. Apex runs in system mode, so each class
+	// the user can run counts, because it may write.
+	Code []ExecutableCode
+	// Facts are the counts and settings read, under the provider's own prefix.
+	Facts map[string]any
+}
+
+// ReadOnlyReporter is implemented by providers that can say what one user could change: the
+// objects its permission sets let it write, the system permissions it holds and the executable
+// code it can run. The user often cannot read this about itself, so an inspector session, a
+// second login that can read the setup data, does the reading, and the subject is the session
+// whose user is inspected. gate --read needs it, and denies the PERMIT with the check
+// evidence.read_only when the provider does not implement it or cannot read the facts. op reads
+// the facts again before it runs, so a body that changed after gate stops the run.
+type ReadOnlyReporter interface {
+	// ReadOnlyFacts reads the facts about the subject's user, with the inspector's rights. It
+	// never changes the target.
+	ReadOnlyFacts(ctx context.Context, inspector, subject Session) (ReadOnlyFacts, error)
 }
 
 // SeedRequest asks a provider to put the base state an ephemeral target needs before a

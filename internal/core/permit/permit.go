@@ -29,6 +29,7 @@ const Schema = "glassops.permit/v1"
 const (
 	KindDeploy     = "deploy"
 	KindOperations = "operations"
+	KindRead       = "read"
 )
 
 // KeyEnv is the variable the HMAC key is read from.
@@ -76,7 +77,8 @@ type Permit struct {
 	ID string `json:"id"`
 	// Kind says what the PERMIT may authorize. Empty means a deploy, as every PERMIT before v1.3
 	// was. KindOperations is made by gate --ops and authorizes only the exec steps that run the
-	// operations it lists. A reader older than v1.3 refuses a PERMIT that carries it.
+	// operations it lists. KindRead is made by gate --read and authorizes only read operations,
+	// for one pull request. A reader older than v1.3 refuses a PERMIT that carries a kind.
 	Kind      string    `json:"kind,omitempty"`
 	Allow     bool      `json:"allow"`
 	IssuedAt  time.Time `json:"issued_at"`
@@ -104,7 +106,16 @@ type Permit struct {
 	// the values from here, never from flags, and rebuilds the command its digest above binds.
 	// A reader older than v1.4 refuses a PERMIT that carries it.
 	OperationParams map[string]map[string]ParamValue `json:"operation_params,omitempty"`
-	Validation      *Validation                      `json:"validation,omitempty"`
+	// PullRequest is the pull request a read PERMIT was made for. It is set only on a read
+	// PERMIT. A reader older than the release that added the read kind refuses it.
+	PullRequest *PullRequest `json:"pull_request,omitempty"`
+	// ReadOnly is the proof gate read that the login a read PERMIT runs as is read only. It is
+	// set only on a read PERMIT.
+	ReadOnly *ReadOnly `json:"read_only,omitempty"`
+	// Reserve is the API requests left on the target when a read PERMIT was made. It is set
+	// only on a read PERMIT whose target or login has a reserve.
+	Reserve    *ReserveReading `json:"reserve,omitempty"`
+	Validation *Validation     `json:"validation,omitempty"`
 	// ValidateResult records the validate result gate read for this run, whatever it said, so
 	// the evidence shows which validation stood behind the decision. It is absent when gate
 	// read none. A reader older than v1.3 refuses a PERMIT that carries it.
@@ -338,7 +349,7 @@ func verifyEnvelope(p Permit, s Signer, want Expect) error {
 		return fmt.Errorf("%w: schema is %q, want %q", ErrMismatch, p.Schema, Schema)
 	}
 	if !p.Allow {
-		if p.Kind == KindOperations {
+		if p.Kind == KindOperations || p.Kind == KindRead {
 			return deniedOpsError{ops: strings.Join(p.Operations, ", ")}
 		}
 		return fmt.Errorf("%w: allow is false", ErrDenied)

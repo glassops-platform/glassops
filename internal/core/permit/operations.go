@@ -27,8 +27,16 @@ func refuseKind(p Permit, want string) error {
 	switch {
 	case got == KindOperations && want == KindDeploy:
 		return fmt.Errorf("%w: this is an operations PERMIT, made by gate --ops, and it can never authorize a deploy or an exec step that carries its own run. Run gate for the deploy", ErrKind)
+	case got == KindRead && want == KindDeploy:
+		return fmt.Errorf("%w: this is a read PERMIT, made by gate --read, and it can never authorize a deploy or an exec step that carries its own run. Run gate for the deploy", ErrKind)
 	case got == KindDeploy && want == KindOperations:
 		return fmt.Errorf("%w: this is a deploy PERMIT, and it cannot authorize an operation. Run gate --ops for the operation", ErrKind)
+	case got == KindRead && want == KindOperations:
+		return fmt.Errorf("%w: this is a read PERMIT, made by gate --read, and it can authorize only a read operation. Run gate --ops for this operation", ErrKind)
+	case got == KindDeploy && want == KindRead:
+		return fmt.Errorf("%w: this is a deploy PERMIT, and it cannot authorize a read operation. Run gate --read for the operation", ErrKind)
+	case got == KindOperations && want == KindRead:
+		return fmt.Errorf("%w: this is an operations PERMIT, and it cannot authorize a read operation. Run gate --read for the operation", ErrKind)
 	}
 	return fmt.Errorf("%w: kind %q is not one this version knows", ErrKind, p.Kind)
 }
@@ -40,12 +48,22 @@ func refuseKind(p Permit, want string) error {
 // operations workflow can carry its own identity. For any other kind, or when
 // policy.operations sets none of them, it returns cfg itself.
 func ForKind(cfg *config.Config, kind string) *config.Config {
-	if cfg == nil || kind != KindOperations || !cfg.Policy.OperationsSigningOverride() {
+	if cfg == nil {
 		return cfg
 	}
-	c := *cfg
-	c.Policy.Permit = cfg.Policy.OperationsPermit()
-	return &c
+	switch {
+	case kind == KindOperations && cfg.Policy.OperationsSigningOverride():
+		c := *cfg
+		c.Policy.Permit = cfg.Policy.OperationsPermit()
+		return &c
+	case kind == KindRead && cfg.Policy.ReadsSigningOverride():
+		// The identity and issuer come from policy.reads. The method stays policy.permit's,
+		// and gate --read refuses any method but sigstore.
+		c := *cfg
+		c.Policy.Permit = cfg.Policy.ReadsPermit()
+		return &c
+	}
+	return cfg
 }
 
 // ExpectOps is what an operations PERMIT must match to be honoured by an exec step.
@@ -108,6 +126,9 @@ func VerifyOperations(p Permit, s Signer, want ExpectOps) error {
 	}
 	if err := checkOperationParams(p); err != nil {
 		return err
+	}
+	if want.OperationConfig != nil && want.OperationConfig.Read {
+		return fmt.Errorf("%w: operation %q is a read operation, which no operations PERMIT can authorize. Run gate --read for it", ErrKind, want.Operation)
 	}
 	if want.Operation == "" || !slices.Contains(p.Operations, want.Operation) {
 		return fmt.Errorf("%w: the permit was not issued for operation %q. Run gate --ops with it", ErrMismatch, want.Operation)
