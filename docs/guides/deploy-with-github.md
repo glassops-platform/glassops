@@ -147,7 +147,7 @@ One deploy runs at a time per environment. A queued deploy waits and is never ca
 
 ### Notes
 
-- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.0.0` or a commit SHA, and set the `image` input to a version tag such as `1.0.0` or to an image digest.
+- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.5.0` or a commit SHA, and set the `image` input to a version tag such as `1.5.0` or to an image digest.
 - Separation of duties needs the rule in `glassops.yaml`. When the person who merges is also the pull request author, the rule fails unless an approval satisfies it. Set `approval.environment: glassops-deploy` so an approval of the environment satisfies the rule. See [PERMIT and rules](../reference/permit-and-rules.md#separation_of_duties).
 - The container runs as root, so files it writes under `.glassops/` are owned by root on the runner.
 - The warning about the tag push inside the container appears on every deploy. That is expected, because the runner step pushes the tag.
@@ -156,7 +156,7 @@ One deploy runs at a time per environment. A queued deploy waits and is never ca
 
 ## Other CI systems and single commands
 
-`glassops` is one binary, so any CI can run `glassops run pr` and `glassops run deploy` with the same `glassops.yaml`. On GitHub, the `glassops-platform/glassops` action runs one command in the container, for steps that do not fit a pipeline:
+`glassops` is one binary, so any CI can run `glassops run pr` and `glassops run deploy` with the same `glassops.yaml`. On GitHub, the `glassops-platform/glassops` action runs one command in the container, for steps that do not fit a pipeline. It is listed on the GitHub Marketplace as [GlassOps CLI](https://github.com/marketplace/actions/glassops-cli):
 
 ```yaml
 - uses: glassops-platform/glassops@v1
