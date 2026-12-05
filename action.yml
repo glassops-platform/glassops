@@ -61,6 +61,7 @@ runs:
           GITHUB_EVENT_NAME \
           GITHUB_ACTOR \
           GITHUB_RUN_ID \
+          GITHUB_RUN_ATTEMPT \
           GITHUB_BASE_REF \
           GITHUB_TRIGGERING_ACTOR \
           GITHUB_API_URL \

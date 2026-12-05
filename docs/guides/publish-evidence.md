@@ -26,7 +26,7 @@ pipelines:
       when: always
 ```
 
-The folder is `.glassops/evidence/<run>/`. `<run>` is the CI's run id (`GITHUB_RUN_ID`, `BITBUCKET_BUILD_NUMBER` or `CI_PIPELINE_ID`), or `local-<UTC time>` on a laptop. A GitHub re-run keeps its run id, so a second or later attempt gets `<run id>-<attempt>`, such as `123-2`, and never mixes with the first. Set the name with `--run`, or the whole folder with `--out`. See [`glassops evidence pack`](../reference/cli.md#glassops-evidence-pack) for every flag and exit code.
+The folder is `.glassops/evidence/<run>/`. `<run>` is the CI's run id (`GITHUB_RUN_ID`, `BITBUCKET_BUILD_NUMBER` or `CI_PIPELINE_ID`), or `local-<UTC time>` on a laptop. A GitHub re-run keeps its run id, so a second or later attempt gets `<run id>-<attempt>`, such as `123-2`, and never mixes with the first. The action, the reusable workflows and the workflow `glassops init` writes pass `GITHUB_RUN_ATTEMPT` into the container. If your own workflow runs the container with its own list of variables, add `GITHUB_RUN_ATTEMPT` to it. Set the name with `--run`, or the whole folder with `--out`. See [`glassops evidence pack`](../reference/cli.md#glassops-evidence-pack) for every flag and exit code.
 
 **One PERMIT per pack.** The pack takes the PERMIT at `.glassops/permit.json`, or the file `--permit` names. Every `gate` writes that same file, so in a pipeline that runs `gate` twice, for example a deploy and then `gate --ops`, the folder holds the last one. Run `evidence pack` after each `gate` with its own `--out` to keep both.
 

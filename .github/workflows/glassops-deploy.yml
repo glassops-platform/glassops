@@ -122,6 +122,7 @@ jobs:
             GITHUB_ACTOR
             GITHUB_TRIGGERING_ACTOR
             GITHUB_RUN_ID
+            GITHUB_RUN_ATTEMPT
             GITHUB_BASE_REF
             GITHUB_API_URL
             GITHUB_SERVER_URL
