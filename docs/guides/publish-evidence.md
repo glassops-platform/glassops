@@ -1,6 +1,6 @@
 # Publish governance evidence
 
-> **Prerelease.** `glassops evidence pack` is in v1.5.0-rc.2, a prerelease, and comes to a final release with v1.5.0. See [what is in which release](../reference/releases-and-licenses.md#what-is-in-which-release).
+> **Since v1.5.0.** See [what is in which release](../reference/releases-and-licenses.md#what-is-in-which-release).
 
 A governed run leaves its evidence in `.glassops/`: the PERMIT that `gate` signed and one result per step. `glassops evidence pack` copies them into one folder with an index, so you can archive them or publish them where anyone can read them. A deny is evidence too, so the pack runs after a failed step as well.
 
@@ -128,7 +128,7 @@ The second `gh release view` covers two runs that both try to create the release
 
 ## Check a Sigstore PERMIT without GlassOps
 
-With [Sigstore signing](../reference/sigstore-signing.md), anyone can check a published PERMIT with `cosign` alone. The GlassOps images sign with `cosign` v2.5.3, so check with `cosign` v2. Name the identity, issuer and repository you expect to have signed it:
+With [Sigstore signing](../reference/sigstore-signing.md), anyone can check a published PERMIT with `cosign` alone. The GlassOps images sign with `cosign` v2.5.3, and `cosign` v2 and v3 both check the result. Name the identity, issuer and repository you expect to have signed it:
 
 ```sh
 cosign verify-blob \
