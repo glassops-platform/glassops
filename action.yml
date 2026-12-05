@@ -1,6 +1,9 @@
-name: GlassOps
-description: Run a glassops command in the GlassOps container, with the workspace mounted.
+name: GlassOps CLI
+description: 'Governed Salesforce deploys: plan, validate, gate with a signed PERMIT, deploy and verify, in the GlassOps container.'
 author: glassops-platform
+branding:
+  icon: shield
+  color: blue
 
 inputs:
   command:
