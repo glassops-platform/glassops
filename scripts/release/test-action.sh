@@ -45,10 +45,10 @@ has_pair() { # flag value: the value on the line after the flag
 # 1. The names glassops reads are each passed as -e NAME, and nothing else is.
 run_action 0
 for n in GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_REF GITHUB_SHA GITHUB_EVENT_NAME GITHUB_ACTOR GITHUB_RUN_ID \
-  GITHUB_BASE_REF GITHUB_TRIGGERING_ACTOR GITHUB_API_URL GITHUB_SERVER_URL; do
+  GITHUB_RUN_ATTEMPT GITHUB_BASE_REF GITHUB_TRIGGERING_ACTOR GITHUB_API_URL GITHUB_SERVER_URL; do
   has_pair -e "$n" && ok "passes $n" || bad "does not pass $n"
 done
-stray="$(awk 'prev=="-e" && $0 !~ /^GITHUB_(ACTIONS|REPOSITORY|REF|SHA|EVENT_NAME|ACTOR|RUN_ID|BASE_REF|TRIGGERING_ACTOR|API_URL|SERVER_URL|OUTPUT|STEP_SUMMARY)$/ {print} {prev=$0}' "$work/docker.log")"
+stray="$(awk 'prev=="-e" && $0 !~ /^GITHUB_(ACTIONS|REPOSITORY|REF|SHA|EVENT_NAME|ACTOR|RUN_ID|RUN_ATTEMPT|BASE_REF|TRIGGERING_ACTOR|API_URL|SERVER_URL|OUTPUT|STEP_SUMMARY)$/ {print} {prev=$0}' "$work/docker.log")"
 [ -z "$stray" ] && ok "no stray -e name" || bad "stray -e name: $stray"
 if grep -qF '\n' "$work/action.sh"; then bad "action.yml script holds a literal backslash-n"; else ok "no literal backslash-n in the script"; fi
 
