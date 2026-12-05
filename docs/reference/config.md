@@ -274,7 +274,7 @@ operations:
 | `operations.<name>.read` | `true` makes the operation a read operation. It needs a `login` that has `read_only`, a list `run`, and no `writes`. `gate --ops` refuses it, and only `gate --read` issues a PERMIT for it |
 | `logins.<name>.read_only.inspector` | Required. Another login of the same target that holds View Setup. GlassOps uses it only for its own queries about this login and for the reserve reading. It cannot be this login, cannot itself be `read_only`, and no operation or pipeline step may use it |
 | `read_only.apex`, `read_only.pages` | The Apex classes and Visualforce pages the login may run, by API name (with the namespace prefix `ns__Name` for a packaged one). The PERMIT records the SHA-256 of each body. Empty by default, so any class the login can run is a deny |
-| `read_only.flows` | The flows the login may run. It is recorded in the config for review. It is not checked against the org |
+| `read_only.flows` | The flows the login may run, by API name. A flow the login can run that is not listed is a deny. The PERMIT records each flow's active version Id, so a version activated later is a change |
 | `read_only.allow_write` | Objects the login may be able to create, edit or delete anyway, such as a log object. Empty by default |
 | `reserve` | On a target, or on a named login (a login's own wins). `api_requests` is the floor of daily API requests that must stay left. A number from 0 up to and including 1 is a share of the daily maximum, rounded up, and a number above 1 is a count. Read as the inspector, at gate and again at `op`. It cannot be set on the default `auth` |
 

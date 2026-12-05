@@ -19,6 +19,9 @@ type PullRequest struct {
 	// Label is the fork label found on the pull request. It is empty when the pull request is
 	// not from a fork.
 	Label string `json:"label,omitempty"`
+	// RunID is the id of the workflow run that triggered the trusted job, from the
+	// workflow_run event.
+	RunID string `json:"run_id,omitempty"`
 }
 
 // CodeItem is one piece of executable code the read login can run, with the SHA-256 of its body

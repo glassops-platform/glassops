@@ -188,32 +188,39 @@ func readDataFile(dir, rel string, max int) ([]byte, error) {
 		return nil, err
 	}
 	full := filepath.Join(dir, filepath.FromSlash(rel))
-	st, err := os.Lstat(full)
-	if err != nil {
-		return nil, fmt.Errorf("data file %s: %w", rel, errors.Unwrap(err))
-	}
-	if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("data file %s is not a regular file, and a symbolic link is refused", rel)
-	}
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil, fmt.Errorf("data file %s: %v", rel, err)
 	}
 	real, err := filepath.EvalSymlinks(full)
 	if err != nil {
-		return nil, fmt.Errorf("data file %s: %v", rel, err)
+		return nil, fmt.Errorf("data file %s: %v", rel, errors.Unwrap(err))
 	}
 	if r, err := filepath.Rel(root, real); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.Clean(real) != filepath.Join(root, filepath.FromSlash(rel)) {
 		return nil, fmt.Errorf("data file %s reaches outside the project dir through a link", rel)
 	}
+	// The file is opened once, without following a link where the platform can say so, and the
+	// open handle is what is checked and read. A path swapped for a link after the open changes
+	// nothing, and one swapped before it is refused by the flag or by the same-file check.
+	pre, err := os.Lstat(full)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: %w", rel, errors.Unwrap(err))
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, fmt.Errorf("data file %s is not a regular file, and a symbolic link is refused", rel)
+	}
+	f, err := os.OpenFile(full, os.O_RDONLY|noFollowFlag, 0)
+	if err != nil {
+		return nil, fmt.Errorf("data file %s: cannot be opened, or is a link", rel)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || !os.SameFile(pre, st) {
+		return nil, fmt.Errorf("data file %s changed while it was opened, or is not a regular file", rel)
+	}
 	if st.Size() > int64(max) {
 		return nil, fmt.Errorf("data file %s is %d bytes, and max_bytes is %d", rel, st.Size(), max)
 	}
-	f, err := os.Open(full)
-	if err != nil {
-		return nil, fmt.Errorf("data file %s: cannot be opened", rel)
-	}
-	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
 	if err != nil {
 		return nil, fmt.Errorf("data file %s: cannot be read", rel)
@@ -222,6 +229,55 @@ func readDataFile(dir, rel string, max int) ([]byte, error) {
 		return nil, fmt.Errorf("data file %s is more than max_bytes %d", rel, max)
 	}
 	return data, nil
+}
+
+// stageDataParams copies each data file of op into a private directory, checks the copy against
+// the SHA-256 the PERMIT bound, and returns the copies' paths by param name. The command is given
+// the copy, so a file swapped after the check cannot reach it. cleanup removes the directory, and
+// is safe to call more than once. On an error nothing is left behind.
+func stageDataParams(dir, opName string, op config.Operation, ps map[string]permit.ParamValue) (paths map[string]string, cleanup func(), err error) {
+	cleanup = func() {}
+	names := op.DataParams()
+	if len(names) == 0 {
+		return nil, cleanup, nil
+	}
+	tmp, err := os.MkdirTemp("", "glassops-data-")
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("data params: cannot make a private directory: %v", err)
+	}
+	if err := os.Chmod(tmp, 0o700); err != nil && runtime.GOOS != "windows" {
+		_ = os.RemoveAll(tmp)
+		return nil, cleanup, fmt.Errorf("data params: cannot protect the private directory: %v", err)
+	}
+	cleanup = func() { _ = os.RemoveAll(tmp) }
+	paths = map[string]string{}
+	for _, name := range names {
+		v, ok := ps[name]
+		if !ok || v.SHA256 == "" {
+			cleanup()
+			return nil, func() {}, fmt.Errorf("%w: the permit records no SHA-256 for data param %s.%s", permit.ErrMismatch, opName, name)
+		}
+		data, err := readDataFile(dir, v.Value, op.Params[name].MaxBytes)
+		if err == nil && op.Params[name].Format == config.DataFormatJSON && !json.Valid(data) {
+			err = fmt.Errorf("data file %s is not valid JSON", v.Value)
+		}
+		if err == nil {
+			if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != v.SHA256 {
+				err = fmt.Errorf("%w: data file %s is SHA-256 %s, and the PERMIT bound %s", permit.ErrMismatch, v.Value, short(hex.EncodeToString(sum[:])), short(v.SHA256))
+			}
+		}
+		if err == nil {
+			path := filepath.Join(tmp, name+".json")
+			if err = os.WriteFile(path, data, 0o600); err == nil {
+				paths[name] = path
+			}
+		}
+		if err != nil {
+			cleanup()
+			return nil, func() {}, err
+		}
+	}
+	return paths, cleanup, nil
 }
 
 // checkDataParams checks, for each data param of op, that the file now holds the bytes whose

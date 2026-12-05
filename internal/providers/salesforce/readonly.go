@@ -48,10 +48,20 @@ func (p *Provider) query(ctx context.Context, sess *session, soql string) ([]jso
 		return nil, fmt.Errorf("salesforce: setup query failed: %s", scrub(err.Error(), nil))
 	}
 	var res struct {
-		Records []json.RawMessage `json:"records"`
+		TotalSize *int              `json:"totalSize"`
+		Done      *bool             `json:"done"`
+		Records   []json.RawMessage `json:"records"`
 	}
 	if err := json.Unmarshal(env.Result, &res); err != nil {
 		return nil, errors.New("salesforce: could not read a setup query answer")
+	}
+	// A page of an answer is not the answer. Reading what a login can change from part of it
+	// would pass a login whose write grant sits on the missing page.
+	if res.Done == nil || !*res.Done {
+		return nil, errors.New("salesforce: a setup query answer is not complete (done is not true), so it is not used")
+	}
+	if res.TotalSize == nil || *res.TotalSize != len(res.Records) {
+		return nil, errors.New("salesforce: a setup query answer holds a different number of records than its totalSize, so it is not used")
 	}
 	return res.Records, nil
 }
@@ -78,6 +88,40 @@ func queryIn[T any](ctx context.Context, p *Provider, sess *session, ids []strin
 		}
 	}
 	return out, nil
+}
+
+// requiredSystemPermissions must exist as fields of PermissionSet, or the proof fails closed.
+var requiredSystemPermissions = []string{"ModifyAllData", "ModifyMetadata", "AuthorApex", "CustomizeApplication", "ManageUsers", "ManageProfilesPermissionsets"}
+
+// refusedSystemPermissions are the system permissions a read login may not hold: each one lets a
+// user change data, metadata or users, run a flow in system mode, or reach a credential, by a
+// route the object permissions do not show. A permission an org does not have cannot be held, so
+// it is skipped there.
+var refusedSystemPermissions = append(slices.Clone(requiredSystemPermissions),
+	"AssignPermissionSets", "ManageInternalUsers", "ResetPasswords", "ManageRoles", "ManageSharing", "InstallPackaging",
+	"ImportCustomObjects", "RunFlow", "ManageDataIntegrations", "TransferAnyEntity", "ManageCustomPermissions",
+	"EditReadonlyFields", "ManageAuthProviders", "ManageRemoteAccess", "ManageEncryptionKeys", "ManageCertificates",
+	"ManageNamedCredentials", "ManageExternalConnections")
+
+// permissionSetFields returns the names of the fields of PermissionSet in the inspector's org.
+func (p *Provider) permissionSetFields(ctx context.Context, insp *session) (map[string]bool, error) {
+	env, err := p.sf(ctx, insp, "", "sobject", "describe", "--sobject", "PermissionSet", "--target-org", insp.alias)
+	if err != nil {
+		return nil, fmt.Errorf("salesforce: could not describe PermissionSet: %s", scrub(err.Error(), nil))
+	}
+	var d struct {
+		Fields []struct {
+			Name string `json:"name"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(env.Result, &d); err != nil || len(d.Fields) == 0 {
+		return nil, errors.New("salesforce: could not read the description of PermissionSet")
+	}
+	m := make(map[string]bool, len(d.Fields))
+	for _, f := range d.Fields {
+		m[f.Name] = true
+	}
+	return m, nil
 }
 
 func uniqueSorted(in []string) []string {
@@ -169,42 +213,61 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 		"salesforce.read_only.permission_sets": len(setIDs),
 	}}
 
-	// System permissions.
-	type setRow struct {
-		Name                  string `json:"Name"`
-		ModifyAllData         bool   `json:"PermissionsModifyAllData"`
-		ViewAllData           bool   `json:"PermissionsViewAllData"`
-		ModifyMetadata        bool   `json:"PermissionsModifyMetadata"`
-		AuthorApex            bool   `json:"PermissionsAuthorApex"`
-		CustomizeApplication  bool   `json:"PermissionsCustomizeApplication"`
-		ManageUsers           bool   `json:"PermissionsManageUsers"`
-		ManageProfilesPermSet bool   `json:"PermissionsManageProfilesPermissionsets"`
-		APIEnabled            bool   `json:"PermissionsApiEnabled"`
+	// System permissions. The fields are read from the org's own PermissionSet description, so a
+	// permission an org or API version does not have is not asked for. The permissions that
+	// matter most must exist, or nothing is proved.
+	fields, err := p.permissionSetFields(ctx, insp)
+	if err != nil {
+		return providers.ReadOnlyFacts{}, err
 	}
-	sets, err := queryIn[setRow](ctx, p, insp, setIDs, func(list string) string {
-		return "SELECT Name, PermissionsModifyAllData, PermissionsViewAllData, PermissionsModifyMetadata, PermissionsAuthorApex, PermissionsCustomizeApplication, PermissionsManageUsers, PermissionsManageProfilesPermissionsets, PermissionsApiEnabled FROM PermissionSet WHERE Id IN " + list
+	for _, name := range append(slices.Clone(requiredSystemPermissions), "ApiEnabled") {
+		if !fields["Permissions"+name] {
+			return providers.ReadOnlyFacts{}, fmt.Errorf("salesforce: PermissionSet has no Permissions%s field in this org, so the system permissions cannot be proved", name)
+		}
+	}
+	var sel []string
+	var checked []string
+	for _, name := range refusedSystemPermissions {
+		if fields["Permissions"+name] {
+			sel = append(sel, "Permissions"+name)
+			checked = append(checked, name)
+		}
+	}
+	sel = append(sel, "PermissionsApiEnabled")
+	if fields["PermissionsViewAllData"] {
+		sel = append(sel, "PermissionsViewAllData")
+	}
+	setRows, err := queryIn[map[string]any](ctx, p, insp, setIDs, func(list string) string {
+		return "SELECT Id, " + strings.Join(sel, ", ") + " FROM PermissionSet WHERE Id IN " + list
 	})
 	if err != nil {
 		return providers.ReadOnlyFacts{}, err
 	}
+	gotSets := map[string]bool{}
 	var sys []string
-	for _, s := range sets {
-		for _, f := range []struct {
-			on   bool
-			name string
-		}{
-			{s.ModifyAllData, "ModifyAllData"}, {s.ModifyMetadata, "ModifyMetadata"}, {s.AuthorApex, "AuthorApex"},
-			{s.CustomizeApplication, "CustomizeApplication"}, {s.ManageUsers, "ManageUsers"},
-			{s.ManageProfilesPermSet, "ManageProfilesPermissionsets"},
-		} {
-			if f.on {
-				sys = append(sys, f.name)
+	for _, row := range setRows {
+		if id, _ := row["Id"].(string); id != "" {
+			gotSets[id] = true
+		}
+		for _, name := range checked {
+			if on, _ := row["Permissions"+name].(bool); on {
+				sys = append(sys, name)
 			}
 		}
-		out.APIEnabled = out.APIEnabled || s.APIEnabled
-		out.ViewAllData = out.ViewAllData || s.ViewAllData
+		if on, _ := row["PermissionsApiEnabled"].(bool); on {
+			out.APIEnabled = true
+		}
+		if on, _ := row["PermissionsViewAllData"].(bool); on {
+			out.ViewAllData = true
+		}
+	}
+	for _, id := range setIDs {
+		if !gotSets[id] {
+			return providers.ReadOnlyFacts{}, fmt.Errorf("salesforce: the permission set query returned no row for set %s, so what it grants is not known", id)
+		}
 	}
 	out.SystemPermissions = uniqueSorted(sys)
+	out.Facts["salesforce.read_only.system_permissions_checked"] = len(checked)
 
 	// Objects.
 	type objRow struct {
@@ -230,29 +293,32 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 		return strings.Compare(a.Via, b.Via)
 	})
 
-	// Executable code: Apex classes and Visualforce pages. Other entity types, such as tabs,
-	// do not run code.
+	// Executable code: Apex classes, Visualforce pages and flows. Other entity types, such as
+	// tabs, do not run code.
 	type accessRow struct {
 		SetupEntityType string `json:"SetupEntityType"`
 		SetupEntityID   string `json:"SetupEntityId"`
 	}
 	access, err := queryIn[accessRow](ctx, p, insp, setIDs, func(list string) string {
 		return "SELECT Parent.Name, SetupEntityType, SetupEntityId FROM SetupEntityAccess WHERE ParentId IN " + list +
-			" AND SetupEntityType IN ('ApexClass','ApexPage')"
+			" AND SetupEntityType IN ('ApexClass','ApexPage','FlowDefinition')"
 	})
 	if err != nil {
 		return providers.ReadOnlyFacts{}, err
 	}
-	var classIDs, pageIDs []string
+	var classIDs, pageIDs, flowIDs []string
 	for _, a := range access {
 		switch a.SetupEntityType {
 		case "ApexClass":
 			classIDs = append(classIDs, a.SetupEntityID)
 		case "ApexPage":
 			pageIDs = append(pageIDs, a.SetupEntityID)
+		case "FlowDefinition":
+			flowIDs = append(flowIDs, a.SetupEntityID)
 		}
 	}
 	type codeRow struct {
+		ID              string  `json:"Id"`
 		Name            string  `json:"Name"`
 		NamespacePrefix *string `json:"NamespacePrefix"`
 		Body            *string `json:"Body"`
@@ -262,13 +328,18 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 		if len(ids) == 0 {
 			return nil
 		}
-		rows, err := queryIn[codeRow](ctx, p, insp, uniqueSorted(ids), func(list string) string { return q + list })
+		ids = uniqueSorted(ids)
+		rows, err := queryIn[codeRow](ctx, p, insp, ids, func(list string) string { return q + list })
 		if err != nil {
 			return err
 		}
+		got := map[string]bool{}
 		for _, r := range rows {
+			got[r.ID] = true
 			b := body(r)
-			if b == nil {
+			// A body that is null, or empty, is one the inspector cannot read, such as a
+			// protected managed class. Hashing it would give every such class the same hash.
+			if b == nil || *b == "" {
 				return fmt.Errorf("salesforce: the %s %s came back with no body, so its hash cannot be recorded", kind, r.Name)
 			}
 			name := r.Name
@@ -278,6 +349,13 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 			sum := sha256.Sum256([]byte(*b))
 			out.Code = append(out.Code, providers.ExecutableCode{Type: kind, Name: name, SHA256: hex.EncodeToString(sum[:])})
 		}
+		// A class the login can run but the inspector cannot see is not shown by the answer at
+		// all, so every Id that was asked for must have come back.
+		for _, id := range ids {
+			if !got[id] {
+				return fmt.Errorf("salesforce: the %s with Id %s was not returned to the inspector, so its body cannot be hashed", kind, id)
+			}
+		}
 		return nil
 	}
 	if err := add(providers.CodeApex, classIDs, "SELECT Id, Name, NamespacePrefix, Body FROM ApexClass WHERE Id IN ", func(r codeRow) *string { return r.Body }); err != nil {
@@ -285,6 +363,41 @@ func (p *Provider) ReadOnlyFacts(ctx context.Context, inspector, subject provide
 	}
 	if err := add(providers.CodePage, pageIDs, "SELECT Id, Name, NamespacePrefix, Markup FROM ApexPage WHERE Id IN ", func(r codeRow) *string { return r.Markup }); err != nil {
 		return providers.ReadOnlyFacts{}, err
+	}
+	if len(flowIDs) > 0 {
+		// A flow has no body to hash. Its identity is the active version, so a version that is
+		// activated later changes it.
+		type flowRow struct {
+			DurableID       string  `json:"DurableId"`
+			APIName         string  `json:"ApiName"`
+			NamespacePrefix *string `json:"NamespacePrefix"`
+			ActiveVersionID *string `json:"ActiveVersionId"`
+		}
+		flowIDs = uniqueSorted(flowIDs)
+		rows, err := queryIn[flowRow](ctx, p, insp, flowIDs, func(list string) string {
+			return "SELECT DurableId, ApiName, NamespacePrefix, ActiveVersionId FROM FlowDefinitionView WHERE DurableId IN " + list
+		})
+		if err != nil {
+			return providers.ReadOnlyFacts{}, err
+		}
+		got := map[string]bool{}
+		for _, r := range rows {
+			got[r.DurableID] = true
+			name := r.APIName
+			if r.NamespacePrefix != nil && *r.NamespacePrefix != "" {
+				name = *r.NamespacePrefix + "__" + name
+			}
+			ident := "inactive"
+			if r.ActiveVersionID != nil && *r.ActiveVersionID != "" {
+				ident = *r.ActiveVersionID
+			}
+			out.Code = append(out.Code, providers.ExecutableCode{Type: providers.CodeFlow, Name: name, SHA256: ident})
+		}
+		for _, id := range flowIDs {
+			if !got[id] {
+				return providers.ReadOnlyFacts{}, fmt.Errorf("salesforce: the flow with Id %s was not returned to the inspector, so its version cannot be recorded", id)
+			}
+		}
 	}
 	slices.SortFunc(out.Code, func(a, b providers.ExecutableCode) int {
 		if c := strings.Compare(a.Type, b.Type); c != 0 {

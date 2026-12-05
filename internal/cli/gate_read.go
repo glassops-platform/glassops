@@ -408,44 +408,6 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 	return app.finish(res, c, g)
 }
 
-// readPullRequest reads the pull request from the CI's API and checks it: it is open, its head is
-// the commit --pr-head names, and when it comes from a fork it carries the fork label. A pull
-// request that does not fit is a failed check, so the PERMIT denies. A read that fails is
-// evidence that could not be gathered. It returns the record the PERMIT stores, or nil when the
-// pull request could not be read.
-func (app *App) readPullRequest(ctx context.Context, gr *gateRun, cfg *config.Config, c ci.Context, o *gateOptions) (policy.Result, *permit.PullRequest) {
-	name := "pull_request"
-	if c.Token == "" || c.Repo == "" {
-		gr.evidenceFail(name, "the CI gave no repository or token, so the pull request cannot be read. Give the job GITHUB_TOKEN with pull-requests: read")
-		return policy.Result{Rule: name, Outcome: policy.Fail, Detail: "the pull request was not read"}, nil
-	}
-	api := ci.NewGitHubAPI(app.Getenv("GITHUB_API_URL"), c.Token, nil)
-	info, err := api.PullInfo(ctx, c.Repo, o.prNumber)
-	if err != nil {
-		gr.evidenceFail(name, err.Error())
-		return policy.Result{Rule: name, Outcome: policy.Fail, Detail: "the pull request was not read"}, nil
-	}
-	pr := &permit.PullRequest{Number: o.prNumber, HeadSHA: strings.ToLower(info.HeadSHA), Fork: info.Fork}
-	label := cfg.Policy.Reads.Label()
-	if info.Fork && slices.Contains(info.Labels, label) {
-		pr.Label = label
-	}
-	fail := func(format string, args ...any) (policy.Result, *permit.PullRequest) {
-		return policy.Result{Rule: name, Outcome: policy.Fail, Detail: fmt.Sprintf(format, args...)}, pr
-	}
-	switch {
-	case info.State != "open":
-		return fail("pull request %d is %s, and a read is made only for an open pull request", o.prNumber, info.State)
-	case !strings.EqualFold(info.HeadSHA, o.prHead):
-		return fail("pull request %d is at %s, not the %s the read was asked for, so it moved", o.prNumber, short(info.HeadSHA), short(o.prHead))
-	case info.Fork && pr.Label == "":
-		return fail("pull request %d comes from a fork and has no %q label. A maintainer reads the change and adds it", o.prNumber, label)
-	case info.Fork:
-		return policy.Result{Rule: name, Outcome: policy.Pass, Detail: fmt.Sprintf("pull request %d is open at %s, from a fork, with the %q label", o.prNumber, short(o.prHead), label)}, pr
-	}
-	return policy.Result{Rule: name, Outcome: policy.Pass, Detail: fmt.Sprintf("pull request %d is open at %s, from this repository", o.prNumber, short(o.prHead))}, pr
-}
-
 // nameList returns names from flag, trimmed, without repeats and sorted. An empty name is an
 // error.
 func nameList(flag string, in []string) ([]string, error) {

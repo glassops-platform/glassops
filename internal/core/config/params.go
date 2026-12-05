@@ -217,6 +217,13 @@ func (o Operation) Placeholders() ([]string, error) {
 // declared param must have a value that passes its limits, and values must name no other
 // param. A string run is an error, because it takes no values.
 func (o Operation) Command(values map[string]string) ([]string, error) {
+	return o.CommandWithPaths(values, nil)
+}
+
+// CommandWithPaths is Command, with the value of each param named in paths replaced by the
+// path there after every value has been checked. The cli uses it to hand a command a private
+// copy of a data file in place of the original.
+func (o Operation) CommandWithPaths(values, paths map[string]string) ([]string, error) {
 	if !o.IsList() {
 		return nil, errors.New("the operation's run is a string, which takes no params")
 	}
@@ -252,6 +259,9 @@ func (o Operation) Command(values map[string]string) ([]string, error) {
 			v, ok := values[p.param]
 			if !ok {
 				return nil, fmt.Errorf("run[%d]: {%s} is not declared under params", i, p.param)
+			}
+			if alt, swap := paths[p.param]; swap {
+				v = alt
 			}
 			b.WriteString(v)
 		}

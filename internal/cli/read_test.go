@@ -1,18 +1,22 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
 	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/policy"
@@ -74,6 +78,13 @@ const readSigstorePermit = "  permit:\n    signing: sigstore\n    identity: " + 
 
 // readEnv is a clean checkout of gateSHA on main with the real Sigstore signing code, driven by a
 // fake cosign, a fake GitHub API for the pull request and a fake provider.
+type labelEvent struct {
+	event, label string
+	at           time.Time
+}
+
+var readT0 = time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+
 type readEnv struct {
 	*harness
 	fp *fakeProvider
@@ -82,11 +93,25 @@ type readEnv struct {
 	pr struct {
 		state, head string
 		fork        bool
-		labels      []string
 	}
-	facts  providers.ReadOnlyFacts
-	rsv    providers.ReserveResult
-	rsvErr error
+	// ev is the workflow_run event the trusted job was started by. noEvent leaves the payload
+	// file out, and evName is the event name.
+	ev struct {
+		name, sha, repo string
+		event           string
+		id              int64
+		prs             []int
+		noEvent         bool
+		drop            string
+	}
+	evPath string
+	// labelEvents are the label events of the pull request, and runs the creation times of the
+	// pull_request workflow runs of the head.
+	labelEvents []labelEvent
+	runs        []time.Time
+	facts       providers.ReadOnlyFacts
+	rsv         providers.ReserveResult
+	rsvErr      error
 	// logins records the login of every sign in, in order.
 	logins []string
 	// inspected records the logins of the inspector and the subject of each ReadOnlyFacts call.
@@ -139,30 +164,80 @@ func newReadEnv(t *testing.T, permitBlock, extra string) *readEnv {
 	h.app.Providers = providers.Registry{sessionProvider{fp}}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+syntheticToken || r.URL.Path != fmt.Sprintf("/repos/%s/pulls/%d", gateRepo, readPR) {
+		if r.Header.Get("Authorization") != "Bearer "+syntheticToken || !strings.HasPrefix(r.URL.Path, "/repos/"+gateRepo+"/") {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		head := gateRepo
-		if e.pr.fork {
-			head = "someone/fork"
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/issues/7/events"):
+			var evs []string
+			for i, le := range e.labelEvents {
+				evs = append(evs, fmt.Sprintf(`{"id":%d,"event":%q,"created_at":%q,"actor":{"login":"maintainer"},"label":{"name":%q}}`, i+1, le.event, le.at.Format(time.RFC3339), le.label))
+			}
+			fmt.Fprintf(w, `[%s]`, strings.Join(evs, ","))
+		case strings.HasSuffix(r.URL.Path, "/actions/runs"):
+			if r.URL.Query().Get("head_sha") != e.pr.head || r.URL.Query().Get("event") != "pull_request" {
+				fmt.Fprint(w, `{"workflow_runs":[]}`)
+				return
+			}
+			var runs []string
+			for _, at := range e.runs {
+				runs = append(runs, fmt.Sprintf(`{"created_at":%q,"head_sha":%q,"event":"pull_request"}`, at.Format(time.RFC3339), e.pr.head))
+			}
+			fmt.Fprintf(w, `{"workflow_runs":[%s]}`, strings.Join(runs, ","))
+		default:
+			head := gateRepo
+			if e.pr.fork {
+				head = "someone/fork"
+			}
+			fmt.Fprintf(w, `{"number":%d,"state":%q,"head":{"sha":%q,"repo":{"full_name":%q}},"base":{"repo":{"full_name":%q}},"labels":[]}`,
+				readPR, e.pr.state, e.pr.head, head, gateRepo)
 		}
-		var labels []string
-		for _, l := range e.pr.labels {
-			labels = append(labels, fmt.Sprintf(`{"name":%q}`, l))
-		}
-		fmt.Fprintf(w, `{"number":%d,"state":%q,"head":{"sha":%q,"repo":{"full_name":%q}},"base":{"repo":{"full_name":%q}},"labels":[%s]}`,
-			readPR, e.pr.state, e.pr.head, head, gateRepo, strings.Join(labels, ","))
 	}))
 	t.Cleanup(srv.Close)
 	h.env["GITHUB_TOKEN"] = syntheticToken
 	h.env["GITHUB_API_URL"] = srv.URL
+	e.ev.name, e.ev.event, e.ev.id, e.ev.sha, e.ev.repo, e.ev.prs = "workflow_run", "pull_request", 4242, readPRHead, gateRepo, []int{readPR}
+	e.evPath = filepath.Join(t.TempDir(), "event.json")
+	h.env["GITHUB_EVENT_PATH"] = e.evPath
 	return e
 }
 
+// writeEvent writes the workflow_run payload the job is started by, and sets the event name.
+func (e *readEnv) writeEvent() {
+	e.env["GITHUB_EVENT_NAME"] = e.ev.name
+	_ = os.Remove(e.evPath)
+	if e.ev.noEvent {
+		return
+	}
+	prs := "[]"
+	if len(e.ev.prs) > 0 {
+		var n []string
+		for _, p := range e.ev.prs {
+			n = append(n, fmt.Sprintf(`{"number":%d}`, p))
+		}
+		prs = "[" + strings.Join(n, ",") + "]"
+	}
+	body := fmt.Sprintf(`{"workflow_run":{"id":%d,"event":%q,"head_sha":%q,"head_repository":{"full_name":%q},"pull_requests":%s}}`, e.ev.id, e.ev.event, e.ev.sha, e.ev.repo, prs)
+	if e.ev.drop == "head_repository" {
+		body = fmt.Sprintf(`{"workflow_run":{"id":%d,"event":%q,"head_sha":%q}}`, e.ev.id, e.ev.event, e.ev.sha)
+	}
+	_ = os.WriteFile(e.evPath, []byte(body), 0o600)
+}
+
+// forkLabelled makes the pull request a fork's, with its head first seen at readT0 and the label
+// added an hour later. The workflow_run event of a fork lists no pull request.
+func (e *readEnv) forkLabelled(label string) {
+	e.pr.fork = true
+	e.ev.repo, e.ev.prs = "someone/fork", nil
+	e.runs = []time.Time{readT0}
+	e.labelEvents = []labelEvent{{"labeled", label, readT0.Add(time.Hour)}}
+}
+
 func (e *readEnv) gateRead(extra ...string) int {
+	e.writeEvent()
 	args := append([]string{"--read", "site-export", "--pr", fmt.Sprint(readPR), "--pr-head", readPRHead, "--param", "reads=" + readDataPath}, extra...)
 	return e.gate(args...)
 }
@@ -182,6 +257,7 @@ func (e *readEnv) mustGate(t *testing.T) permit.Permit {
 func (e *readEnv) opRun(t *testing.T, name string) (int, *argvRun) {
 	t.Helper()
 	ar := fakeSessionArgv(t, 0)
+	e.writeEvent()
 	e.out.Reset()
 	return e.op(name), ar
 }
@@ -338,7 +414,8 @@ var t0 *testing.T
 func TestReadGateDeniesOnThePullRequest(t *testing.T) {
 	t.Run("a fork with no label", func(t *testing.T) {
 		e := newReadEnv(t, readSigstorePermit, "")
-		e.pr.fork = true
+		e.forkLabelled("x")
+		e.labelEvents = nil
 		p := denied(t, e, e.gateRead(), "pull_request")
 		if !p.PullRequest.Fork || p.PullRequest.Label != "" {
 			t.Fatalf("pull_request %+v", p.PullRequest)
@@ -346,22 +423,55 @@ func TestReadGateDeniesOnThePullRequest(t *testing.T) {
 	})
 	t.Run("a fork with another label", func(t *testing.T) {
 		e := newReadEnv(t, readSigstorePermit, "")
-		e.pr.fork, e.pr.labels = true, []string{"bug"}
+		e.forkLabelled("bug")
 		denied(t, e, e.gateRead(), "pull_request")
 	})
-	t.Run("a fork with the label", func(t *testing.T) {
+	t.Run("a fork with the label after the head", func(t *testing.T) {
 		e := newReadEnv(t, readSigstorePermit, "")
-		e.pr.fork, e.pr.labels = true, []string{"glassops:read"}
+		e.forkLabelled("glassops:read")
 		p := e.mustGate(t)
-		if !p.PullRequest.Fork || p.PullRequest.Label != "glassops:read" {
+		if !p.PullRequest.Fork || p.PullRequest.Label != "glassops:read" || p.PullRequest.RunID != "4242" {
 			t.Fatalf("pull_request %+v", p.PullRequest)
+		}
+	})
+	t.Run("a fork labelled before its head", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		e.forkLabelled("glassops:read")
+		e.runs = []time.Time{readT0.Add(2 * time.Hour)}
+		p := denied(t, e, e.gateRead(), "pull_request")
+		if c, _ := findCheck(p.Checks, "pull_request"); !strings.Contains(c.Detail, "earlier head") {
+			t.Fatalf("detail %q", c.Detail)
+		}
+	})
+	t.Run("a label removed and added again after a new push", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		e.forkLabelled("glassops:read")
+		e.runs = []time.Time{readT0.Add(2 * time.Hour)}
+		e.labelEvents = append(e.labelEvents,
+			labelEvent{"unlabeled", "glassops:read", readT0.Add(150 * time.Minute)},
+			labelEvent{"labeled", "glassops:read", readT0.Add(3 * time.Hour)})
+		e.mustGate(t)
+	})
+	t.Run("a label removed", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		e.forkLabelled("glassops:read")
+		e.labelEvents = append(e.labelEvents, labelEvent{"unlabeled", "glassops:read", readT0.Add(2 * time.Hour)})
+		denied(t, e, e.gateRead(), "pull_request")
+	})
+	t.Run("a fork head with no workflow run", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		e.forkLabelled("glassops:read")
+		e.runs = nil
+		p := denied(t, e, e.gateRead(), "pull_request")
+		if c, _ := findCheck(p.Checks, "pull_request"); !strings.Contains(c.Detail, "no pull_request workflow run") {
+			t.Fatalf("detail %q", c.Detail)
 		}
 	})
 	t.Run("a configured fork label", func(t *testing.T) {
 		e := newReadEnv(t, readSigstorePermit+"  reads:\n    fork_label: ok-to-read\n", "")
-		e.pr.fork, e.pr.labels = true, []string{"glassops:read"}
+		e.forkLabelled("glassops:read")
 		denied(t, e, e.gateRead(), "pull_request")
-		e.pr.labels = []string{"ok-to-read"}
+		e.forkLabelled("ok-to-read")
 		e.mustGate(t)
 	})
 	t.Run("the head moved", func(t *testing.T) {
@@ -386,6 +496,40 @@ func TestReadGateDeniesOnThePullRequest(t *testing.T) {
 		if p := readPermit(t, e.harness); p.Allow {
 			t.Fatal("allowed without reading the pull request")
 		}
+	})
+}
+
+// The pull request and head come from --pr and --pr-head, which a trusted workflow usually takes
+// from an artifact the pull request's own workflow made. Only the workflow_run event is GitHub's.
+func TestReadGateTiesThePullRequestToTheWorkflowRun(t *testing.T) {
+	cases := []struct {
+		name, want string
+		edit       func(*readEnv)
+	}{
+		{"another pull request's head", "not the", func(e *readEnv) { e.ev.sha = strings.Repeat("7", 40) }},
+		{"another head repository", "has its head in", func(e *readEnv) { e.ev.repo = "attacker/fork" }},
+		{"a number not in the run's list", "lists pull requests", func(e *readEnv) { e.ev.prs = []int{99} }},
+		{"a run of another event", "run that started this job", func(e *readEnv) { e.ev.event = "push" }},
+		{"another event name", "workflow_run event started", func(e *readEnv) { e.ev.name = "pull_request" }},
+		{"no payload", "cannot be read", func(e *readEnv) { e.ev.noEvent = true }},
+		{"a payload without a field", "lacks its id", func(e *readEnv) { e.ev.drop = "head_repository" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newReadEnv(t, readSigstorePermit, "")
+			tc.edit(e)
+			p := denied(t, e, e.gateRead(), "pull_request")
+			if c, _ := findCheck(p.Checks, "pull_request"); !strings.Contains(c.Detail, tc.want) {
+				t.Fatalf("detail %q, want %q", c.Detail, tc.want)
+			}
+		})
+	}
+	// An attacker's pull request names a labelled pull request of someone else. GitHub's event
+	// says another head repository built that head, so the PERMIT is denied.
+	t.Run("a fork naming a labelled same-repo pull request", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		e.ev.repo, e.ev.prs = "attacker/fork", nil
+		denied(t, e, e.gateRead(), "pull_request")
 	})
 }
 
@@ -548,7 +692,7 @@ func TestReadPermitEndToEndAndAttacks(t *testing.T) {
 		e.env[permit.KeyEnv] = syntheticKey
 		defer delete(e.env, permit.KeyEnv)
 		code, ar := e.opRun(t, "site-export")
-		if code != exitcode.Error || ar.calls != 0 {
+		if code != exitcode.Error || ar.calls != 0 || !strings.Contains(e.out.String(), "Sigstore only") {
 			t.Fatalf("exit %d, ran %d, output:\n%s", code, ar.calls, e.out)
 		}
 	})
@@ -557,8 +701,12 @@ func TestReadPermitEndToEndAndAttacks(t *testing.T) {
 		if code != exitcode.OK || ar.calls != 1 {
 			t.Fatalf("exit %d, ran %d, output:\n%s", code, ar.calls, e.out)
 		}
-		if got := strings.Join(ar.argv[0], " "); got != "node web/read.mjs "+readDataPath {
-			t.Fatalf("argv %q", got)
+		// The command is given a private copy of the data file, not the original.
+		if a := ar.argv[0]; len(a) != 3 || a[0] != "node" || a[1] != "web/read.mjs" || a[2] == readDataPath || !filepath.IsAbs(a[2]) {
+			t.Fatalf("argv %q", a)
+		}
+		if got := e.result(t, "op.site-export").Facts["exec.argv"]; !strings.Contains(fmt.Sprint(got), readDataPath) {
+			t.Fatalf("exec.argv fact %v", got)
 		}
 		// The command ran as the read login, and the inspector only inspected.
 		r := e.result(t, "op.site-export")
@@ -580,7 +728,7 @@ func TestReadPermitEndToEndAndAttacks(t *testing.T) {
 		e.facts.Code = append(append([]providers.ExecutableCode(nil), old...), providers.ExecutableCode{Type: providers.CodeApex, Name: "Writer", SHA256: readClassSHA})
 		defer func() { e.facts.Code = old }()
 		code, ar := e.opRun(t, "site-export")
-		if code != exitcode.Error || ar.calls != 0 {
+		if code != exitcode.Error || ar.calls != 0 || !strings.Contains(e.out.String(), "read_only.code") || !strings.Contains(e.out.String(), "Apex class Writer") {
 			t.Fatalf("exit %d, ran %d, output:\n%s", code, ar.calls, e.out)
 		}
 	})
@@ -671,5 +819,156 @@ func TestDoctorReadSigning(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReadOpRechecksThePullRequest(t *testing.T) {
+	cases := []struct {
+		name, want string
+		edit       func(*readEnv)
+	}{
+		{"the head moved", "moved", func(e *readEnv) { e.pr.head = strings.Repeat("9", 40) }},
+		{"closed", "closed", func(e *readEnv) { e.pr.state = "closed" }},
+		{"the label was removed", "no \"glassops:read\" label", func(e *readEnv) {
+			e.labelEvents = append(e.labelEvents, labelEvent{"unlabeled", "glassops:read", readT0.Add(2 * time.Hour)})
+		}},
+		{"the head was pushed again and not relabelled", "earlier head", func(e *readEnv) { e.runs = []time.Time{readT0.Add(2 * time.Hour)} }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newReadEnv(t, readSigstorePermit, "")
+			e.forkLabelled("glassops:read")
+			e.mustGate(t)
+			tc.edit(e)
+			code, ar := e.opRun(t, "site-export")
+			if code != exitcode.Error || ar.calls != 0 || !strings.Contains(e.out.String(), tc.want) {
+				t.Fatalf("exit %d, ran %d, output:\n%s", code, ar.calls, e.out)
+			}
+			if checkStatus(e.result(t, "op.site-export"), "pull_request") != run.StatusError {
+				t.Fatalf("checks %+v", e.result(t, "op.site-export").Checks)
+			}
+		})
+	}
+	// Nothing changed: the run goes ahead, and says the pull request was checked again.
+	e := newReadEnv(t, readSigstorePermit, "")
+	e.forkLabelled("glassops:read")
+	e.mustGate(t)
+	if code, ar := e.opRun(t, "site-export"); code != exitcode.OK || ar.calls != 1 || checkStatus(e.result(t, "op.site-export"), "pull_request") != run.StatusPass {
+		t.Fatalf("exit %d, ran %d, output:\n%s", code, ar.calls, e.out)
+	}
+}
+
+func TestReadOpGivesTheCommandACopyOfTheData(t *testing.T) {
+	e := newReadEnv(t, readSigstorePermit, "")
+	e.mustGate(t)
+	var seen, content string
+	saved := sessionArgvRunner
+	t.Cleanup(func() { sessionArgvRunner = saved })
+	sessionArgvRunner = func(ctx context.Context, dir string, env []string, argv []string, stdout, stderr io.Writer) (int, error) {
+		seen = argv[len(argv)-1]
+		// The original is swapped while the command runs. The copy is the bound bytes.
+		e.write(t, readDataPath, `[{"call":"swapped"}]`)
+		b, err := os.ReadFile(seen)
+		if err != nil {
+			t.Errorf("copy: %v", err)
+		}
+		content = string(b)
+		return 0, nil
+	}
+	e.writeEvent()
+	e.out.Reset()
+	if code := e.op("site-export"); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, e.out)
+	}
+	if content != readDataBody || seen == filepath.Join(e.dir, readDataPath) {
+		t.Fatalf("the command read %q from %s", content, seen)
+	}
+	if _, err := os.Stat(seen); err == nil {
+		t.Fatalf("the copy %s was left behind", seen)
+	}
+}
+
+func TestStageDataParams(t *testing.T) {
+	dir := t.TempDir()
+	body := []byte(readDataBody)
+	if err := os.MkdirAll(filepath.Join(dir, "artifacts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, readDataPath), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(body)
+	op := config.Operation{Params: map[string]config.Param{"reads": {Data: true, MaxBytes: 1024, Format: "json"}}}
+	ps := map[string]permit.ParamValue{"reads": {Value: readDataPath, SHA256: hex.EncodeToString(sum[:])}}
+	paths, cleanup, err := stageDataParams(dir, "x", op, ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(paths["reads"])
+	if err != nil || string(got) != readDataBody {
+		t.Fatalf("copy %q, %v", got, err)
+	}
+	cleanup()
+	cleanup()
+	if _, err := os.Stat(paths["reads"]); err == nil {
+		t.Fatal("cleanup left the copy")
+	}
+	bad := map[string]permit.ParamValue{"reads": {Value: readDataPath, SHA256: strings.Repeat("0", 64)}}
+	if _, _, err := stageDataParams(dir, "x", op, bad); err == nil || !strings.Contains(err.Error(), "PERMIT bound") {
+		t.Fatalf("a changed file: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join(dir, readDataPath), filepath.Join(dir, "artifacts", "link.json")); err != nil {
+			t.Fatal(err)
+		}
+		link := map[string]permit.ParamValue{"reads": {Value: "artifacts/link.json", SHA256: hex.EncodeToString(sum[:])}}
+		if _, _, err := stageDataParams(dir, "x", op, link); err == nil {
+			t.Fatal("a symbolic link was accepted")
+		}
+	}
+}
+
+func TestReadGateAndOpHoldFlowsToTheList(t *testing.T) {
+	t.Run("an unlisted flow", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		e.facts.Code = append(e.facts.Code, providers.ExecutableCode{Type: providers.CodeFlow, Name: "Export", SHA256: "301000000000001AAA"})
+		p := denied(t, e, e.gateRead(), "read_only.code")
+		if c, _ := findCheck(p.Checks, "read_only.code"); !strings.Contains(c.Detail, "flow Export") {
+			t.Fatalf("detail %q", c.Detail)
+		}
+	})
+	t.Run("RunFlow", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		e.facts.SystemPermissions = []string{"RunFlow"}
+		denied(t, e, e.gateRead(), "read_only.system")
+	})
+	t.Run("a listed flow whose active version changed since gate", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, "")
+		cfg := mustRead(t, filepath.Join(e.dir, "glassops.yaml"))
+		e.write(t, "glassops.yaml", strings.Replace(cfg, "          apex: [SiteExportResource]\n", "          apex: [SiteExportResource]\n          flows: [Export]\n", 1))
+		e.facts.Code = append(e.facts.Code, providers.ExecutableCode{Type: providers.CodeFlow, Name: "Export", SHA256: "301000000000001AAA"})
+		e.mustGate(t)
+		e.facts.Code[1].SHA256 = "301000000000002AAA"
+		code, ar := e.opRun(t, "site-export")
+		if code != exitcode.Error || ar.calls != 0 || !strings.Contains(e.out.String(), "flow Export has a different body than at gate") {
+			t.Fatalf("exit %d, ran %d, output:\n%s", code, ar.calls, e.out)
+		}
+	})
+}
+
+// A plain exec step with a target and its own run is a deploy-kind use, and a read PERMIT is
+// refused by name before any login.
+func TestExecStepRefusesAReadPermit(t *testing.T) {
+	e := newReadEnv(t, readSigstorePermit, "pipelines:\n  scripts:\n    - step: exec\n      target: prod\n      run: node scripts/x.js\n")
+	e.mustGate(t)
+	writeGatePlan(t, e.harness, providers.ChangeSet{Destructive: []string{}, Facts: map[string]any{}})
+	sr := fakeSessionShell(t, 0)
+	sessions := len(e.fp.sessions)
+	e.out.Reset()
+	if code := e.exec("run", "scripts"); code == exitcode.OK {
+		t.Fatalf("the step ran:\n%s", e.out)
+	}
+	if sr.calls != 0 || len(e.fp.sessions) != sessions || !strings.Contains(e.out.String(), "read PERMIT") {
+		t.Fatalf("ran %d, sessions %d (was %d), output:\n%s", sr.calls, len(e.fp.sessions), sessions, e.out)
 	}
 }

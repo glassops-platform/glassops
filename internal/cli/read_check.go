@@ -61,7 +61,7 @@ func judgeReadOnly(login string, ro *config.ReadOnly, f providers.ReadOnlyFacts)
 			Detail: fmt.Sprintf("login %s can create, edit, delete or modify all records of %s, and read_only.allow_write does not list them", login, strings.Join(bad, ", "))})
 	} else {
 		add(policy.Result{Rule: checkReadObjects, Outcome: policy.Pass,
-			Detail: fmt.Sprintf("no permission set of login %s grants create, edit, delete or modify all on an object outside read_only.allow_write (%d allowed)", login, len(objs))})
+			Detail: fmt.Sprintf("no permission set of login %s grants create, edit, delete or modify all on an object outside read_only.allow_write (%d allowed). Objects every user can write, such as Chatter, files, preferences and share rows, are outside this proof", login, len(objs))})
 	}
 
 	// System permissions.
@@ -105,10 +105,7 @@ func judgeReadOnly(login string, ro *config.ReadOnly, f providers.ReadOnlyFacts)
 		add(policy.Result{Rule: checkReadCode, Outcome: policy.Fail,
 			Detail: fmt.Sprintf("login %s can run %s, which read_only does not list. Apex runs in system mode, so a class it can run may write even when the login cannot", login, strings.Join(unlisted, ", "))})
 	} else {
-		detail := fmt.Sprintf("login %s can run %d listed code items, and each body's SHA-256 is recorded", login, len(f.Code))
-		if len(ro.Flows) > 0 {
-			detail += ". read_only.flows is recorded in the config and flows are not checked yet"
-		}
+		detail := fmt.Sprintf("login %s can run %d listed code items. Each Apex class and page is recorded with the SHA-256 of its body, and each flow with its active version", login, len(f.Code))
 		add(policy.Result{Rule: checkReadCode, Outcome: policy.Pass, Detail: detail})
 	}
 	return p

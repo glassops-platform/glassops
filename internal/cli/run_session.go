@@ -95,6 +95,10 @@ type opRun struct {
 	// session is then checked again before the command runs, see recheckRead.
 	read bool
 	pm   permit.Permit
+	// argv, when not nil, is the argument list to run in place of cmd.Argv. It differs only in
+	// the paths of private copies of the data files. cleanup removes the copies.
+	argv    []string
+	cleanup func()
 }
 
 // errReserve marks a stop because the API requests left are below the reserve. The command
@@ -221,13 +225,34 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	if op != nil && op.read {
 		// The PERMIT can be minutes old, so what gate proved about the login is proved again, and
 		// the API requests left are read again, right before the command runs.
-		if err := app.recheckRead(ctx, proj, t, sess, op.pm, res); err != nil {
+		if err := app.recheckRead(ctx, c, proj, t, sess, op.pm, res); err != nil {
 			_ = sess.Close()
 			return nil, err
 		}
 	}
+	if op != nil && len(proj.cfg.Operations[s.Op].DataParams()) > 0 {
+		// The last step before the command: the data files are copied, and the copies are
+		// hashed, so what the command reads is what the PERMIT bound.
+		dop := proj.cfg.Operations[s.Op]
+		paths, cleanup, err := stageDataParams(g.dir, s.Op, dop, op.params)
+		if err != nil {
+			_ = sess.Close()
+			return fail("data", err)
+		}
+		argv, err := dop.CommandWithPaths(permit.Values(op.params), paths)
+		if err != nil {
+			cleanup()
+			_ = sess.Close()
+			return fail("data", err)
+		}
+		op.argv, op.cleanup = argv, cleanup
+		res.AddCheck("data", run.StatusPass, fmt.Sprintf("data params %s were copied and hashed again, and the command gets the copies", strings.Join(dop.DataParams(), ", ")))
+	}
 	env, err := enver.SessionEnv(sess)
 	if err != nil {
+		if op != nil && op.cleanup != nil {
+			op.cleanup()
+		}
 		_ = sess.Close()
 		return fail("session", err)
 	}
@@ -385,13 +410,16 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 // must still be what the PERMIT recorded, so a class whose body changed after gate, a new class
 // or a new permission stops the run. Then it reads the API requests left, and stops with
 // errReserve when they are below the reserve. It adds each check to res.
-func (app *App) recheckRead(ctx context.Context, proj *project, t providers.Target, sess providers.Session, pm permit.Permit, res *run.Result) error {
+func (app *App) recheckRead(ctx context.Context, c ci.CI, proj *project, t providers.Target, sess providers.Session, pm permit.Permit, res *run.Result) error {
 	fail := func(check string, err error) error {
 		res.AddCheck(check, run.StatusError, err.Error())
 		return err
 	}
 	if pm.ReadOnly == nil {
 		return fail("read_only", errors.New("the PERMIT records no read-only proof"))
+	}
+	if err := app.recheckPullRequest(ctx, c, proj.cfg, pm, res); err != nil {
+		return err
 	}
 	ct := proj.cfg.Targets[t.Name]
 	ro, ok := ct.LoginReadOnly(t.Login)
