@@ -4,9 +4,9 @@ This page describes how a GlassOps release is cut, which image tags exist, and h
 
 ## What is in which release
 
-v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0, v1.2.0 and v1.4.0 are minor releases. There is no v1.3.0. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1, v1.2.0-rc.2, v1.3.0-rc.1, v1.4.0-rc.1, v1.5.0-rc.1 and v1.5.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.4.0, except the rows for v1.5.0-rc.1 and v1.5.0-rc.2, which are in those prereleases and come to a final release with v1.5.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.4.0 too. The rows for v1.3.0-rc.1 first reached a final release in v1.4.0.
+v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0, v1.2.0, v1.4.0 and v1.5.0 are minor releases. There is no v1.3.0. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1, v1.2.0-rc.2, v1.3.0-rc.1, v1.4.0-rc.1, v1.5.0-rc.1 and v1.5.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.5.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.5.0 too. The rows for v1.3.0-rc.1 first reached a final release in v1.4.0.
 
-The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest minor release only. If you pin a 1.0 version, move to v1.4.0 or `@v1`.
+The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest minor release only. If you pin a 1.0 version, move to v1.5.0 or `@v1`.
 
 | Command or feature | First release |
 |---|---|
