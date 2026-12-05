@@ -1,6 +1,6 @@
 # Publish governance evidence
 
-> **Unreleased.** `glassops evidence pack` is on `main` and not in a release yet. See [what is in which release](../reference/releases-and-licenses.md#what-is-in-which-release).
+> **Prerelease.** `glassops evidence pack` is in v1.5.0-rc.2, a prerelease, and comes to a final release with v1.5.0. See [what is in which release](../reference/releases-and-licenses.md#what-is-in-which-release).
 
 A governed run leaves its evidence in `.glassops/`: the PERMIT that `gate` signed and one result per step. `glassops evidence pack` copies them into one folder with an index, so you can archive them or publish them where anyone can read them. A deny is evidence too, so the pack runs after a failed step as well.
 
