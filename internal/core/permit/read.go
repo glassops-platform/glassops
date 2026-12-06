@@ -125,6 +125,9 @@ func VerifyRead(p Permit, s Signer, want ExpectRead) error {
 	if want.PRNumber != 0 && pr.Number != want.PRNumber {
 		return fmt.Errorf("%w: the permit is for pull request %d, not %d", ErrMismatch, pr.Number, want.PRNumber)
 	}
+	if p.Login != "" {
+		return fmt.Errorf("%w: a read permit records its login under read_only, and this one has a login of its own", ErrMismatch)
+	}
 	ro := p.ReadOnly
 	if ro == nil {
 		return fmt.Errorf("%w: a read permit records the read-only proof, and this one does not", ErrMismatch)

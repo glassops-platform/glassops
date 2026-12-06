@@ -133,6 +133,10 @@ func VerifyOperations(p Permit, s Signer, want ExpectOps) error {
 	if want.Operation == "" || !slices.Contains(p.Operations, want.Operation) {
 		return fmt.Errorf("%w: the permit was not issued for operation %q. Run gate --ops with it", ErrMismatch, want.Operation)
 	}
+	// The guard at gate logged in as the PERMIT's login, so the operation must run as that one.
+	if want.OperationConfig != nil && p.Login != want.OperationConfig.Login {
+		return fmt.Errorf("%w: the permit is for %s, and operation %q runs as %s. Run gate --ops again", ErrMismatch, loginName(p.Login), want.Operation, loginName(want.OperationConfig.Login))
+	}
 	digest := want.ExecCommandSHA256
 	if want.OperationConfig != nil {
 		cmd, err := ResolveOperation(*want.OperationConfig, p.OperationParams[want.Operation])
@@ -145,6 +149,14 @@ func VerifyOperations(p Permit, s Signer, want ExpectOps) error {
 		return fmt.Errorf("%w: the permit does not bind this operation's command. Run gate --ops again", ErrMismatch)
 	}
 	return nil
+}
+
+// loginName names a login for a message: login "x", or the default login.
+func loginName(l string) string {
+	if l == "" {
+		return "the default login"
+	}
+	return fmt.Sprintf("login %q", l)
 }
 
 // RefuseNonDeploy returns an ErrKind error unless p is a deploy PERMIT. deploy and exec steps

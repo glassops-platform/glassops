@@ -106,6 +106,11 @@ type Permit struct {
 	// the values from here, never from flags, and rebuilds the command its digest above binds.
 	// A reader older than v1.4 refuses a PERMIT that carries it.
 	OperationParams map[string]map[string]ParamValue `json:"operation_params,omitempty"`
+	// Login is the named login under targets.<name>.logins that an operations PERMIT's guard
+	// logged in as and its operations run as. It is empty for the target's default login, so
+	// such a PERMIT is the same as before the field existed. A reader older than v1.6 refuses a
+	// PERMIT that carries it.
+	Login string `json:"login,omitempty"`
 	// PullRequest is the pull request a read PERMIT was made for. It is set only on a read
 	// PERMIT. A reader older than the release that added the read kind refuses it.
 	PullRequest *PullRequest `json:"pull_request,omitempty"`
@@ -293,6 +298,9 @@ func Verify(p Permit, s Signer, want Expect) error {
 	}
 	if len(p.OperationParams) > 0 {
 		return fmt.Errorf("%w: a deploy permit records no operation params, and this one does", ErrMismatch)
+	}
+	if p.Login != "" {
+		return fmt.Errorf("%w: a deploy permit records no login, and this one does", ErrMismatch)
 	}
 	for _, c := range []struct{ name, got, want string }{
 		{"commit", p.Commit, want.Commit},

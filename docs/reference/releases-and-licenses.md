@@ -64,7 +64,8 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | `GITHUB_RUN_ATTEMPT` passed into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so a re-run packs its evidence into its own folder | v1.5.0-rc.2 |
 | A person's environment approval of a run of `schedule_ok` operations recorded as `approver` in the operations PERMIT's [`separation_of_duties`](permit-and-rules.md#operations-permit) block, as evidence that is never required | v1.5.0-rc.2 |
 | The [read PERMIT](permit-and-rules.md#read-permit): `gate --read`, `operations.<name>.read`, `read_only` logins with an inspector, `reserve`, `policy.reads`, `data` params, `permit verify --pr`, and exit code 3 for a reached API reserve | v1.6.0-rc.1 |
-| `read_only.code` refusing a managed Apex class or Visualforce page whose source is hidden, listed or not | Unreleased |
+| `read_only.code` refusing a managed Apex class or Visualforce page whose source is hidden, listed or not | v1.6.0-rc.2 |
+| `gate --ops` logging in as the operations' named login instead of the target's default login, `login` in the [operations PERMIT](permit-and-rules.md#operations-permit), the `ops.login` fact, and operations with different logins refused at gate | Unreleased |
 
 ## Release tags
 

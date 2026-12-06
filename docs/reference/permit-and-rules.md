@@ -23,6 +23,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `exec_commands_sha256` | Only when `gate` ran with `--exec-command` or `--ops`. The sorted SHA-256 of each exec step command that may run logged in to the target. A run text is hashed as a one element JSON array of strings. An operation whose `run` is a list is hashed as `argv:v1`, a newline, then the argument list its values make as a JSON array, so the two kinds of digest can never be equal. The text is never stored |
 | `operations` | Only for an operations PERMIT. The sorted names of the operations it was issued for. It is evidence, and the signature covers it. The command hashes above are what bind |
 | `operation_params` | Only for an operations PERMIT whose operations take [params](config.md#operation-params). For each operation, the value `gate` bound for each param: `{"publish-site": {"site": "Portfolio"}}`. A `file` param records `{"value": "scripts/apex/x.apex", "blob": "<sha>"}`, the file's git blob at the commit. The run takes its values from here and nowhere else. A `data` param records `{"value": "artifacts/reads.json", "sha256": "<hash of the file's bytes>"}`, and a command that has one is hashed as `argv:v2`, which adds the hash of each data file. A reader older than v1.4 refuses a PERMIT that carries it |
+| `login` | Only for an operations PERMIT whose operations run as a [named login](config.md#targets). The login's name, which `gate --ops` logged in as. An operation runs under the PERMIT only when it runs as this login. Absent for the target's default login. Not released yet, and a reader older than the release that adds it refuses a PERMIT that carries it |
 | `pull_request` | Only for a read PERMIT. The pull request `number`, its `head_sha`, whether it is from a `fork`, the fork `label` found, and the `run_id` of the workflow run that started the trusted job. See [Read PERMIT](#read-permit) |
 | `read_only` | Only for a read PERMIT. The proof for the one login: `login`, `writable_objects`, `system_permissions` and `code`, the Apex classes and pages it can run with the SHA-256 of each body |
 | `reserve` | Only for a read PERMIT on a target or login with a reserve. The daily API requests `remaining`, the `max`, and the `floor` that had to stay left |
@@ -132,6 +133,7 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 | `exec_commands_sha256` | the commands named with `--exec-command`, if any | the SHA-256 of each named operation's `run` text, or of the argument list a list `run` makes with its values |
 | `operations` | absent | the operation names |
 | `operation_params` | absent | the value of each param, and the blob of each `file` param |
+| `login` | absent | the operations' named login, absent for the default login |
 | Lifetime | `policy.permit_ttl` | `policy.operations.ttl`, default 15 minutes |
 | Signing | `policy.permit.signing`, `identity`, `issuer` | `policy.operations.signing`, `identity` and `issuer` where set, else the `policy.permit` values. The repository is shared |
 | Run from | any ref | the default branch only |
@@ -139,7 +141,7 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 
 What `gate --ops` checks, in the PERMIT's `checks`:
 
-- `guard`: the org Id and tier guard on the operations' one target, logged in with its default login, as for a deploy.
+- `guard`: the org Id and tier guard on the operations' one target, logged in as the operations' one login, the login `op` runs them as. That is the named login the operations' `login` names, and the target's default login when they name none. A named login's check detail starts with `login <name>:`. Not released yet: up to v1.6.0-rc.2 the guard logs in with the default login.
 - `default_branch`: the run's ref is the repository's default branch. See [`glassops gate`](cli.md#glassops-gate) for where the default branch comes from. A pull request, a tag or any other branch is denied, so a branch cannot add an operation and run it.
 - `tree`: git `HEAD` is the run's commit and no tracked file is modified, the check `deploy` makes. The script a command runs is then the reviewed one.
 - `config_commit`: `glassops.yaml` is committed. The commit that last changed it is recorded.
@@ -148,7 +150,7 @@ What `gate --ops` checks, in the PERMIT's `checks`:
 - `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are skipped with the detail `operations PERMIT, no plan`.
 - `command.<operation>`: one pass per operation whose `run` is a list, whose detail is the exact argument list and the values, such as `runs ["sf","community","publish","--name","Portfolio","--json"] as an argument list, with no shell, with site="Portfolio"`.
 
-An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `policy.operations.ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
+An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `policy.operations.ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds and the login the PERMIT records. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
 
 A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. Update the verifying side first.
 
@@ -160,7 +162,7 @@ The operation step and `glassops op` read the values from the PERMIT only. They 
 
 An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm. When the scheduled job is a different workflow from the deploy, also set `policy.operations.identity` to that workflow, see [`policy.operations`](config.md#policyoperations).
 
-Rego rules see `permit.kind` in the facts, `deploy` or `operations`, and one `permit.params.<operation>.<param>` fact per bound value, so a team can write rules of its own for operations and their values.
+Rego rules see `permit.kind` in the facts, `deploy` or `operations`, `ops.login` when the operations run as a named login, and one `permit.params.<operation>.<param>` fact per bound value, so a team can write rules of its own for operations and their values.
 
 ---
 
@@ -182,7 +184,7 @@ A read PERMIT differs from an operations PERMIT in these ways:
 | `reserve` | absent | `remaining`, `max` and `floor` of the daily API requests, when a reserve is configured |
 | `operation_params` | the value, and the blob of a `file` param | also `{value, sha256}` for a `data` param, the hash of the file's bytes |
 | Approval | reviewed config, or the approval a deploy needs | always the reviewed config |
-| One PERMIT is for | any operations on one target | one target and one login, and one pull request |
+| One PERMIT is for | any operations on one target and one login | one target and one login, and one pull request |
 
 What `gate --read` checks, in the PERMIT's `checks`:
 
