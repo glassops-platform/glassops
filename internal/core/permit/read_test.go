@@ -71,6 +71,7 @@ func TestVerifyReadRefusals(t *testing.T) {
 		{"an operations PERMIT", func(p *Permit) { p.Kind = KindOperations }, nil, ErrKind, ""},
 		{"a deploy PERMIT", func(p *Permit) { p.Kind = "" }, nil, ErrKind, ""},
 		{"another login", func(p *Permit) { p.ReadOnly.Login = "other" }, nil, ErrMismatch, "login"},
+		{"a login of its own", func(p *Permit) { p.Login = "site-export" }, nil, ErrMismatch, "login under read_only"},
 		{"another pull request", nil, func(w *ExpectRead) { w.PRNumber = 8 }, ErrMismatch, "pull request 7, not 8"},
 		{"no pull request", func(p *Permit) { p.PullRequest = nil }, nil, ErrMismatch, "pull request"},
 		{"no proof", func(p *Permit) { p.ReadOnly = nil }, nil, ErrMismatch, "read-only proof"},

@@ -169,7 +169,7 @@ Named commands for a long lived target that are not part of a deploy, such as a 
 | `target` | yes | A name under `targets`. A name that is only under `environments` is refused, because an operation is for a long lived org. A target of tier `ephemeral` is refused by `gate --ops` |
 | `run` | yes | A string is a shell command, run with `sh -c`. A list is the program and its arguments, run with no shell. The PERMIT binds its SHA-256, never the text |
 | `params` | no | The values a list `run` takes. See [Operation params](#operation-params) |
-| `login` | no | One of the target's [named logins](#targets). It must be defined under `targets.<target>.logins` |
+| `login` | no | One of the target's [named logins](#targets). It must be defined under `targets.<target>.logins`. `gate --ops` and `op` both log in as it. Operations gated together must share one login |
 | `writes` | no | `true` when the command may change records. It is evidence only, because GlassOps cannot see what a command does to the org |
 | `schedule_ok` | no | `true` when the operation may run with no person approving at run time, such as from a cron job. The reviewed config on the default branch is its approval |
 

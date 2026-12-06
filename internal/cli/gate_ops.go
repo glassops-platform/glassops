@@ -29,6 +29,7 @@ const (
 	factOpsNames      = "ops.names"
 	factOpsBranch     = "ops.default_branch"
 	factOpsConfigSHA  = "ops.config_commit"
+	factOpsLogin      = "ops.login"
 	opsNoPlanDetail   = "operations PERMIT, no plan"
 	configCommitMech  = "config_commit"
 	gateOpsFlagDetail = "--ops makes an operations PERMIT and reads no plan, so it cannot be combined with --plan, --deploy-command or --exec-command"
@@ -150,8 +151,9 @@ func opsRules(cfg *config.Config, all []policy.Rule, reviewed *opsReviewed) []po
 }
 
 // gateOps is gate --ops. It issues a PERMIT of kind operations for named operations, with no
-// plan. A name that is not declared, operations on different targets, a tier ephemeral target and
-// a flag that belongs to a plan based gate stop it with exit 2 before any PERMIT is written. Every
+// plan. A name that is not declared, operations on different targets or with different logins, a
+// tier ephemeral target and a flag that belongs to a plan based gate stop it with exit 2 before any
+// PERMIT is written. The guard logs in as the operations' login. Every
 // later problem, such as a ref that is not the default branch, a modified tree, a blackout or a
 // failed guard, still produces a signed PERMIT that denies.
 func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI, proj *project, loaded *config.Loaded) error {
@@ -186,7 +188,7 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 
 	var missing, readOps []string
 	targetName := ""
-	var targets []string
+	var targets, logins []string
 	for _, n := range names {
 		op, ok := cfg.Operations[n]
 		if !ok {
@@ -199,6 +201,9 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		if !slices.Contains(targets, op.Target) {
 			targets = append(targets, op.Target)
 		}
+		if !slices.Contains(logins, op.Login) {
+			logins = append(logins, op.Login)
+		}
 	}
 	if len(missing) > 0 {
 		return stop("ops", fmt.Errorf("operation %s is not declared in glassops.yaml at this commit%s", strings.Join(missing, ", "), knownOperations(cfg)))
@@ -210,13 +215,24 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		slices.Sort(targets)
 		return stop("ops", fmt.Errorf("operations %s are on different targets (%s), and one PERMIT is for one target. Run gate --ops once for each target", strings.Join(names, ", "), strings.Join(targets, ", ")))
 	}
+	if len(logins) > 1 {
+		return stop("ops", fmt.Errorf("operations %s run as different logins (%s), and one PERMIT is for one login. Run gate --ops once for each login", strings.Join(names, ", "), loginsText(logins)))
+	}
 	targetName = targets[0]
+	login := logins[0]
 	if o.target != "" && o.target != targetName {
 		return stop("ops", fmt.Errorf("--target %s, but %s is on target %s", o.target, strings.Join(names, ", "), targetName))
 	}
 	res.Target = targetName
+	if login != "" {
+		// The name only. A login's username, key and token never reach a result.
+		res.Facts[factOpsLogin] = login
+	}
 
-	t, err := app.target(cfg, targetName)
+	// The guard logs in as the operations' own login, the one op runs them as, so a PERMIT is
+	// never refused because the default login cannot log in, and never allowed because only
+	// the default login can.
+	t, err := app.targetWithLogin(cfg, targetName, login)
 	if err != nil {
 		return stop("target", err)
 	}
@@ -260,12 +276,18 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 
 	gr.doc.Set(factPermitKind, permit.KindOperations)
 	gr.doc.Set(factOpsNames, names)
+	if login != "" {
+		gr.doc.Set(factOpsLogin, login)
+	}
 	for op, ps := range opParams {
 		for name, v := range ps {
 			gr.doc.Set(factPermitParams+op+"."+name, v.Value)
 		}
 	}
 	tgt, guardCheck, _ := gr.targetFacts(ctx, t, o.noConnect)
+	if login != "" {
+		guardCheck.Detail = fmt.Sprintf("login %s: %s", login, guardCheck.Detail)
+	}
 	// The API is read only for approval evidence, which an operation that every reviewed
 	// config approves does not need.
 	gr.ciFacts(ctx, cictx, !reviewedOnly)
@@ -365,6 +387,7 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		ExecCommandsSHA256: execSHAs,
 		Operations:         names,
 		OperationParams:    opParams,
+		Login:              login,
 		Checks:             checks,
 	}
 	if p.ID == "" {
@@ -439,6 +462,19 @@ func opsNames(in []string) ([]string, error) {
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// loginsText names logins for a message, sorted, with the default login as "the default login".
+func loginsText(logins []string) string {
+	out := make([]string, 0, len(logins))
+	for _, l := range logins {
+		if l == "" {
+			l = "the default login"
+		}
+		out = append(out, l)
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
 }
 
 func knownOperations(cfg *config.Config) string {

@@ -224,3 +224,86 @@ func TestHMACPermitRefusedWhenSigstoreRequired(t *testing.T) {
 		t.Fatalf("err = %v, want a signature refusal", err)
 	}
 }
+
+// An operations PERMIT records the login its guard logged in as, and an operation runs under it
+// only when the operation runs as that login. An empty login is the target's default login.
+func TestVerifyOperationsLogin(t *testing.T) {
+	cases := []struct {
+		name, permitLogin, opLogin string
+		ok                         bool
+	}{
+		{"default and default", "", "", true},
+		{"named and the same name", "integration", "integration", true},
+		{"default permit, named operation", "", "integration", false},
+		{"named permit, default operation", "integration", "", false},
+		{"two named logins", "integration", "site-build", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := opsPermit(t, func(p *Permit) { p.Login = tc.permitLogin })
+			w := opsWant()
+			w.OperationConfig = &config.Operation{Target: "prod", Run: "node heartbeat.js", Login: tc.opLogin}
+			err := VerifyOperations(p, opsSigner(), w)
+			if tc.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrMismatch) || !strings.Contains(err.Error(), "runs as") {
+				t.Fatalf("err = %v, want a login mismatch", err)
+			}
+		})
+	}
+}
+
+// The login is signed, so a PERMIT whose login was changed after gate fails the signature.
+func TestOperationsLoginIsSigned(t *testing.T) {
+	p := opsPermit(t, func(p *Permit) { p.Login = "integration" })
+	p.Login = "admin"
+	w := opsWant()
+	w.OperationConfig = &config.Operation{Target: "prod", Run: "node heartbeat.js", Login: "admin"}
+	if err := VerifyOperations(p, opsSigner(), w); !errors.Is(err, ErrSignature) {
+		t.Fatalf("err = %v, want a signature error", err)
+	}
+}
+
+// A PERMIT for the default login has no login key, so it is the same as before the field
+// existed, and a reader that knows the field reads it back.
+func TestOperationsLoginOmitempty(t *testing.T) {
+	raw, err := json.Marshal(opsPermit(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"login"`) {
+		t.Fatalf("a default login PERMIT carries a login key: %s", raw)
+	}
+	raw, err = json.Marshal(opsPermit(t, func(p *Permit) { p.Login = "integration" }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"login":"integration"`) {
+		t.Fatalf("the login is not written: %s", raw)
+	}
+}
+
+// A deploy PERMIT never carries a login.
+func TestDeployPermitWithALoginIsRefused(t *testing.T) {
+	p := Permit{
+		Schema: Schema, ID: "d", Allow: true,
+		IssuedAt: opsNow, ExpiresAt: opsNow.Add(time.Hour),
+		Target: Target{Name: "prod", Tier: "prod", ID: "00D000000000001AAA", Kind: "production"},
+		Commit: "c0ffee", PlanSHA256: "plan", ConfigSHA256: "cfg", ChangeSetSHA256: "cs",
+		Login: "integration", Checks: []policy.Result{},
+	}
+	if err := Sign(&p, opsSigner()); err != nil {
+		t.Fatal(err)
+	}
+	err := Verify(p, opsSigner(), Expect{
+		TargetName: "prod", TargetID: "00D000000000001AAA", Commit: "c0ffee", PlanSHA256: "plan",
+		ConfigSHA256: "cfg", ChangeSetSHA256: "cs", Now: opsNow.Add(time.Minute), MaxTTL: 2 * time.Hour,
+	})
+	if !errors.Is(err, ErrMismatch) || !strings.Contains(err.Error(), "no login") {
+		t.Fatalf("err = %v", err)
+	}
+}
