@@ -484,12 +484,14 @@ The analyzer needs Java 11 or newer and the Code Analyzer plugin of the Salesfor
 | `--rule-selector` | `analyze.rule_selector`, else `Recommended` | Rules to run |
 | `--sarif` | `<results-dir>/analyze.sarif` | SARIF file to write |
 
-`analyze` does not decide what is too severe. It exits 0 whatever it found, so long as the analyzer ran. The `gate` rule `analyzer_max_severity` reads the counts and decides. It writes `.glassops/results/analyze.json` with the facts `analyze.rule_selector`, `analyze.total` and `analyze.sev1` to `analyze.sev5`. The SARIF file and the analyzer's own JSON (`.glassops/analyze/code-analyzer.json`, beside the results directory) are listed as artifacts, and `report` merges the SARIF file into its output.
+The analyzer scans the project with the rules `--rule-selector` picks. [`analyze.config_file`](config.md#analyze) passes a Code Analyzer configuration file, and `analyze.target` limits the scan to the files, folders or globs it lists.
+
+`analyze` does not decide what is too severe. It exits 0 whatever it found, so long as the analyzer ran. The `gate` rule `analyzer_max_severity` reads the counts and decides. It writes `.glassops/results/analyze.json` with the facts `analyze.rule_selector`, `analyze.total` and `analyze.sev1` to `analyze.sev5`, plus `analyze.config_file` and `analyze.target` when they are set. An engine that cannot start or fails while it runs, for example PMD with a custom ruleset it cannot find, does not make the Salesforce CLI fail. Code Analyzer reports it as a severity 1 violation named `UninstantiableEngineError` or `UnexpectedEngineError`, and the counts then cover only the engines that ran. `analyze` treats either one as an error and exits 2, with the engine and its message in the check. The counts stay in the result. The SARIF file and the analyzer's own JSON (`.glassops/analyze/code-analyzer.json`, beside the results directory) are listed as artifacts, and `report` merges the SARIF file into its output.
 
 | Exit | When |
 |---|---|
 | `0` | The analyzer ran, or `analyze` is off |
-| `2` | The analyzer could not run, its output could not be read, or the provider is not Salesforce |
+| `2` | The analyzer could not run, an engine did not run, `analyze.config_file` is not a file, its output could not be read, or the provider is not Salesforce |
 
 ### The smart seed
 
