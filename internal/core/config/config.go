@@ -207,6 +207,13 @@ const DefaultRuleSelector = "Recommended"
 type Analyze struct {
 	Enabled      *bool  `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	RuleSelector string `yaml:"rule_selector,omitempty" json:"rule_selector,omitempty"`
+	// ConfigFile is the Code Analyzer configuration file, relative to the project root. It is
+	// passed as --config-file. Empty passes none, so the analyzer loads code-analyzer.yml or
+	// code-analyzer.yaml from the project root when one is there.
+	ConfigFile string `yaml:"config_file,omitempty" json:"config_file,omitempty"`
+	// Target lists the files, folders or globs to scan, relative to the project root. Each is
+	// passed as --target. Empty passes none, so the analyzer scans the whole project.
+	Target []string `yaml:"target,omitempty" json:"target,omitempty"`
 	// MaxSeverity is the default for policy.rules.analyzer_max_severity. 1 is critical.
 	// Violations at this severity or worse fail gate.
 	MaxSeverity *int `yaml:"max_severity,omitempty" json:"max_severity,omitempty"`

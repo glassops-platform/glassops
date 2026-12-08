@@ -65,6 +65,35 @@ func parseViolationCounts(data []byte) (violationCounts, error) {
 	return *doc.Counts, nil
 }
 
+// engineErrorRules are the rules Code Analyzer reports when an engine could not be created or
+// failed while it ran (code-analyzer-core rules.ts).
+var engineErrorRules = map[string]bool{"UninstantiableEngineError": true, "UnexpectedEngineError": true}
+
+// engineErrors lists "<engine>: <message>" for each engine error in the analyzer's JSON output.
+func engineErrors(data []byte) []string {
+	var doc struct {
+		Violations []struct {
+			Rule    string `json:"rule"`
+			Engine  string `json:"engine"`
+			Message string `json:"message"`
+		} `json:"violations"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil
+	}
+	var out []string
+	for _, v := range doc.Violations {
+		if engineErrorRules[v.Rule] {
+			msg := strings.Join(strings.Fields(v.Message), " ")
+			if r := []rune(msg); len(r) > 300 {
+				msg = string(r[:300]) + "..."
+			}
+			out = append(out, fmt.Sprintf("%s %s: %s", v.Engine, v.Rule, msg))
+		}
+	}
+	return out
+}
+
 func (app *App) analyze(g *globals, o *analyzeOptions) error {
 	c, err := app.detectCI(g)
 	if err != nil {
@@ -120,11 +149,26 @@ func (app *App) analyze(g *globals, o *analyzeOptions) error {
 	}
 
 	// No --severity-threshold: that only changes sf's exit code. gate decides.
-	_, err = app.Run(g.dir, "sf", "code-analyzer", "run",
-		"--workspace", ".",
-		"--rule-selector", selector,
-		"--output-file", rawPath,
-		"--output-file", sarifPath)
+	args := []string{"code-analyzer", "run", "--workspace", ".", "--rule-selector", selector}
+	ac := proj.cfg.Analyze
+	if ac.ConfigFile != "" {
+		// A missing file must stop here. sf would otherwise report it in its own words, and
+		// without the flag it would load a root code-analyzer.yml instead.
+		if fi, err := os.Stat(filepath.Join(g.dir, filepath.FromSlash(ac.ConfigFile))); err != nil || !fi.Mode().IsRegular() {
+			res.AddCheck("analyze", run.StatusError, fmt.Sprintf("analyze.config_file %s is not a file in the project", ac.ConfigFile))
+			return app.finish(res, c, g)
+		}
+		args = append(args, "--config-file", ac.ConfigFile)
+		res.Facts["analyze.config_file"] = ac.ConfigFile
+	}
+	for _, t := range ac.Target {
+		args = append(args, "--target", t)
+	}
+	if len(ac.Target) > 0 {
+		res.Facts["analyze.target"] = strings.Join(ac.Target, ",")
+	}
+	args = append(args, "--output-file", rawPath, "--output-file", sarifPath)
+	_, err = app.Run(g.dir, "sf", args...)
 	if err != nil {
 		res.AddCheck("analyze", run.StatusError, fmt.Sprintf("sf code-analyzer run failed: %v. The Code Analyzer needs Java 11 or newer and the plugin, which the glassops-analyzer image provides", err))
 		return app.finish(res, c, g)
@@ -152,6 +196,13 @@ func (app *App) analyze(g *globals, o *analyzeOptions) error {
 	res.Facts["analyze.sev4"] = counts.Sev4
 	res.Facts["analyze.sev5"] = counts.Sev5
 	res.Artifacts = append(res.Artifacts, relativeTo(g.dir, sarifPath), relativeTo(g.dir, rawPath))
+	if failed := engineErrors(data); len(failed) > 0 {
+		// sf still exits 0 when an engine cannot start or fails mid-run, and reports it as a
+		// severity 1 violation. The counts then cover only the engines that ran, so the run
+		// is an error, not a result.
+		res.AddCheck("analyze", run.StatusError, "an analyzer engine did not run: "+strings.Join(failed, ", "))
+		return app.finish(res, c, g)
+	}
 	res.AddCheck("analyze", run.StatusPass, fmt.Sprintf("%d violations (sev1 %d, sev2 %d, sev3 %d, sev4 %d, sev5 %d)",
 		counts.Total, counts.Sev1, counts.Sev2, counts.Sev3, counts.Sev4, counts.Sev5))
 	return app.finish(res, c, g)

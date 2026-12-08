@@ -148,6 +148,16 @@ func Check(c *Config) []string {
 			}
 		}
 	}
+	if v := c.Analyze.ConfigFile; v != "" {
+		if err := CheckFilePath(v); err != nil {
+			add("analyze.config_file: %v", err)
+		}
+	}
+	for i, v := range c.Analyze.Target {
+		if err := CheckFilePath(v); err != nil {
+			add("analyze.target[%d]: %v", i, err)
+		}
+	}
 	problems = append(problems, checkLogins(c)...)
 	problems = append(problems, checkReads(c)...)
 	problems = append(problems, checkOperations(c)...)

@@ -367,12 +367,16 @@ Settings for [`glassops analyze`](cli.md#glassops-analyze). Nothing runs until `
 |---|---|
 | `enabled` | `true` turns `analyze` on. It also needs the `glassops-analyzer` image |
 | `rule_selector` | Code Analyzer rules to run. The default is `Recommended` |
+| `config_file` | The Code Analyzer configuration file, relative to the project root, passed as `--config-file`. It must exist, or `analyze` exits 2 before the analyzer runs. Without it the analyzer loads `code-analyzer.yml` or `code-analyzer.yaml` from the project root when one is there |
+| `target` | A list of files, folders or globs to scan, relative to the project root, each passed as `--target`. Without it the analyzer scans the whole project |
 | `max_severity` | The default for `policy.rules.analyzer_max_severity`, 1 (critical) to 5. The policy value wins when both are set |
 
 ```yaml
 analyze:
   enabled: true
   rule_selector: Recommended
+  config_file: config/code-analyzer.yml
+  target: [force-app]
   max_severity: 2
 ```
 
