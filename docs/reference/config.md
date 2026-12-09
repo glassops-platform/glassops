@@ -276,7 +276,7 @@ operations:
 | `read_only.apex`, `read_only.pages` | The Apex classes and Visualforce pages the login may run, by API name (with the namespace prefix `ns__Name` for a packaged one). The PERMIT records the SHA-256 of each body. Empty by default, so any class the login can run is a deny. A managed class or page whose source is hidden is refused even when listed, because its body is not the code that runs |
 | `read_only.flows` | The flows the login may run, by API name. A flow the login can run that is not listed is a deny. The PERMIT records each flow's active version Id, so a version activated later is a change |
 | `read_only.allow_write` | Objects the login may be able to create, edit or delete anyway, such as a log object. Empty by default |
-| `reserve` | On a target, or on a named login (a login's own wins). `api_requests` is the floor of daily API requests that must stay left. A number from 0 up to and including 1 is a share of the daily maximum, rounded up, and a number above 1 is a count. Read as the inspector, at gate and again at `op`. It cannot be set on the default `auth` |
+| `reserve` | On a target, or on a named login (a login's own wins). `api_requests` is the floor of daily API requests that must stay left. A number above 0 and below 1 is a share of the daily maximum, rounded up, and a whole number of 1 or more is a count. `0`, a negative number and a fraction above 1 such as `1.5` are refused when the config loads. Read as the inspector, at gate and again at `op`. It cannot be set on the default `auth` |
 
 `auth` is the default login and is never read only, so `read_only` and `reserve` are not allowed there.
 

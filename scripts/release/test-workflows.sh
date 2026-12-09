@@ -118,6 +118,12 @@ for wf in glassops-pr.yml glassops-deploy.yml; do
   [ -z "$stray" ] && ok "wrapper passes the expected names and no stray one" || bad "stray -e: $stray"
   tail -3 "$work/docker.log" | tr '\n' ' ' | grep -q "example.com/g:1 report --x" && ok "wrapper runs the image with the arguments" || bad "wrapper tail: $(tail -3 "$work/docker.log" | tr '\n' ' ')"
   grep -q "^GITHUB_STEP_SUMMARY$" "$work/docker.log" && bad "passes GITHUB_STEP_SUMMARY that was not set" || ok "unset CI files are not mounted"
+  grep -q "^GITHUB_EVENT_PATH$" "$work/docker.log" && bad "passes GITHUB_EVENT_PATH that was not set" || ok "no event file, none passed"
+  echo '{}' > "$work/event.json"
+  env -i PATH="$work/bin:$PATH" HOME="$work" GITHUB_WORKSPACE="$work/ws" GITHUB_EVENT_PATH="$work/event.json" \
+    GLASSOPS_IMAGE="example.com/g:1" FAKE_DOCKER_LOG="$work/docker.log" bash "$wrapper" report > /dev/null 2>&1
+  awk -v v="$work/event.json:$work/event.json:ro" 'prev=="-v" && $0==v {f=1} {prev=$0} END {exit !f}' "$work/docker.log" \
+    && grep -q "^GITHUB_EVENT_PATH$" "$work/docker.log" && ok "wrapper mounts the event file read only" || bad "wrapper event file mount"
 done
 
 [ "$fail" = 0 ] && echo "ok: reusable workflow install step" || echo "FAILED"

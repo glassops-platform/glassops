@@ -77,6 +77,12 @@ runs:
             args+=(-e "$file" -v "$path:$path")
           fi
         done
+        # The event payload is mounted read only at its runner path. gate --read reads the
+        # workflow_run from it, and gate --ops reads the default branch.
+        path="${GITHUB_EVENT_PATH:-}"
+        if [ -n "$path" ] && [ -f "$path" ]; then
+          args+=(-e GITHUB_EVENT_PATH -v "$path:$path:ro")
+        fi
         if [ -n "$INPUT_TOKEN" ]; then
           args+=(-e GITHUB_TOKEN)
           export GITHUB_TOKEN="$INPUT_TOKEN"
