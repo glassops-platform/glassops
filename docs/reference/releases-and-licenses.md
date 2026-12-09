@@ -65,8 +65,9 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | A person's environment approval of a run of `schedule_ok` operations recorded as `approver` in the operations PERMIT's [`separation_of_duties`](permit-and-rules.md#operations-permit) block, as evidence that is never required | v1.5.0-rc.2 |
 | The [read PERMIT](permit-and-rules.md#read-permit): `gate --read`, `operations.<name>.read`, `read_only` logins with an inspector, `reserve`, `policy.reads`, `data` params, `permit verify --pr`, and exit code 3 for a reached API reserve | v1.6.0-rc.1 |
 | `read_only.code` refusing a managed Apex class or Visualforce page whose source is hidden, listed or not | v1.6.0-rc.2 |
-| `gate --ops` logging in as the operations' named login instead of the target's default login, `login` in the [operations PERMIT](permit-and-rules.md#operations-permit), the `ops.login` fact, and operations with different logins refused at gate | Unreleased |
-| [`analyze.config_file` and `analyze.target`](config.md#analyze), passed to the Code Analyzer as `--config-file` and `--target`, and `analyze` exiting 2 when an analyzer engine did not run | Unreleased |
+| `gate --ops` logging in as the operations' named login instead of the target's default login, `login` in the [operations PERMIT](permit-and-rules.md#operations-permit), the `ops.login` fact, and operations with different logins refused at gate | v1.6.0-rc.3 |
+| [`analyze.config_file` and `analyze.target`](config.md#analyze), passed to the Code Analyzer as `--config-file` and `--target`, and `analyze` exiting 2 when an analyzer engine did not run | v1.6.0-rc.3 |
+| The event payload file (`GITHUB_EVENT_PATH`) mounted read only into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so `gate --read` can read the `workflow_run` and `gate --ops` the default branch | Unreleased |
 
 ## Release tags
 

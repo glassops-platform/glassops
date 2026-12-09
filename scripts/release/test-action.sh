@@ -48,7 +48,7 @@ for n in GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_REF GITHUB_SHA GITHUB_EVENT_NAM
   GITHUB_RUN_ATTEMPT GITHUB_BASE_REF GITHUB_TRIGGERING_ACTOR GITHUB_API_URL GITHUB_SERVER_URL; do
   has_pair -e "$n" && ok "passes $n" || bad "does not pass $n"
 done
-stray="$(awk 'prev=="-e" && $0 !~ /^GITHUB_(ACTIONS|REPOSITORY|REF|SHA|EVENT_NAME|ACTOR|RUN_ID|RUN_ATTEMPT|BASE_REF|TRIGGERING_ACTOR|API_URL|SERVER_URL|OUTPUT|STEP_SUMMARY)$/ {print} {prev=$0}' "$work/docker.log")"
+stray="$(awk 'prev=="-e" && $0 !~ /^GITHUB_(ACTIONS|REPOSITORY|REF|SHA|EVENT_NAME|ACTOR|RUN_ID|RUN_ATTEMPT|BASE_REF|TRIGGERING_ACTOR|API_URL|SERVER_URL|OUTPUT|STEP_SUMMARY|EVENT_PATH)$/ {print} {prev=$0}' "$work/docker.log")"
 [ -z "$stray" ] && ok "no stray -e name" || bad "stray -e name: $stray"
 if grep -qF '\n' "$work/action.sh"; then bad "action.yml script holds a literal backslash-n"; else ok "no literal backslash-n in the script"; fi
 
@@ -57,6 +57,12 @@ has_pair -v "$work/ws:/work" && ok "mounts the workspace" || bad "workspace moun
 has_pair -w "/work/." && ok "working directory" || bad "working directory"
 has_pair -e GITHUB_OUTPUT && has_pair -v "$work/out:$work/out" && ok "mounts GITHUB_OUTPUT at its runner path" || bad "GITHUB_OUTPUT mount"
 tail -2 "$work/docker.log" | tr '\n' ' ' | grep -q "run pr" && ok "ends with the command" || bad "command order"
+has_pair -e GITHUB_EVENT_PATH && bad "passes GITHUB_EVENT_PATH that was not set" || ok "no event file, none passed"
+echo '{}' > "$work/event.json"
+run_action 0 "GITHUB_EVENT_PATH=$work/event.json"
+has_pair -e GITHUB_EVENT_PATH && has_pair -v "$work/event.json:$work/event.json:ro" && ok "mounts the event file read only at its runner path" || bad "event file mount"
+run_action 0 "GITHUB_EVENT_PATH=$work/missing.json"
+has_pair -e GITHUB_EVENT_PATH && bad "passes an event file that does not exist" || ok "missing event file, none passed"
 
 # 3. Image choice from the action ref.
 image_for() { run_action 0 "ACTION_REF=$1" ${2:+"INPUT_IMAGE=$2"}; grep -E '^ghcr.io|^[a-z./-]+:[A-Za-z0-9.-]+$' "$work/docker.log" | head -1; }

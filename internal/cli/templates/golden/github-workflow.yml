@@ -49,6 +49,8 @@ jobs:
             p="${!f:-}"
             if [ -n "$p" ]; then args+=(-e "$f" -v "$p:$p"); fi
           done
+          p="${GITHUB_EVENT_PATH:-}"
+          if [ -n "$p" ] && [ -f "$p" ]; then args+=(-e GITHUB_EVENT_PATH -v "$p:$p:ro"); fi
           exec docker "${args[@]}" "$GLASSOPS_IMAGE" "$@"
           WRAPPER
           chmod +x "$RUNNER_TEMP/glassops-bin/glassops"
@@ -116,6 +118,8 @@ jobs:
             p="${!f:-}"
             if [ -n "$p" ]; then args+=(-e "$f" -v "$p:$p"); fi
           done
+          p="${GITHUB_EVENT_PATH:-}"
+          if [ -n "$p" ] && [ -f "$p" ]; then args+=(-e GITHUB_EVENT_PATH -v "$p:$p:ro"); fi
           exec docker "${args[@]}" "$GLASSOPS_IMAGE" "$@"
           WRAPPER
           chmod +x "$RUNNER_TEMP/glassops-bin/glassops"
