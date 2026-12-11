@@ -550,6 +550,10 @@ type Step struct {
 	// Op, for an exec step only, names an operation under operations. The step then takes its
 	// target, login and command from the operation, so Exec, Target and Login must be empty.
 	Op string `yaml:"op,omitempty" json:"op,omitempty"`
+	// Permit, for an op step only, is the PERMIT file the step reads, relative to the project
+	// dir and inside it, such as one gate --ops --permit wrote earlier in the pipeline. Empty
+	// means .glassops/permit.json.
+	Permit string `yaml:"permit,omitempty" json:"permit,omitempty"`
 }
 
 // UnmarshalYAML accepts both "plan" and {step: plan, when: always}.

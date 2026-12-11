@@ -149,7 +149,7 @@ One deploy runs at a time per environment. A queued deploy waits and is never ca
 
 A run that deploys and then runs an [operation](../reference/config.md#operations), such as a cache refresh, needs two PERMITs. When the second is signed only after the deploy and signing fails, for example because the Sigstore transparency log is down, production has changed and the operation has not run. Sign both before the deploy instead. Then a run either holds every PERMIT before it changes anything, or it stops before the deploy.
 
-1. Set `policy.operations.ttl` longer than the deploy takes, such as `3h`. The operations PERMIT is signed before the deploy and used after it.
+1. Set `policy.operations.ttl` to at least `policy.permit_ttl` plus the time the deploy takes, such as `3h` with the default `permit_ttl` of `2h`. The operations PERMIT is signed before the deploy and used after it, and the deploy gate denies an operations PERMIT that expires before the deploy PERMIT.
 2. In the deploy pipeline, gate the operation first and write its PERMIT apart from the deploy PERMIT. Then give it to the deploy gate with `--ops-permit`:
 
    ```yaml
@@ -168,14 +168,21 @@ A run that deploys and then runs an [operation](../reference/config.md#operation
        - report
    ```
 
-   The deploy gate verifies the operations PERMIT and lists its Id in the deploy PERMIT's `ops_permits`. When the operations PERMIT is missing or does not verify, the deploy PERMIT denies and the deploy never starts. Both gates write `.glassops/results/gate.json`, so the second replaces the first. The operations PERMIT keeps its own checks.
+   The deploy gate verifies the operations PERMIT and lists its Id in the deploy PERMIT's `ops_permits`. When the operations PERMIT is missing, does not verify or expires before the deploy PERMIT, the deploy PERMIT denies and the deploy never starts. Both gates write `.glassops/results/gate.json`, so the second replaces the first. The operations PERMIT keeps its own checks.
 3. Upload `.glassops/ops/` with the job's other files. `glassops-deploy.yml` already does. In the later job of the same run, download it and run the operation with that PERMIT:
 
    ```bash
    glassops op refresh-cache --permit .glassops/ops/refresh-cache.json
    ```
 
-On GitHub Actions the operations PERMIT records its run, and `op` refuses it in any other run. A re-run of a failed job is the same run, so it uses the PERMIT the run already holds. An operation step inside a pipeline reads `.glassops/permit.json`, which after the deploy gate is the deploy PERMIT, so run the operation with `glassops op --permit` as above. Signing still needs the transparency log to answer at the start of the run, so a wait and retry around the gate steps is worth adding. When signing fails, `gate.json` keeps what `cosign` printed in the `gate.sign_output` fact.
+On GitHub Actions the operations PERMIT records its run, and `op` refuses it in any other run. A re-run of a failed job is the same run, so it uses the PERMIT the run already holds. An operation that runs in the same pipeline after the deploy names the file with `permit`, because `.glassops/permit.json` is the deploy PERMIT by then:
+
+```yaml
+      - step: exec
+        op: refresh-cache
+        permit: .glassops/ops/refresh-cache.json
+```
+ Signing still needs the transparency log to answer at the start of the run, so a wait and retry around the gate steps is worth adding. When signing fails, `gate.json` keeps what `cosign` printed in the `gate.sign_output` fact.
 
 ### Notes
 

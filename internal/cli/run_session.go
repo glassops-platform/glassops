@@ -324,8 +324,12 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 		return fail("permit", err)
 	}
 	permitPath := s.PermitPath
-	if permitPath == "" {
+	switch {
+	case permitPath == "":
 		permitPath = filepath.Join(g.dir, ".glassops", "permit.json")
+	case !filepath.IsAbs(permitPath):
+		// A step's permit key is relative to the project dir.
+		permitPath = filepath.Join(g.dir, permitPath)
 	}
 	pm, err := permitFuncs.read(permitPath)
 	if errors.Is(err, fs.ErrNotExist) {

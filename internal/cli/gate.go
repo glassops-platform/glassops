@@ -320,7 +320,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	var opsRefs []permit.OpsPermitRef
 	if len(o.opsPermits) > 0 {
-		refs, check := gr.linkOpsPermits(c, o.opsPermits, cictx.SHA, loaded.SHA256())
+		refs, check := gr.linkOpsPermits(c, o.opsPermits, cictx.SHA, loaded.SHA256(), expires)
 		checks = append(checks, check)
 		if check.Outcome.Denies() {
 			allow = false

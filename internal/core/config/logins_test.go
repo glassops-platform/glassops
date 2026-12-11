@@ -141,3 +141,25 @@ func TestLoginsDoNotChangeTheOrgIDRule(t *testing.T) {
 		t.Fatalf("two targets with one org Id: %v", err)
 	}
 }
+
+// The schema takes permit on an op step and refuses it on any other step.
+func TestStepPermitSchema(t *testing.T) {
+	base := loginsBase + `operations:
+  heartbeat:
+    target: prod
+    run: node heartbeat.js
+pipelines:
+  keepalive:
+`
+	if _, err := Parse([]byte(base + "    - step: exec\n      op: heartbeat\n      permit: .glassops/ops/heartbeat.json\n")); err != nil {
+		t.Fatalf("op step with permit: %v", err)
+	}
+	for name, step := range map[string]string{
+		"run step":      "    - step: exec\n      run: node x.js\n      permit: p.json\n",
+		"glassops step": "    - step: plan\n      permit: p.json\n",
+	} {
+		if _, err := Parse([]byte(base + step)); err == nil {
+			t.Fatalf("%s with permit was accepted", name)
+		}
+	}
+}

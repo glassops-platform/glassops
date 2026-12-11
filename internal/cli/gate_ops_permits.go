@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/glassops-platform/glassops/internal/ci"
 	"github.com/glassops-platform/glassops/internal/core/permit"
@@ -16,11 +17,12 @@ const opsPermitsRule = "ops_permits"
 // linkOpsPermits reads and verifies each operations PERMIT given to a deploy gate with
 // --ops-permit, and returns the references the deploy PERMIT lists. Each must be an allowing
 // operations PERMIT for this commit and config, signed the way policy.operations says, not
-// expired, binding each operation it names, and, in a GitHub Actions run, made in this run. Any
+// expired and not expiring before the deploy PERMIT, binding each operation it names, and, in a
+// GitHub Actions run, made in this run. Any
 // problem, a missing file included, fails the check, so the deploy PERMIT denies and nothing
 // changes in production. That is the point: a run signs every PERMIT it needs before it changes
 // anything, or it stops.
-func (gr *gateRun) linkOpsPermits(c ci.CI, paths []string, commit, configSHA string) ([]permit.OpsPermitRef, policy.Result) {
+func (gr *gateRun) linkOpsPermits(c ci.CI, paths []string, commit, configSHA string, deployExpires time.Time) ([]permit.OpsPermitRef, policy.Result) {
 	fail := func(format string, a ...any) ([]permit.OpsPermitRef, policy.Result) {
 		return nil, policy.Result{Rule: opsPermitsRule, Outcome: policy.Fail, Detail: fmt.Sprintf(format, a...)}
 	}
@@ -43,6 +45,12 @@ func (gr *gateRun) linkOpsPermits(c ci.CI, paths []string, commit, configSHA str
 		}
 		if len(p.Operations) == 0 {
 			return fail("operations PERMIT %s lists no operation", path)
+		}
+		// The deploy may start at any time until its own PERMIT expires, and the operation runs
+		// after it, so an operations PERMIT that expires first could leave the run half done.
+		if p.ExpiresAt.Before(deployExpires) {
+			return fail("operations PERMIT %s expires at %s, before the deploy PERMIT at %s, so the operation could not run after the deploy. Set policy.operations.ttl longer than policy.permit_ttl plus the deploy's length",
+				p.ID, p.ExpiresAt.UTC().Format(time.RFC3339), deployExpires.UTC().Format(time.RFC3339))
 		}
 		if slices.ContainsFunc(refs, func(r permit.OpsPermitRef) bool { return r.ID == p.ID }) {
 			return fail("operations PERMIT %s is given twice", p.ID)

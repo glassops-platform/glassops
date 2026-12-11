@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 
 	"github.com/spf13/cobra"
@@ -54,6 +55,10 @@ func (app *App) runOp(ctx context.Context, g *globals, name, permitFlag string) 
 	}
 	res := run.New("op."+name, app.Now)
 	path := permitPathOf(g, permitFlag)
+	if abs, err := filepath.Abs(path); err == nil {
+		// The flag is relative to where op runs, not to the project dir.
+		path = abs
+	}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		res.Facts["exec.op"] = name
 		res.AddCheck("permit", run.StatusError, fmt.Sprintf("there is no PERMIT at %s. glassops op never gates, so run gate --ops %s first, or gate --read %s --pr <number> --pr-head <sha> for a read operation", path, name, name))

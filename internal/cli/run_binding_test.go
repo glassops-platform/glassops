@@ -98,11 +98,17 @@ func TestOpPermitFlag(t *testing.T) {
 	}
 }
 
-// opsThenDeploy signs an operations PERMIT to opsPath, then puts a plan back so the same
-// harness can run a deploy gate.
+// opsThenDeploy signs an operations PERMIT to opsPath with policy.operations.ttl 3h, longer
+// than the 2h deploy PERMIT, then puts a plan back so the same harness can run a deploy gate.
 func opsThenDeploy(t *testing.T) (*harness, string) {
 	t.Helper()
+	return opsThenDeployTTL(t, "3h")
+}
+
+func opsThenDeployTTL(t *testing.T, ttl string) (*harness, string) {
+	t.Helper()
 	h, _, _ := paramsHarness(t)
+	h.write(t, "glassops.yaml", paramsRunConfig+"policy:\n  operations:\n    ttl: "+ttl+"\n")
 	opsPath := filepath.Join(h.dir, ".glassops", "ops", "publish-site.json")
 	if err := os.MkdirAll(filepath.Dir(opsPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -161,6 +167,17 @@ func TestDeployGateDeniesWithoutItsOpsPermits(t *testing.T) {
 			h.env["GITHUB_RUN_ID"] = "41165934999"
 			return opsPath
 		}, "this step runs in github run 41165934999"},
+		{"denied", func(t *testing.T, h *harness, opsPath string) string {
+			// A run off the default branch gets a signed operations PERMIT that denies.
+			h.env["GITHUB_REF"] = "refs/heads/feature"
+			denied := filepath.Join(h.dir, ".glassops", "ops", "denied.json")
+			h.ops("publish-site", "--param", "site=Portfolio", "--permit", denied)
+			h.env["GITHUB_REF"] = "refs/heads/main"
+			if p, err := permit.Read(denied); err != nil || p.Allow {
+				t.Fatalf("want a denying PERMIT: %+v, %v", p, err)
+			}
+			return denied
+		}, "denies"},
 		{"a deploy PERMIT", func(t *testing.T, h *harness, opsPath string) string {
 			h.gate("--target", "prod")
 			other := filepath.Join(h.dir, ".glassops", "ops", "deploy.json")
@@ -186,9 +203,49 @@ func TestDeployGateDeniesWithoutItsOpsPermits(t *testing.T) {
 	}
 }
 
+// An operations PERMIT that expires before the deploy PERMIT denies, because the deploy could
+// start late in its window and the operation runs after it.
+func TestDeployGateDeniesAnOpsPermitThatExpiresFirst(t *testing.T) {
+	h, opsPath := opsThenDeployTTL(t, "15m")
+	h.gate("--target", "prod", "--ops-permit", opsPath)
+	p, c := deployPermit(t, h)
+	if p.Allow || c.Outcome != policy.Fail || !strings.Contains(c.Detail, "before the deploy PERMIT") || !strings.Contains(c.Detail, "policy.operations.ttl") {
+		t.Fatalf("allow %v, check %+v", p.Allow, c)
+	}
+}
+
+func TestDeployGateDeniesAnOpsPermitGivenTwice(t *testing.T) {
+	h, opsPath := opsThenDeploy(t)
+	h.gate("--target", "prod", "--ops-permit", opsPath, "--ops-permit", opsPath)
+	p, c := deployPermit(t, h)
+	if p.Allow || c.Outcome != policy.Fail || !strings.Contains(c.Detail, "is given twice") {
+		t.Fatalf("allow %v, check %+v", p.Allow, c)
+	}
+}
+
 func TestOpsPermitFlagBelongsToTheDeployGate(t *testing.T) {
 	h, opsPath := opsThenDeploy(t)
 	if code := h.ops("publish-site", "--param", "site=Portfolio", "--ops-permit", opsPath); code != exitcode.Error {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+}
+
+// A pipeline op step with permit reads that PERMIT, so one pipeline can sign an operations
+// PERMIT early, keep the default path for the deploy PERMIT, and run the operation later.
+func TestPipelineOpStepReadsItsPermitKey(t *testing.T) {
+	h, _, _ := paramsHarness(t)
+	opsAbs := filepath.Join(h.dir, ".glassops", "ops", "publish-site.json")
+	if err := os.MkdirAll(filepath.Dir(opsAbs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.write(t, "glassops.yaml", strings.Replace(paramsRunConfig, "pipelines:\n", "pipelines:\n  early:\n    - step: exec\n      op: publish-site\n      permit: .glassops/ops/publish-site.json\n", 1))
+	gateOpsPublish(t, h, "--permit", opsAbs)
+	t.Setenv(permit.KeyEnv, syntheticKey)
+	ar := fakeSessionArgv(t, 0)
+	if _, err := os.Stat(filepath.Join(h.dir, ".glassops", "permit.json")); err == nil {
+		t.Fatal("a PERMIT is at the default path, so the test would not show the key is read")
+	}
+	if code := Execute(h.app, []string{"run", "early", "--dir", h.dir, "--ci", "github"}); code != exitcode.OK || ar.calls != 1 {
+		t.Fatalf("exit %d, runs %d, output:\n%s", code, ar.calls, h.out)
 	}
 }

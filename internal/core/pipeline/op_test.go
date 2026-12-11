@@ -45,3 +45,26 @@ func TestParseOpStepRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestParseOpStepPermit(t *testing.T) {
+	steps, err := Parse([]config.Step{{Run: "exec", Op: "heartbeat", Permit: ".glassops/ops/heartbeat.json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps[0].PermitPath != ".glassops/ops/heartbeat.json" {
+		t.Fatalf("step = %+v", steps[0])
+	}
+	for name, step := range map[string]config.Step{
+		"permit on a run step":      {Run: "exec", Exec: "echo", Permit: "p.json"},
+		"permit on a glassops step": {Run: "plan", Permit: "p.json"},
+	} {
+		if _, err := Parse([]config.Step{step}); err == nil || !strings.Contains(err.Error(), "permit is only for op steps") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+	for _, p := range []string{"/etc/permit.json", `C:\permit.json`, "C:/permit.json", `\\server\share\p.json`, "..", "../p.json", "a/../../p.json", `..\p.json`} {
+		if _, err := Parse([]config.Step{{Run: "exec", Op: "x", Permit: p}}); err == nil || !strings.Contains(err.Error(), "inside the project dir") {
+			t.Fatalf("permit %q: err = %v", p, err)
+		}
+	}
+}

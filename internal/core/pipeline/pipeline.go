@@ -7,6 +7,8 @@ package pipeline
 import (
 	"errors"
 	"fmt"
+	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -51,8 +53,9 @@ type Step struct {
 	When When
 	// Raw is the step as written in the config.
 	Raw string
-	// PermitPath is the PERMIT file an op step reads. Only glassops op --permit sets it, and
-	// empty means <dir>/.glassops/permit.json.
+	// PermitPath is the PERMIT file an op step reads: an absolute path from glassops op
+	// --permit, or a path relative to the project dir from the step's permit key. Empty means
+	// <dir>/.glassops/permit.json.
 	PermitPath string
 }
 
@@ -131,8 +134,17 @@ func parseStep(cs config.Step) (Step, error) {
 			if cs.Exec != "" || cs.Target != "" || cs.Login != "" {
 				return Step{}, errors.New("an op step takes its command, target and login from the operation, so it cannot also set run, target or login")
 			}
+			if cs.Permit != "" {
+				if err := checkPermitPath(cs.Permit); err != nil {
+					return Step{}, err
+				}
+			}
 			s.Op = cs.Op
+			s.PermitPath = cs.Permit
 			return s, nil
+		}
+		if cs.Permit != "" {
+			return Step{}, errors.New("permit is only for op steps")
 		}
 		if strings.TrimSpace(cs.Exec) == "" {
 			return Step{}, errors.New("an exec step needs run or op")
@@ -147,6 +159,8 @@ func parseStep(cs config.Step) (Step, error) {
 		return Step{}, errors.New("login is only for exec steps")
 	case cs.Op != "":
 		return Step{}, errors.New("op is only for exec steps")
+	case cs.Permit != "":
+		return Step{}, errors.New("permit is only for op steps")
 	case cs.Target != "":
 		return Step{}, errors.New("target is only for exec steps, a glassops step takes --target")
 	case strings.HasPrefix(argv[0], "-"):
@@ -241,4 +255,15 @@ func indexRune(rs []rune, from int, r rune) int {
 		}
 	}
 	return -1
+}
+
+// checkPermitPath refuses a step's permit path that is absolute or leaves the project dir.
+func checkPermitPath(p string) error {
+	slashed := strings.ReplaceAll(p, "\\", "/")
+	clean := path.Clean(slashed)
+	if filepath.IsAbs(p) || strings.HasPrefix(slashed, "/") || filepath.VolumeName(p) != "" ||
+		(len(slashed) > 1 && slashed[1] == ':') || clean == ".." || strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("permit %q must be a path inside the project dir, such as .glassops/ops/<name>.json", p)
+	}
+	return nil
 }

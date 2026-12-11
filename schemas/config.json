@@ -649,11 +649,13 @@
             "when": { "enum": ["success", "failure", "always"] },
             "target": { "$ref": "#/$defs/name" },
             "login": { "$ref": "#/$defs/name" },
-            "op": { "$ref": "#/$defs/name" }
+            "op": { "$ref": "#/$defs/name" },
+            "permit": { "type": "string", "minLength": 1 }
           },
+          "dependentRequired": { "permit": ["op"] },
           "if": { "properties": { "step": { "const": "exec" } } },
           "then": { "anyOf": [{ "required": ["run"] }, { "required": ["op"] }] },
-          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }, { "required": ["op"] }] } }
+          "else": { "not": { "anyOf": [{ "required": ["run"] }, { "required": ["target"] }, { "required": ["login"] }, { "required": ["op"] }, { "required": ["permit"] }] } }
         }
       ]
     }
