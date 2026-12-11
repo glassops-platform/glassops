@@ -26,6 +26,18 @@ func TestProbeRekorRecordsStatusAndReply(t *testing.T) {
 	}
 }
 
+// A value the cut would split is masked before the cut.
+func TestProbeRekorMasksBeforeTheCut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(strings.Repeat("x", rekorReplyMax-10) + " ghs_syntheticTokenValueForTests01"))
+	}))
+	defer srv.Close()
+	pr := probeRekor(context.Background(), srv.URL)
+	if strings.Contains(pr.Reply, "ghs_") || len(pr.Reply) > rekorReplyMax {
+		t.Fatalf("reply %q", pr.Reply)
+	}
+}
+
 func TestProbeRekorNoReply(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
