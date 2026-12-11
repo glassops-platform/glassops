@@ -648,6 +648,22 @@ func TestSigstoreIdentityMismatchKeepsCosignOutput(t *testing.T) {
 	}
 }
 
+func TestMaskCosign(t *testing.T) {
+	for in, want := range map[string]string{
+		"a ghs_syntheticTokenValueForTests01 b":                        "a *** b",
+		"github_pat_11SYNTHETIC0000000000_abcdefghijklmnopqrstuvwxyz":  "***",
+		"x -----BEGIN CERTIFICATE-----\nMIIcutoff":                     "x [PEM block removed]",
+		"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.c3ludGhldGlj": "***",
+		"Bearer abcdefghijklmnopqrstuvwxyz0123":                        "***",
+		"mail user@example.com":                                        "mail u***@example.com",
+		"plain text stays":                                             "plain text stays",
+	} {
+		if got := maskCosign(in); got != want {
+			t.Errorf("maskCosign(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestCosignOutputCap(t *testing.T) {
 	var b strings.Builder
 	for i := 0; i < 400; i++ {

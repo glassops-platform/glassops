@@ -357,17 +357,24 @@ func (s *sigstoreSigner) run(args ...string) error {
 	return ce
 }
 
-// pemBlock matches a PEM block, such as the signing certificate cosign may print.
-var pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+-----.*?-----END [A-Z0-9 ]+-----`)
+// pemBlock matches a PEM block, such as the signing certificate cosign may print, and a PEM
+// block cut off before its END line, to the end of the text.
+var pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|\z)`)
+
+// githubToken matches a GitHub token: an installation, personal, OAuth, user or refresh token,
+// or a fine grained personal access token.
+var githubToken = regexp.MustCompile(`\b(?:gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`)
 
 // jwtLike matches a JSON Web Token, such as an OIDC token, in three base64url parts.
 var jwtLike = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`)
 
-// maskCosign masks what cosign output may hold that a log should not: PEM blocks, tokens,
-// login material and email-shaped values.
+// maskCosign masks what cosign output may hold that a log should not: PEM blocks, JSON Web
+// Tokens, GitHub tokens, Salesforce login material and email-shaped values. An opaque token of
+// another shape is not recognised.
 func maskCosign(s string) string {
 	s = pemBlock.ReplaceAllString(s, "[PEM block removed]")
 	s = jwtLike.ReplaceAllString(s, "***")
+	s = githubToken.ReplaceAllString(s, "***")
 	return redact.Text(redact.Secrets(s))
 }
 

@@ -43,11 +43,21 @@ var (
 	gateWrite  = permit.Write
 )
 
+// gateRekorProbe is the read of the Rekor log gate makes after cosign sign-blob failed. Tests
+// replace it.
+var gateRekorProbe = permit.ProbeRekor
+
 // recordSignOutput puts cosign's masked error output into the result as gate.sign_output when a
-// sign failed in cosign, so gate.json shows why, such as the transparency log's reply.
-func recordSignOutput(res *run.Result, err error) {
+// sign failed in cosign, so gate.json shows why. When cosign sign-blob itself failed it also
+// reads the Rekor log once and records what it saw as gate.sign_probe, because cosign never
+// prints the HTTP status of a failed upload.
+func recordSignOutput(ctx context.Context, res *run.Result, err error) {
 	if out, ok := permit.CosignOutput(err); ok {
 		res.Facts["gate.sign_output"] = out
+	}
+	var ce *permit.CosignError
+	if errors.As(err, &ce) && ce.Subcommand == "sign-blob" {
+		res.Facts["gate.sign_probe"] = gateRekorProbe(ctx)
 	}
 }
 
@@ -339,7 +349,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		res.AddCheck(ch.Rule, ruleStatus(ch), ch.Detail)
 	}
 	if err := gateSign(&p, signer); err != nil {
-		recordSignOutput(res, err)
+		recordSignOutput(ctx, res, err)
 		res.AddCheck("permit", run.StatusError, fmt.Sprintf("sign: %v", err))
 		return app.finish(res, c, g)
 	}

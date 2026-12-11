@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 // CosignError whose message is the last line and whose output holds the earlier lines.
 func signFailsInCosign(t *testing.T) {
 	t.Helper()
+	stubRekorProbe(t)
 	gateSign = func(*permit.Permit, permit.Signer) error {
 		return fmt.Errorf("permit: sign: %w", &permit.CosignError{
 			Subcommand: "sign-blob",
@@ -23,6 +25,19 @@ func signFailsInCosign(t *testing.T) {
 			Output:     "POST https://rekor.sigstore.dev/api/v1/log/entries: 503 synthetic outage\nError: signing blob: giving up after 4 attempt(s)",
 		})
 	}
+}
+
+// stubRekorProbe replaces the Rekor read, so no test reaches the public log, and counts calls.
+func stubRekorProbe(t *testing.T) *int {
+	t.Helper()
+	calls := new(int)
+	old := gateRekorProbe
+	t.Cleanup(func() { gateRekorProbe = old })
+	gateRekorProbe = func(context.Context) permit.RekorProbe {
+		*calls++
+		return permit.RekorProbe{URL: permit.RekorLogInfoURL, Status: 503, ElapsedMS: 12, Reply: "synthetic"}
+	}
+	return calls
 }
 
 func gateResult(t *testing.T, h *harness) (facts map[string]any, checks []map[string]any) {
@@ -53,6 +68,10 @@ func TestGateOpsSignFailureRecordsCosignOutput(t *testing.T) {
 	out, _ := facts["gate.sign_output"].(string)
 	if !strings.Contains(out, "503 synthetic outage") {
 		t.Fatalf("gate.sign_output = %q", out)
+	}
+	probe, _ := facts["gate.sign_probe"].(map[string]any)
+	if probe["status"] != float64(503) || probe["url"] != permit.RekorLogInfoURL || probe["elapsed_ms"] != float64(12) {
+		t.Fatalf("gate.sign_probe = %v", facts["gate.sign_probe"])
 	}
 	found := false
 	for _, c := range checks {
@@ -85,11 +104,28 @@ func TestGateSignFailureRecordsCosignOutput(t *testing.T) {
 // A sign that fails outside cosign, such as with the HMAC key, records no output.
 func TestGateSignFailureOutsideCosignRecordsNoOutput(t *testing.T) {
 	h, _ := opsHarness(t, "")
+	calls := stubRekorProbe(t)
 	gateSign = func(*permit.Permit, permit.Signer) error { return fmt.Errorf("permit: sign: synthetic") }
 	if code := h.ops("heartbeat"); code != exitcode.Error {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
-	if facts, _ := gateResult(t, h); facts["gate.sign_output"] != nil {
-		t.Fatalf("gate.sign_output = %v", facts["gate.sign_output"])
+	if facts, _ := gateResult(t, h); facts["gate.sign_output"] != nil || facts["gate.sign_probe"] != nil || *calls != 0 {
+		t.Fatalf("gate.sign_output = %v, probe %v, calls %d", facts["gate.sign_output"], facts["gate.sign_probe"], *calls)
+	}
+}
+
+// A failed self-check after signing (verify-blob) is not a log outage, so there is no probe.
+func TestGateIdentityMismatchMakesNoProbe(t *testing.T) {
+	h, _ := opsHarness(t, "")
+	calls := stubRekorProbe(t)
+	gateSign = func(*permit.Permit, permit.Signer) error {
+		return fmt.Errorf("permit: sign: %w", &permit.CosignError{Subcommand: "verify-blob", Message: "cosign verify-blob failed: synthetic", Output: "synthetic"})
+	}
+	if code := h.ops("heartbeat"); code != exitcode.Error {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	facts, _ := gateResult(t, h)
+	if facts["gate.sign_output"] != "synthetic" || facts["gate.sign_probe"] != nil || *calls != 0 {
+		t.Fatalf("output %v, probe %v, calls %d", facts["gate.sign_output"], facts["gate.sign_probe"], *calls)
 	}
 }

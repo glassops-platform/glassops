@@ -46,9 +46,11 @@ policy:
 
 ### When signing fails
 
-When `cosign sign-blob` fails, `gate` writes no PERMIT and exits 2. The `permit` check names the last line of `cosign`'s error output. The `gate.sign_output` fact in `gate.json` keeps the end of the whole error output, up to 4 KB, with PEM blocks, tokens, login material and email addresses masked.
+When `cosign sign-blob` fails, `gate` writes no PERMIT and exits 2. The `permit` check names the last line of `cosign`'s error output. The `gate.sign_output` fact in `gate.json` keeps the end of the whole error output, up to 4 KB, with PEM blocks, JSON Web Tokens, GitHub tokens, Salesforce login material and email addresses masked. A token of another shape is not recognised.
 
 `cosign` v2.5.3 tries the transparency log upload 4 times within about a second, with no wait between tries. When every try got an HTTP error reply from Rekor, the error ends at `giving up after 4 attempt(s)` and names no status and no reply. When a try could not connect, the network error follows, such as a refused connection or a DNS failure. `--verbose` adds nothing to either. So an outage of more than a second fails `gate`, and a wait and retry belongs around the `gate` step in the workflow.
+
+Because `cosign` names no status, `gate` then makes one read-only `GET` to `https://rekor.sigstore.dev/api/v1/log`, the public log's info endpoint, with a 10 second limit and no credentials. The `gate.sign_probe` fact records the `url`, the HTTP `status` (0 when no reply came), an `error` when no reply came, `elapsed_ms`, and the first 300 bytes of the `reply`, masked. It shows whether the log was reachable from the job and what it answered. A read can succeed while writes fail, so it is a hint and not proof. There is no probe when signing failed for any other reason, such as the identity check after signing.
 
 A missing `cosign` or a missing repository is a tool error (exit 2). A signature that does not verify is a failed check in `permit verify` (exit 1) and a refusal (exit 2) in `deploy`, the same as for HMAC. A signature that is not valid base64 or not a cosign bundle is refused before `cosign` runs. Everything else the PERMIT binds is checked as before: target, commit, plan, config, change set, expiry, lifetime and the clean tree rule.
 

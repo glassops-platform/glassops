@@ -68,7 +68,7 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | `gate --ops` logging in as the operations' named login instead of the target's default login, `login` in the [operations PERMIT](permit-and-rules.md#operations-permit), the `ops.login` fact, and operations with different logins refused at gate | v1.6.0-rc.3 |
 | [`analyze.config_file` and `analyze.target`](config.md#analyze), passed to the Code Analyzer as `--config-file` and `--target`, and `analyze` exiting 2 when an analyzer engine did not run | v1.6.0-rc.3 |
 | The event payload file (`GITHUB_EVENT_PATH`) mounted read only into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so `gate --read` can read the `workflow_run` and `gate --ops` the default branch | Unreleased |
-| The `gate.sign_output` fact: the masked end of `cosign`'s error output when Sigstore signing fails | Unreleased |
+| The `gate.sign_output` fact, the masked end of `cosign`'s error output when Sigstore signing fails, and the `gate.sign_probe` fact, one read of the public Rekor log right after | Unreleased |
 
 ## Release tags
 
