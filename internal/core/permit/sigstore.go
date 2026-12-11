@@ -216,7 +216,7 @@ func (s *sigstoreSigner) Sign(canonical []byte) (string, error) {
 	// workflow that is not the configured identity stops here and not at the first deploy or
 	// scheduled run. The signature is already in the public log, but no PERMIT is written.
 	if err := s.verifyBundle(blob, bundle); err != nil {
-		return "", fmt.Errorf("%w: this job signed, but its certificate is not identity %s from issuer %s in repository %s, so the PERMIT would never verify. Run gate in the workflow the identity names, or change the identity: %v",
+		return "", fmt.Errorf("%w: this job signed, but its certificate is not identity %s from issuer %s in repository %s, so the PERMIT would never verify. Run gate in the workflow the identity names, or change the identity: %w",
 			ErrIdentityMismatch, s.identity, s.issuer, s.repository, err)
 	}
 	return base64.StdEncoding.EncodeToString(data), nil
@@ -304,8 +304,37 @@ func checkBundle(data []byte) error {
 	return nil
 }
 
-// run runs cosign with args and the process environment, with no stdin. A failure names the
-// subcommand and cosign's last line of error output, with email-shaped values masked.
+// CosignError is a failed cosign run. Error names the subcommand and cosign's last line of
+// error output, which is what a check's detail shows. Output keeps the end of everything cosign
+// wrote to its error output, masked and capped at CosignOutputMax bytes, so a signing outage
+// can be explained afterwards. cosign v2.5.3 tries a transparency log upload 4 times within
+// about a second. When every try got an HTTP error reply, its error ends at "giving up after 4
+// attempt(s)" and names no status. When a try could not connect, the network error follows.
+type CosignError struct {
+	Subcommand string
+	// Message is what Error returns.
+	Message string
+	Output  string
+}
+
+func (e *CosignError) Error() string { return e.Message }
+
+// CosignOutputMax is the most bytes of cosign's error output a CosignError keeps.
+const CosignOutputMax = 4096
+
+// CosignOutput returns the masked error output of the cosign run that err comes from, and
+// false when err does not come from a cosign run or cosign wrote nothing.
+func CosignOutput(err error) (string, bool) {
+	var ce *CosignError
+	if !errors.As(err, &ce) || ce.Output == "" {
+		return "", false
+	}
+	return ce.Output, true
+}
+
+// run runs cosign with args and the process environment, with no stdin. A failure is a
+// *CosignError that names the subcommand and cosign's last line of error output, with
+// email-shaped values masked, and keeps the masked end of the whole error output.
 func (s *sigstoreSigner) run(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cosignTimeout)
 	defer cancel()
@@ -316,13 +345,45 @@ func (s *sigstoreSigner) run(args ...string) error {
 	if err == nil {
 		return nil
 	}
-	if ctx.Err() != nil {
-		return fmt.Errorf("cosign %s did not finish within %s", args[0], cosignTimeout)
+	ce := &CosignError{Subcommand: args[0], Output: cosignOutput(stderr.String())}
+	switch last := lastLine(stderr.String()); {
+	case ctx.Err() != nil:
+		ce.Message = fmt.Sprintf("cosign %s did not finish within %s", args[0], cosignTimeout)
+	case last != "":
+		ce.Message = fmt.Sprintf("cosign %s failed: %s", args[0], maskCosign(last))
+	default:
+		ce.Message = fmt.Sprintf("cosign %s failed: %v", args[0], err)
 	}
-	if last := lastLine(stderr.String()); last != "" {
-		return fmt.Errorf("cosign %s failed: %s", args[0], redact.Text(last))
+	return ce
+}
+
+// pemBlock matches a PEM block, such as the signing certificate cosign may print.
+var pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+-----.*?-----END [A-Z0-9 ]+-----`)
+
+// jwtLike matches a JSON Web Token, such as an OIDC token, in three base64url parts.
+var jwtLike = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`)
+
+// maskCosign masks what cosign output may hold that a log should not: PEM blocks, tokens,
+// login material and email-shaped values.
+func maskCosign(s string) string {
+	s = pemBlock.ReplaceAllString(s, "[PEM block removed]")
+	s = jwtLike.ReplaceAllString(s, "***")
+	return redact.Text(redact.Secrets(s))
+}
+
+// cosignOutput masks s and keeps its last CosignOutputMax bytes, cut at a line start when it
+// is longer.
+func cosignOutput(s string) string {
+	s = strings.TrimSpace(maskCosign(s))
+	if len(s) <= CosignOutputMax {
+		return s
 	}
-	return fmt.Errorf("cosign %s failed: %v", args[0], err)
+	const cut = "[earlier output cut]\n"
+	s = s[len(s)-(CosignOutputMax-len(cut)):]
+	if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
+		s = s[i+1:]
+	}
+	return cut + strings.ToValidUTF8(s, "")
 }
 
 // lastLine returns the last non-blank line of s, cut to 300 bytes.

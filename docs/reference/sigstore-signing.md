@@ -44,6 +44,12 @@ policy:
 
 **`permit verify` and `deploy`** verify. They run `cosign verify-blob` and accept the PERMIT only when the signature, the transparency log entry and a certificate for the configured `identity` from the configured `issuer`, issued to a workflow run in the pinned `repository`, all check out. Verifying needs no OIDC token, so it works in a job without `id-token: write` and on a laptop that has `cosign`. Off GitHub Actions you must set `policy.permit.repository`. Verifying is refused on Bitbucket Pipelines and GitLab CI. `cosign` can refresh the Sigstore trust root, so verifying can need network access.
 
+### When signing fails
+
+When `cosign sign-blob` fails, `gate` writes no PERMIT and exits 2. The `permit` check names the last line of `cosign`'s error output. The `gate.sign_output` fact in `gate.json` keeps the end of the whole error output, up to 4 KB, with PEM blocks, tokens, login material and email addresses masked.
+
+`cosign` v2.5.3 tries the transparency log upload 4 times within about a second, with no wait between tries. When every try got an HTTP error reply from Rekor, the error ends at `giving up after 4 attempt(s)` and names no status and no reply. When a try could not connect, the network error follows, such as a refused connection or a DNS failure. `--verbose` adds nothing to either. So an outage of more than a second fails `gate`, and a wait and retry belongs around the `gate` step in the workflow.
+
 A missing `cosign` or a missing repository is a tool error (exit 2). A signature that does not verify is a failed check in `permit verify` (exit 1) and a refusal (exit 2) in `deploy`, the same as for HMAC. A signature that is not valid base64 or not a cosign bundle is refused before `cosign` runs. Everything else the PERMIT binds is checked as before: target, commit, plan, config, change set, expiry, lifetime and the clean tree rule.
 
 The `signature` block of a Sigstore PERMIT has the algorithm `sigstore-bundle` and no `key_id`. Its value is the cosign bundle in standard base64. Two bundle shapes are accepted. The one that `cosign` v2 writes with `sign-blob --bundle` holds `base64Signature`, `cert` and `rekorBundle`. The newer protobuf bundle carries a `mediaType` that starts with `application/vnd.dev.sigstore.bundle`. Anything else is refused. The images carry `cosign` v2.5.3.

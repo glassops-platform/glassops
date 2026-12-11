@@ -43,6 +43,14 @@ var (
 	gateWrite  = permit.Write
 )
 
+// recordSignOutput puts cosign's masked error output into the result as gate.sign_output when a
+// sign failed in cosign, so gate.json shows why, such as the transparency log's reply.
+func recordSignOutput(res *run.Result, err error) {
+	if out, ok := permit.CosignOutput(err); ok {
+		res.Facts["gate.sign_output"] = out
+	}
+}
+
 type gateOptions struct {
 	target     string
 	planPath   string
@@ -331,6 +339,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		res.AddCheck(ch.Rule, ruleStatus(ch), ch.Detail)
 	}
 	if err := gateSign(&p, signer); err != nil {
+		recordSignOutput(res, err)
 		res.AddCheck("permit", run.StatusError, fmt.Sprintf("sign: %v", err))
 		return app.finish(res, c, g)
 	}

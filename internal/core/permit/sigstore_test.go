@@ -91,6 +91,15 @@ func fakeCosign(args []string, stdout, stderr io.Writer) int {
 			return fail("signing needs confirmation and stdin is not a terminal")
 		case os.Getenv(OIDCRequestTokenEnv) == "":
 			return fail("getting signer: no OIDC token for user@example.com")
+		case os.Getenv("FAKE_COSIGN_FAIL") == "rekor":
+			// Lines a log must not keep come before the error: a certificate, a token and an
+			// email. cosign v2.5.3 prints no HTTP status for an error reply. The status line here
+			// only stands in for any text an earlier line may carry.
+			fmt.Fprintln(stderr, "Retrieving signed certificate...")
+			fmt.Fprintln(stderr, "-----BEGIN CERTIFICATE-----\nMIIsyntheticCertificateBody\n-----END CERTIFICATE-----")
+			fmt.Fprintln(stderr, `POST https://rekor.sigstore.dev/api/v1/log/entries: 503 {"message":"synthetic outage"}`)
+			fmt.Fprintln(stderr, "token eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.c3ludGhldGlj for user@example.com")
+			return fail("signing blob: giving up after 4 attempt(s)")
 		case os.Getenv("FAKE_COSIGN_FAIL") != "":
 			return fail("signing: rekor is unavailable")
 		case len(pos) != 1 || flags["--bundle"] == "":
@@ -581,6 +590,79 @@ func TestSigstoreSignFailures(t *testing.T) {
 	t.Setenv(OIDCRequestTokenEnv, "")
 	if _, err := s.Sign([]byte("x")); err == nil || strings.Contains(err.Error(), "user@example.com") || !strings.Contains(err.Error(), "u***@example.com") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSigstoreSignKeepsCosignOutput(t *testing.T) {
+	onGitHub(t)
+	cfg := &config.Config{Policy: config.Policy{Permit: sigstoreCfg(testIdentity, testIssuer)}}
+	s, err := SignerFor(cfg, noHMAC(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_COSIGN_FAIL", "rekor")
+	p := sigstorePermit(time.Now())
+	err = Sign(&p, s)
+	// The message is still the last line only.
+	if err == nil || !strings.HasSuffix(err.Error(), "cosign sign-blob failed: Error: signing blob: giving up after 4 attempt(s)") {
+		t.Fatalf("err = %v", err)
+	}
+	out, ok := CosignOutput(err)
+	if !ok {
+		t.Fatalf("no cosign output in %v", err)
+	}
+	for _, want := range []string{"Retrieving signed certificate...", `503 {"message":"synthetic outage"}`, "[PEM block removed]", "token *** for u***@example.com", "giving up after 4 attempt(s)"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, never := range []string{"MIIsynthetic", "eyJhbGci", "user@example.com"} {
+		if strings.Contains(out, never) {
+			t.Fatalf("output keeps %q:\n%s", never, out)
+		}
+	}
+	var ce *CosignError
+	if !errors.As(err, &ce) || ce.Subcommand != "sign-blob" {
+		t.Fatalf("not a sign-blob CosignError: %#v", err)
+	}
+	// An error that did not come from cosign has no output.
+	if _, ok := CosignOutput(errors.New("other")); ok {
+		t.Fatal("output for a plain error")
+	}
+}
+
+func TestSigstoreIdentityMismatchKeepsCosignOutput(t *testing.T) {
+	onGitHub(t)
+	cfg := &config.Config{Policy: config.Policy{Permit: sigstoreCfg(testIdentity, testIssuer)}}
+	s, err := SignerFor(cfg, noHMAC(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_COSIGN_IDENTITY", "https://github.com/acme/app/.github/workflows/other.yml@refs/heads/main")
+	_, err = s.Sign([]byte("x"))
+	if !errors.Is(err, ErrIdentityMismatch) {
+		t.Fatalf("err = %v", err)
+	}
+	if out, ok := CosignOutput(err); !ok || !strings.Contains(out, "none of the expected identities matched") {
+		t.Fatalf("output %q, %v", out, ok)
+	}
+}
+
+func TestCosignOutputCap(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 400; i++ {
+		fmt.Fprintf(&b, "retry %03d: POST https://rekor.sigstore.dev/api/v1/log/entries: 503\n", i)
+	}
+	b.WriteString("Error: giving up after 400 attempt(s)\n")
+	out := cosignOutput(b.String())
+	if len(out) > CosignOutputMax {
+		t.Fatalf("len %d > %d", len(out), CosignOutputMax)
+	}
+	if !strings.HasPrefix(out, "[earlier output cut]\nretry ") || !strings.HasSuffix(out, "Error: giving up after 400 attempt(s)") {
+		t.Fatalf("output:\n%s", out)
+	}
+	if got := cosignOutput("  short\n"); got != "short" {
+		t.Fatalf("short = %q", got)
 	}
 }
 
