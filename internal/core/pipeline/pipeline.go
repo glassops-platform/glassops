@@ -51,6 +51,9 @@ type Step struct {
 	When When
 	// Raw is the step as written in the config.
 	Raw string
+	// PermitPath is the PERMIT file an op step reads. Only glassops op --permit sets it, and
+	// empty means <dir>/.glassops/permit.json.
+	PermitPath string
 }
 
 // IsExec reports whether the step runs a shell command instead of a glassops command.

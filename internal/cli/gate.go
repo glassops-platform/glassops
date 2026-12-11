@@ -72,6 +72,8 @@ type gateOptions struct {
 	// execCommands are the run texts of pipeline exec steps that may run with a session on the
 	// target. The PERMIT binds their sha256, never the text.
 	execCommands []string
+	// opsPermits are the operations PERMIT files a deploy gate verifies and lists.
+	opsPermits []string
 	// ops names the operations of an operations PERMIT, from --ops. Empty means a deploy gate.
 	ops []string
 	// params are the --param values for the operations in ops or read, each
@@ -127,6 +129,7 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 	f.StringSliceVar(&o.read, "read", nil, "read operation names from glassops.yaml, comma separated, to make a read PERMIT for one pull request. Needs --pr and --pr-head")
 	f.IntVar(&o.prNumber, "pr", 0, "with --read, the number of the pull request the reads are for")
 	f.StringVar(&o.prHead, "pr-head", "", "with --read, the head commit of that pull request. The PERMIT is made only when the pull request is still at this commit")
+	f.StringArrayVar(&o.opsPermits, "ops-permit", nil, "an operations PERMIT file that gate --ops wrote earlier in the run. Repeat for each. Each is verified and the deploy PERMIT lists its Id, and a missing or failing one denies")
 	f.StringArrayVar(&o.params, "param", nil, "with --ops or --read, a value for an operation param, as <operation>.<param>=<value>, or <param>=<value> when --ops names one operation. Repeat for each param. The PERMIT records the value")
 	return cmd
 }
@@ -168,6 +171,9 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	cfg := loaded.Config
 	rememberProjectDir(cfg, g.dir)
+	if len(o.opsPermits) > 0 && (len(o.ops) > 0 || len(o.read) > 0) {
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--ops-permit belongs to the deploy gate, not to --ops or --read")}
+	}
 	if len(o.ops) > 0 && len(o.read) > 0 {
 		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--ops and --read make different PERMITs, so give only one")}
 	}
@@ -312,6 +318,16 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 			allow = false
 		}
 	}
+	var opsRefs []permit.OpsPermitRef
+	if len(o.opsPermits) > 0 {
+		refs, check := gr.linkOpsPermits(c, o.opsPermits, cictx.SHA, loaded.SHA256())
+		checks = append(checks, check)
+		if check.Outcome.Denies() {
+			allow = false
+		} else {
+			opsRefs = refs
+		}
+	}
 	if len(gr.evidence) > 0 {
 		allow = false
 		checks = append(checks, gr.evidence...)
@@ -333,6 +349,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		ExecCommandsSHA256:  execSHAs,
 		Validation:          validated,
 		ValidateResult:      gr.validateResult(t, cs),
+		OpsPermits:          opsRefs,
 		Checks:              checks,
 	}
 	if p.ID == "" {
@@ -369,6 +386,13 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	if len(execSHAs) > 0 {
 		res.Facts["gate.exec_commands_sha256"] = execSHAs
+	}
+	if len(opsRefs) > 0 {
+		ids := make([]string, 0, len(opsRefs))
+		for _, r := range opsRefs {
+			ids = append(ids, r.ID)
+		}
+		res.Facts["gate.ops_permits"] = ids
 	}
 	verdict := "deny"
 	if allow {
