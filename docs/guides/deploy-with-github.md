@@ -182,7 +182,8 @@ On GitHub Actions the operations PERMIT records its run, and `op` refuses it in 
         op: refresh-cache
         permit: .glassops/ops/refresh-cache.json
 ```
- Signing still needs the transparency log to answer at the start of the run, so a wait and retry around the gate steps is worth adding. When signing fails, `gate.json` keeps what `cosign` printed in the `gate.sign_output` fact.
+
+Signing still needs the transparency log to answer at the start of the run, so a wait and retry around the gate steps is worth adding. When signing fails, `gate.json` keeps what `cosign` printed in the `gate.sign_output` fact.
 
 ### Notes
 

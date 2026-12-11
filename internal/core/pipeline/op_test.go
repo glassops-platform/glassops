@@ -62,7 +62,7 @@ func TestParseOpStepPermit(t *testing.T) {
 			t.Fatalf("%s: err = %v", name, err)
 		}
 	}
-	for _, p := range []string{"/etc/permit.json", `C:\permit.json`, "C:/permit.json", `\\server\share\p.json`, "..", "../p.json", "a/../../p.json", `..\p.json`} {
+	for _, p := range []string{"/etc/permit.json", `C:\permit.json`, "C:/permit.json", `\\server\share\p.json`, "..", "../p.json", "a/../../p.json", `..\p.json`, ".", "a/.."} {
 		if _, err := Parse([]config.Step{{Run: "exec", Op: "x", Permit: p}}); err == nil || !strings.Contains(err.Error(), "inside the project dir") {
 			t.Fatalf("permit %q: err = %v", p, err)
 		}

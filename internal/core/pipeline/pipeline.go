@@ -7,8 +7,6 @@ package pipeline
 import (
 	"errors"
 	"fmt"
-	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -135,7 +133,7 @@ func parseStep(cs config.Step) (Step, error) {
 				return Step{}, errors.New("an op step takes its command, target and login from the operation, so it cannot also set run, target or login")
 			}
 			if cs.Permit != "" {
-				if err := checkPermitPath(cs.Permit); err != nil {
+				if err := config.CheckStepPermit(cs.Permit); err != nil {
 					return Step{}, err
 				}
 			}
@@ -255,15 +253,4 @@ func indexRune(rs []rune, from int, r rune) int {
 		}
 	}
 	return -1
-}
-
-// checkPermitPath refuses a step's permit path that is absolute or leaves the project dir.
-func checkPermitPath(p string) error {
-	slashed := strings.ReplaceAll(p, "\\", "/")
-	clean := path.Clean(slashed)
-	if filepath.IsAbs(p) || strings.HasPrefix(slashed, "/") || filepath.VolumeName(p) != "" ||
-		(len(slashed) > 1 && slashed[1] == ':') || clean == ".." || strings.HasPrefix(clean, "../") {
-		return fmt.Errorf("permit %q must be a path inside the project dir, such as .glassops/ops/<name>.json", p)
-	}
-	return nil
 }

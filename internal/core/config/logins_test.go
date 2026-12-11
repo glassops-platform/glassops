@@ -157,6 +157,9 @@ pipelines:
 	for name, step := range map[string]string{
 		"run step":      "    - step: exec\n      run: node x.js\n      permit: p.json\n",
 		"glassops step": "    - step: plan\n      permit: p.json\n",
+		"absolute":      "    - step: exec\n      op: heartbeat\n      permit: /etc/p.json\n",
+		"parent":        "    - step: exec\n      op: heartbeat\n      permit: ../p.json\n",
+		"drive":         "    - step: exec\n      op: heartbeat\n      permit: 'C:\\p.json'\n",
 	} {
 		if _, err := Parse([]byte(base + step)); err == nil {
 			t.Fatalf("%s with permit was accepted", name)
