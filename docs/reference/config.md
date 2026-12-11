@@ -137,7 +137,7 @@ These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `window` is on |
+| `ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `window` is on. When a run signs its operations PERMITs before its deploy, set it longer than the deploy takes, see [Sign every PERMIT before production changes](../guides/deploy-with-github.md#sign-every-permit-before-production-changes) |
 | `signing` | the value of `policy.permit.signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs an identity and an issuer, here or under `policy.permit`. An HMAC PERMIT is then refused. Deploys keep using `policy.permit.signing` |
 | `identity` | the value of `policy.permit.identity` | The certificate identity a Sigstore operations PERMIT must carry. Set it when operations are signed in a different workflow from deploys, such as a scheduled workflow, because one identity names one workflow. Refused when operations are signed with HMAC |
 | `issuer` | the value of `policy.permit.issuer` | The OIDC issuer for `identity`. Refused when operations are signed with HMAC |

@@ -134,6 +134,8 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 | `operations` | absent | the operation names |
 | `operation_params` | absent | the value of each param, and the blob of each `file` param |
 | `login` | absent | the operations' named login, absent for the default login |
+| `run` | absent | on GitHub Actions, the run it was made in: `ci` (`github`), `repository` and `id` (`GITHUB_RUN_ID`). Absent anywhere else |
+| `ops_permits` | the operations PERMITs given with `gate --ops-permit`: each one's `id`, `operations` and `sha256`, the SHA-256 of the bytes its signature covers | absent |
 | Lifetime | `policy.permit_ttl` | `policy.operations.ttl`, default 15 minutes |
 | Signing | `policy.permit.signing`, `identity`, `issuer` | `policy.operations.signing`, `identity` and `issuer` where set, else the `policy.permit` values. The repository is shared |
 | Run from | any ref | the default branch only |
@@ -152,7 +154,9 @@ What `gate --ops` checks, in the PERMIT's `checks`:
 
 An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `policy.operations.ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds and the login the PERMIT records. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
 
-A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. Update the verifying side first.
+An operation step and `glassops op` check the run before any login. A PERMIT that records a run is refused in another run and outside a GitHub Actions run, and a PERMIT that records none is refused inside one. The attempt is not part of the run, so a re-run of a failed job uses the PERMIT its run already holds. `permit verify` checks the run too when it runs in a GitHub Actions run, and outside one it reports the run as the `permit.run` fact without checking it. A deploy gate given `--ops-permit` checks each operations PERMIT the same way an operation step would, at the deploy's commit and config, and lists it in `ops_permits` before it signs. The deploy PERMIT then records every operations PERMIT its approval stands behind, and a run that could not sign one never reaches the deploy. See [Sign every PERMIT before production changes](../guides/deploy-with-github.md#sign-every-permit-before-production-changes).
+
+A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. A PERMIT with `run` or `ops_permits` cannot be read by one older than v1.6.0-rc.5. Update the verifying side first.
 
 ### Param values
 

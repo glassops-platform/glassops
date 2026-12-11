@@ -73,7 +73,9 @@ func TestVerifyOperationsRun(t *testing.T) {
 }
 
 func TestVerifyOperationsRefusesListedPermits(t *testing.T) {
-	p := opsPermit(t, func(p *Permit) { p.OpsPermits = []OpsPermitRef{{ID: "x", Operations: []string{"heartbeat"}, SHA256: "aa"}} })
+	p := opsPermit(t, func(p *Permit) {
+		p.OpsPermits = []OpsPermitRef{{ID: "x", Operations: []string{"heartbeat"}, SHA256: "aa"}}
+	})
 	if err := VerifyOperations(p, opsSigner(), opsWant()); !errors.Is(err, ErrMismatch) || !strings.Contains(err.Error(), "lists no other permits") {
 		t.Fatalf("err = %v", err)
 	}
