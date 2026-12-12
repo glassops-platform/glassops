@@ -1,0 +1,2427 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A CI-agnostic CLI for governed Salesforce deployments">
+      
+      
+        <meta name="author" content="Ryan Bumstead">
+      
+      
+        <link rel="canonical" href="https://glassops-platform.github.io/glassops/docs/reference/config/">
+      
+      
+        <link rel="prev" href="../cli/">
+      
+      
+        <link rel="next" href="../permit-and-rules/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Configuration Reference - GlassOps</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#configuration-reference" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="GlassOps" class="md-header__button md-logo" aria-label="GlassOps" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            GlassOps
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Configuration Reference
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/glassops-platform/glassops" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    glassops-platform/glassops
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/run-a-pipeline/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../architecture/overview/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Architecture
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CONTRIBUTING/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="GlassOps" class="md-nav__button md-logo" aria-label="GlassOps" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    GlassOps
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/glassops-platform/glassops" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    glassops-platform/glassops
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/run-a-pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run a Pipeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/deploy-with-github/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy with GitHub
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/other-ci/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bitbucket and GitLab
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/scratch-org-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scratch Org Settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/publish-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publish Governance Evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../examples/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Reference
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#top-level-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Top-level keys
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Top-level keys">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#version-and-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        version and provider
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#targets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        targets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        policy
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="policy">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#policyoperations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        policy.operations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        operations
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="operations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#operation-params" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operation params
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#data-params" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Data params
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-operations-and-read-only-logins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read operations and read-only logins
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Read operations and read-only logins">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#policyreads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        policy.reads
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#salesforce" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        salesforce
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#environments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        environments
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        test
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#analyze" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        analyze
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        tools
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pipelines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        pipelines
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../permit-and-rules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PERMIT and Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../exec-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exec Provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sigstore-signing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sigstore Signing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rego-rules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rego Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pr-comment-and-telemetry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PR Comment and OpenTelemetry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verify-and-coverage-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify, Coverage and YAML Settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases-and-licenses/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releases, Images and Licenses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../CONTRIBUTING/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/glassops-platform/glassops/blob/main/LICENSE" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Code License
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/glassops-platform/glassops/blob/main/docs/LICENSE" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docs License
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#top-level-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Top-level keys
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Top-level keys">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#version-and-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        version and provider
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#targets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        targets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        policy
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="policy">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#policyoperations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        policy.operations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        operations
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="operations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#operation-params" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operation params
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#data-params" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Data params
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-operations-and-read-only-logins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read operations and read-only logins
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Read operations and read-only logins">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#policyreads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        policy.reads
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#salesforce" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        salesforce
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#environments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        environments
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        test
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#analyze" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        analyze
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        tools
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pipelines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        pipelines
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/glassops-platform/glassops/edit/master/docs/docs/reference/config.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="configuration-reference">Configuration reference</h1>
+<p><code>glassops.yaml</code> is optional. Without it, the commands use their defaults and the default <a href="../../guides/run-a-pipeline/#the-default-pipelines">pipelines</a>. The schema is <a href="https://github.com/glassops-platform/glassops/blob/main/schemas/config.json"><code>schemas/config.json</code></a>. It rejects keys it does not know, so a typo is an error. <code>glassops doctor</code> validates the file.</p>
+<p>Secrets are never written in the file. A secret field names an environment variable with a <code>$VAR</code> value, and the value stays in your CI's secret store.</p>
+<p>Beyond the schema, these rules are checked:</p>
+<ul>
+<li>Org Ids look like Salesforce org Ids, unless written as a <code>$VAR</code>.</li>
+<li>No two targets share an org Id.</li>
+<li>At most one target has tier <code>prod</code>.</li>
+<li>Every policy window names a time zone that exists, and its <code>from</code> and <code>to</code> differ.</li>
+<li>Every blackout has valid dates and ends on or after its start date.</li>
+<li><code>policy.permit_ttl</code> is a duration from 5 minutes to 24 hours.</li>
+<li><code>policy.permit.sign_wait</code>, when set, is <code>0</code> or a duration with a unit up to 2 hours.</li>
+<li>A separation of duties approval sets <code>environment</code> or <code>label</code>, and a <code>label</code> needs <code>approvers</code>.</li>
+<li>Every <code>environments.&lt;name&gt;.devhub</code> names a configured target.</li>
+<li>No pipeline step is empty.</li>
+<li>With provider <code>exec</code>, <code>exec.paths</code> lists at least one path.</li>
+<li>With <code>policy.permit.signing: sigstore</code>, both <code>identity</code> and <code>issuer</code> are set, and <code>repository</code> (when set) is <code>owner/name</code>.</li>
+<li>Every <code>telemetry.otlp.headers</code> value is a whole <code>$VAR</code> reference.</li>
+<li>An operation's <code>params</code> need its <code>run</code> written as a list. Every <code>{name}</code> placeholder in the list is declared under <code>params</code>, every param is used, and each param has at least one limit. A <code>pattern</code> compiles as RE2, and a <code>default</code> passes its own limits. See <a href="#operation-params">Operation params</a>.</li>
+<li>Every <code>tools.sf.plugins</code> entry is an npm package name with one exact version, such as <code>2.0.1</code>. A range is refused.</li>
+<li>The file stays inside the <a href="../verify-and-coverage-settings/#yaml-limits">YAML limits</a>: an alias that refers to itself is refused, and so are files nested deeper than 64 levels or expanding past 100000 values.</li>
+</ul>
+<p>Names (targets, tiers, environments, pipelines) are lowercase letters, digits, <code>_</code> and <code>-</code>, starting with a letter.</p>
+<h2 id="top-level-keys">Top-level keys</h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>yes</td>
+<td>The schema version. Always <code>1</code></td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>no</td>
+<td><code>salesforce</code> or <code>exec</code>. Detected from the project files when absent, except <code>exec</code>, which is never detected</td>
+</tr>
+<tr>
+<td><code>targets</code></td>
+<td>no</td>
+<td>Orgs that changes go to, with their login</td>
+</tr>
+<tr>
+<td><code>policy</code></td>
+<td>no</td>
+<td>Deploy windows, blackouts and the rules <code>gate</code> evaluates</td>
+</tr>
+<tr>
+<td><code>operations</code></td>
+<td>no</td>
+<td>Named production commands that are not a deploy, run under an <a href="../permit-and-rules/#operations-permit">operations PERMIT</a>. See <a href="#operations"><code>operations</code></a></td>
+</tr>
+<tr>
+<td><code>salesforce</code></td>
+<td>no</td>
+<td>Salesforce provider settings</td>
+</tr>
+<tr>
+<td><code>environments</code></td>
+<td>no</td>
+<td>Ephemeral environments that <code>env create</code> makes</td>
+</tr>
+<tr>
+<td><code>test</code></td>
+<td>no</td>
+<td>Test levels and coverage minimums for <code>test</code></td>
+</tr>
+<tr>
+<td><code>check</code></td>
+<td>no</td>
+<td>Project scripts that <code>check</code> runs</td>
+</tr>
+<tr>
+<td><code>analyze</code></td>
+<td>no</td>
+<td>Code Analyzer settings</td>
+</tr>
+<tr>
+<td><code>verify</code></td>
+<td>no</td>
+<td>Settings for <code>verify</code>. See <a href="../verify-and-coverage-settings/">Verify, coverage and YAML settings</a></td>
+</tr>
+<tr>
+<td><code>exec</code></td>
+<td>no</td>
+<td>The commands provider <code>exec</code> runs. See <a href="../exec-provider/">The exec provider</a></td>
+</tr>
+<tr>
+<td><code>telemetry</code></td>
+<td>no</td>
+<td>Opt-in export of run spans to an OpenTelemetry collector. See <a href="../pr-comment-and-telemetry/#opentelemetry-export">Pull request comment and OpenTelemetry export</a></td>
+</tr>
+<tr>
+<td><code>report</code></td>
+<td>no</td>
+<td>Settings for <code>report</code>. See <a href="../pr-comment-and-telemetry/#pull-request-comment">Pull request comment and OpenTelemetry export</a></td>
+</tr>
+<tr>
+<td><code>pipelines</code></td>
+<td>no</td>
+<td>Named lists of steps for <code>run</code></td>
+</tr>
+<tr>
+<td><code>tools</code></td>
+<td>no</td>
+<td>sf plugins at exact versions that <code>glassops setup</code> installs. See <a href="#tools"><code>tools</code></a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="version-and-provider"><code>version</code> and <code>provider</code></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nt">provider</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">salesforce</span>
+</code></pre></div>
+<h3 id="targets"><code>targets</code></h3>
+<p>One entry per org. The key is the target name that <code>--target</code> takes.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>What the login must land on (the <a href="../cli/#the-guard">guard</a>), or a <code>$VAR</code> holding it. For Salesforce it is an org Id, 15 or 18 characters. For provider <code>exec</code> it is a plain Id that your <code>exec.describe</code> prints: letters, digits and <code>. _ : / -</code>, starting with a letter or digit, compared exactly</td>
+</tr>
+<tr>
+<td><code>tier</code></td>
+<td>A name that policy windows, rules and test levels key on. <code>prod</code>, <code>devhub</code> and <code>ephemeral</code> have fixed meaning in the guard</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td>Optional. <code>production</code>, <code>sandbox</code> or <code>scratch</code>, the kind of org this target must be. The guard refuses a login to an org of another kind, and <code>gate --no-connect</code> records it in the PERMIT as a declared kind. <code>prod</code> and <code>devhub</code> already need <code>production</code> and <code>ephemeral</code> already needs <code>scratch</code>, so on those tiers <code>kind</code> may only repeat that. Use it on a tier of your own, such as a <code>drill</code> target on a scratch org</td>
+</tr>
+<tr>
+<td><code>branch</code></td>
+<td>The git branch that deploys to this target. <code>plan --from auto</code> uses its merge base when the target has no deployed tag</td>
+</tr>
+<tr>
+<td><code>auth</code></td>
+<td>The login. See <a href="../cli/#authentication">Authentication</a></td>
+</tr>
+<tr>
+<td><code>logins</code></td>
+<td>Extra named logins to the same org, a map of name to an <code>auth</code> block. <code>auth</code> stays the default login. A name is a lower case letter, then lower case letters, digits, <code>_</code> or <code>-</code>. See below</td>
+</tr>
+<tr>
+<td><code>reserve</code></td>
+<td>Optional. The floor of daily API requests that must stay left for a read operation, <code>api_requests</code> as a share or a count. See <a href="#read-operations-and-read-only-logins">read operations</a></td>
+</tr>
+<tr>
+<td><code>plan.scope</code></td>
+<td><code>full</code> or <code>delta</code>, for <code>plan --target</code> with this target. It wins over <code>salesforce.delta.enabled</code>. See <a href="../cli/#glassops-plan">plan scope</a></td>
+</tr>
+</tbody>
+</table>
+<p>A name under <code>environments</code> can also have an entry here, to set its <code>tier</code> or <code>plan.scope</code>. Its org Id and login still come from <code>env create</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">targets</span><span class="p">:</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">ephemeral</span><span class="p">:</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">plan</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> scope</span><span class="p">:</span><span class="w"> </span><span class="nv">full</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="nt">devhub</span><span class="p">:</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$SF_DEVHUB_ORG_ID</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span><span class="nt">tier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">devhub</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="nt">auth</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">jwt</span><span class="p p-Indicator">,</span><span class="nt"> username</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_USERNAME</span><span class="p p-Indicator">,</span><span class="nt"> client_id</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_CLIENT_ID</span><span class="p p-Indicator">,</span><span class="nt"> key</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_JWT_KEY</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">  </span><span class="nt">prod</span><span class="p">:</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$SF_PROD_ORG_ID</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">    </span><span class="nt">tier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">    </span><span class="nt">branch</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">main</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">    </span><span class="nt">auth</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">jwt</span><span class="p p-Indicator">,</span><span class="nt"> username</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_PROD_USERNAME</span><span class="p p-Indicator">,</span><span class="nt"> client_id</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_CLIENT_ID</span><span class="p p-Indicator">,</span><span class="nt"> key</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_JWT_KEY</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p><strong>Named logins.</strong> Two targets cannot share an org Id, so a project that signs in to one org as several users, such as a deploy user, a site build user and an integration user, defines the extra users under <code>logins</code> on that one target. An <a href="../cli/#glassops-run">exec step</a> picks one with <code>login</code>. Each login takes the same fields as <code>auth</code>, and <code>$VAR</code> references are resolved when it logs in. Every login runs the <a href="../cli/#the-guard">guard</a> against the target's own org Id, so a login that reaches another org is refused. <code>glassops doctor --auth</code> checks each one. The choice of login is part of <code>glassops.yaml</code>, so a PERMIT, which binds the config hash, binds it too.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">targets</span><span class="p">:</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">prod</span><span class="p">:</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$SF_PROD_ORG_ID</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nt">tier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span><span class="nt">auth</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">jwt</span><span class="p p-Indicator">,</span><span class="nt"> username</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_DEPLOY_USER</span><span class="p p-Indicator">,</span><span class="nt"> client_id</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_CLIENT_ID</span><span class="p p-Indicator">,</span><span class="nt"> key</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_JWT_KEY</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span><span class="nt">logins</span><span class="p">:</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">      </span><span class="nt">site-build</span><span class="p">:</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">        </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">jwt</span><span class="p p-Indicator">,</span><span class="nt"> username</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_SITE_USER</span><span class="p p-Indicator">,</span><span class="nt"> client_id</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_CLIENT_ID</span><span class="p p-Indicator">,</span><span class="nt"> key</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_SITE_KEY</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">      </span><span class="nt">integration</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">sfdx-url</span><span class="p p-Indicator">,</span><span class="nt"> url</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_INTEGRATION_URL</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p>A login is defined only under <code>targets</code>. A name that is only under <code>environments</code> has no <code>logins</code>, because its login comes from <code>env create</code>.</p>
+<h3 id="policy"><code>policy</code></h3>
+<p>What <code>gate</code> evaluates. The rules are described in <a href="../permit-and-rules/#the-v1-rules">PERMIT and rules</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>windows</code></td>
+<td>Per tier, a list of allowed deploy windows: <code>days</code>, <code>from</code>, <code>to</code> (24 hour <code>HH:MM</code>) and <code>tz</code> (an IANA zone)</td>
+</tr>
+<tr>
+<td><code>blackouts</code></td>
+<td>Date ranges (<code>from</code>, <code>to</code>, optional <code>tiers</code> and <code>reason</code>) when no deploy is allowed</td>
+</tr>
+<tr>
+<td><code>rules</code></td>
+<td><code>coverage_min</code>, <code>analyzer_max_severity</code>, <code>separation_of_duties</code>, <code>destructive_needs_label</code>, <code>validate_passed</code> (default <code>{ tiers: [prod] }</code>, <code>{ tiers: [] }</code> to switch it off)</td>
+</tr>
+<tr>
+<td><code>permit_ttl</code></td>
+<td>How long a PERMIT stays valid, from <code>5m</code> to <code>24h</code>. The default is <code>2h</code></td>
+</tr>
+<tr>
+<td><code>permit</code></td>
+<td>How PERMITs are signed: <code>signing</code> (<code>hmac</code>, the default, or <code>sigstore</code>), and for <code>sigstore</code> the <code>identity</code>, <code>issuer</code> and <code>repository</code>. <code>sign_wait</code>, a duration up to <code>2h</code>, makes <code>gate</code> try again when <code>cosign sign-blob</code> fails, see <a href="../sigstore-signing/#when-signing-fails">When signing fails</a>. See <a href="../sigstore-signing/">Sigstore signing</a>. Operations PERMITs share its <code>identity</code>, <code>issuer</code>, <code>repository</code> and <code>sign_wait</code></td>
+</tr>
+<tr>
+<td><code>operations</code></td>
+<td>Settings for <a href="#policyoperations">operations PERMITs</a></td>
+</tr>
+<tr>
+<td><code>rego</code></td>
+<td><code>files</code>, a list of Rego policy files that <code>gate</code> runs after the built-in rules. See <a href="../rego-rules/">Rego rules</a></td>
+</tr>
+<tr>
+<td><code>actors</code></td>
+<td>Accepted by the schema. No command reads it yet</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">policy</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">permit_ttl</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2h</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">windows</span><span class="p">:</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="nt">prod</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[{</span><span class="nt"> days</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">tue</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">thu</span><span class="p p-Indicator">],</span><span class="nt"> from</span><span class="p">:</span><span class="w"> </span><span class="s">"18:00"</span><span class="p p-Indicator">,</span><span class="nt"> to</span><span class="p">:</span><span class="w"> </span><span class="s">"22:00"</span><span class="p p-Indicator">,</span><span class="nt"> tz</span><span class="p">:</span><span class="w"> </span><span class="nv">America/Chicago</span><span class="w"> </span><span class="p p-Indicator">}]</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span><span class="nt">blackouts</span><span class="p">:</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> from</span><span class="p">:</span><span class="w"> </span><span class="s">"2026-12-20"</span><span class="p p-Indicator">,</span><span class="nt"> to</span><span class="p">:</span><span class="w"> </span><span class="s">"2027-01-03"</span><span class="p p-Indicator">,</span><span class="nt"> tiers</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">prod</span><span class="p p-Indicator">],</span><span class="nt"> reason</span><span class="p">:</span><span class="w"> </span><span class="nv">holiday freeze</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span><span class="nt">rules</span><span class="p">:</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">    </span><span class="nt">coverage_min</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">75</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">    </span><span class="nt">analyzer_max_severity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">    </span><span class="nt">destructive_needs_label</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> label</span><span class="p">:</span><span class="w"> </span><span class="nv">destructive-ok</span><span class="p p-Indicator">,</span><span class="nt"> tiers</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">prod</span><span class="p p-Indicator">]</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="w">    </span><span class="nt">separation_of_duties</span><span class="p">:</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="w">      </span><span class="nt">tiers</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">prod</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="w">      </span><span class="nt">approval</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> environment</span><span class="p">:</span><span class="w"> </span><span class="nv">glassops-deploy</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<h4 id="policyoperations"><code>policy.operations</code></h4>
+<p>These apply only to an operations PERMIT, made by <a href="../cli/#glassops-gate"><code>gate --ops</code></a>. The calendar itself stays in <code>windows</code> and <code>blackouts</code>, and these switches say whether it applies to operations. The Sigstore <code>repository</code> always comes from <code>policy.permit</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ttl</code></td>
+<td><code>15m</code></td>
+<td>How long an operations PERMIT stays valid, a Go duration from <code>1m</code> to <code>24h</code>. It is still cut short by a blackout start, and by a window end when <code>window</code> is on. When a run signs its operations PERMITs before its deploy, set it to at least <code>policy.permit_ttl</code> plus the deploy's length, see <a href="../../guides/deploy-with-github/#sign-every-permit-before-production-changes">Sign every PERMIT before production changes</a></td>
+</tr>
+<tr>
+<td><code>signing</code></td>
+<td>the value of <code>policy.permit.signing</code></td>
+<td><code>hmac</code> or <code>sigstore</code>. <code>sigstore</code> makes operations require a Sigstore signature, and needs an identity and an issuer, here or under <code>policy.permit</code>. An HMAC PERMIT is then refused. Deploys keep using <code>policy.permit.signing</code></td>
+</tr>
+<tr>
+<td><code>identity</code></td>
+<td>the value of <code>policy.permit.identity</code></td>
+<td>The certificate identity a Sigstore operations PERMIT must carry. Set it when operations are signed in a different workflow from deploys, such as a scheduled workflow, because one identity names one workflow. Refused when operations are signed with HMAC</td>
+</tr>
+<tr>
+<td><code>issuer</code></td>
+<td>the value of <code>policy.permit.issuer</code></td>
+<td>The OIDC issuer for <code>identity</code>. Refused when operations are signed with HMAC</td>
+</tr>
+<tr>
+<td><code>branch</code></td>
+<td><code>main</code></td>
+<td>The branch an operations run must be on, used only when the CI does not report the repository's default branch. GitHub Actions and GitLab report it</td>
+</tr>
+<tr>
+<td><code>window</code></td>
+<td><code>false</code></td>
+<td>Whether the <code>window</code> rule applies to operations. A heartbeat at 3am is normal, so it does not by default</td>
+</tr>
+<tr>
+<td><code>blackout</code></td>
+<td><code>true</code></td>
+<td>Whether the <code>blackout</code> rule applies to operations. A freeze should stop writes</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">policy</span><span class="p">:</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">permit</span><span class="p">:</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="nt">signing</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sigstore</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">    </span><span class="nt">identity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://github.com/glassops-platform/glassops/.github/workflows/glassops-deploy.yml@refs/tags/v1</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">    </span><span class="nt">issuer</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://token.actions.githubusercontent.com</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="nt">repository</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acme/app</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">  </span><span class="nt">operations</span><span class="p">:</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">    </span><span class="nt">ttl</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">10m</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="w">    </span><span class="nt">identity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://github.com/acme/app/.github/workflows/keepalive.yml@refs/heads/main</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="w">    </span><span class="nt">blackout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</code></pre></div>
+<p>Here deploys run in the GlassOps reusable workflow and operations run in the project's own scheduled workflow, so each kind names its own identity. Both are pinned to <code>acme/app</code>.</p>
+<h3 id="operations"><code>operations</code></h3>
+<p>Named commands for a long lived target that are not part of a deploy, such as a heartbeat query or a cache refresh. Each is declared once, so <code>config_sha256</code> binds its command and the change that added it went through the repository's normal review. <a href="../cli/#glassops-gate"><code>gate --ops</code></a> issues the PERMIT for them, and an exec step names one with <code>op</code>. Names follow the same rule as every other name: lowercase letters, digits, <code>_</code> and <code>-</code>, starting with a letter. An operation runs on a Salesforce target. The exec provider can sign an operations PERMIT, but it cannot hand a session to an operation, so the step and <code>glassops op</code> refuse it.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>yes</td>
+<td>A name under <code>targets</code>. A name that is only under <code>environments</code> is refused, because an operation is for a long lived org. A target of tier <code>ephemeral</code> is refused by <code>gate --ops</code></td>
+</tr>
+<tr>
+<td><code>run</code></td>
+<td>yes</td>
+<td>A string is a shell command, run with <code>sh -c</code>. A list is the program and its arguments, run with no shell. The PERMIT binds its SHA-256, never the text</td>
+</tr>
+<tr>
+<td><code>params</code></td>
+<td>no</td>
+<td>The values a list <code>run</code> takes. See <a href="#operation-params">Operation params</a></td>
+</tr>
+<tr>
+<td><code>login</code></td>
+<td>no</td>
+<td>One of the target's <a href="#targets">named logins</a>. It must be defined under <code>targets.&lt;target&gt;.logins</code>. <code>gate --ops</code> and <code>op</code> both log in as it. Operations gated together must share one login</td>
+</tr>
+<tr>
+<td><code>writes</code></td>
+<td>no</td>
+<td><code>true</code> when the command may change records. It is evidence only, because GlassOps cannot see what a command does to the org</td>
+</tr>
+<tr>
+<td><code>schedule_ok</code></td>
+<td>no</td>
+<td><code>true</code> when the operation may run with no person approving at run time, such as from a cron job. The reviewed config on the default branch is its approval</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nt">operations</span><span class="p">:</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">heartbeat</span><span class="p">:</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">    </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">node scripts/heartbeat.js</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">    </span><span class="nt">writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">    </span><span class="nt">schedule_ok</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">  </span><span class="nt">refresh-docs-cache</span><span class="p">:</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">    </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sf apex run --target-org glassops-target --file scripts/refresh-docs-cache.apex --json</span>
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="w">    </span><span class="nt">login</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integration</span>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="w">    </span><span class="nt">writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="nt">pipelines</span><span class="p">:</span>
+<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a><span class="w">  </span><span class="nt">keepalive</span><span class="p">:</span>
+<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gate --ops heartbeat</span>
+<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exec</span>
+<a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="w">      </span><span class="nt">op</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">heartbeat</span>
+</code></pre></div>
+<p>The config check refuses an operation with no <code>run</code> or <code>target</code>, a <code>target</code> that is not a configured target, a <code>login</code> the target does not define, and a step that names an operation that is not declared.</p>
+<h4 id="operation-params">Operation params</h4>
+<p>A list <code>run</code> may take values that change from run to run, such as which site to publish or which Apex file to run. Each value is given to <a href="../cli/#glassops-gate"><code>gate --ops</code></a> with <code>--param</code>, checked against its limits, and recorded in the signed PERMIT. The op step and <a href="../cli/#glassops-op"><code>glassops op</code></a> take the values only from the PERMIT, so the run is exactly the command that was approved. A new value needs a new gate.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nt">operations</span><span class="p">:</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nt">publish-site</span><span class="p">:</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">    </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">sf</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">community</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">publish</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">--name</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"{site}"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">--json</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">    </span><span class="nt">params</span><span class="p">:</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="w">      </span><span class="nt">site</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> enum</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Portfolio</span><span class="p p-Indicator">]</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="w">    </span><span class="nt">writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="w">  </span><span class="nt">run-apex</span><span class="p">:</span>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="w">    </span><span class="nt">login</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integration</span>
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="w">    </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">sf</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">apex</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">run</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">--file</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"{script}"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">--json</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="w">    </span><span class="nt">params</span><span class="p">:</span>
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="w">      </span><span class="nt">script</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> file</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">,</span><span class="nt"> pattern</span><span class="p">:</span><span class="w"> </span><span class="s">'^scripts/apex/[a-z0-9-]+\.apex$'</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="w">    </span><span class="nt">writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>glassops<span class="w"> </span>gate<span class="w"> </span>--ops<span class="w"> </span>publish-site<span class="w"> </span>--param<span class="w"> </span>publish-site.site<span class="o">=</span>Portfolio
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>glassops<span class="w"> </span>op<span class="w"> </span>publish-site
+</code></pre></div>
+<p>A placeholder is <code>{name}</code> inside a list element. It may be the whole element or part of one, such as <code>--name={site}</code>. Either way the element stays one argument, whatever the value holds, and no shell reads it. Write <code>{{</code> and <code>}}</code> for a literal <code>{</code> and <code>}</code>. Every placeholder must be declared under <code>params</code>, and every declared param must be used. A string <code>run</code> takes no params, so use the list form for a command with values. Pipes, redirects and <code>&amp;&amp;</code> belong in a committed script that takes the values as its arguments.</p>
+<p>Each param sets at least one limit:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enum</code></td>
+<td>A list of the only values allowed. Not empty</td>
+</tr>
+<tr>
+<td><code>pattern</code></td>
+<td>A Go RE2 expression the whole value must match. It is anchored at both ends, so <code>[a-z]+</code> is read as <code>^(?:[a-z]+)$</code>. It is compiled when the config loads</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td><code>true</code> makes the value a clean relative path to a file tracked in git at the PERMIT's commit: no <code>..</code>, no absolute path, no backslash, no colon and no leading <code>-</code>. The PERMIT also records the file's blob, so its contents are bound. The file in the working tree must be byte for byte the committed file, so check it out with no line ending conversion, for example <code>-text</code> or <code>eol=lf</code> for those paths in <code>.gitattributes</code>. It can be combined with <code>pattern</code></td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>Optional. The value <code>gate --ops</code> uses when no <code>--param</code> gives one, such as for a <code>schedule_ok</code> operation run from a schedule. It must pass the param's own limits</td>
+</tr>
+</tbody>
+</table>
+<p>Every value, whatever its limits, is at most 256 bytes, valid UTF-8 and free of NUL bytes. A value that starts with <code>-</code> is refused unless <code>enum</code> lists it, so a value cannot add an option to the command. A <code>pattern</code> is checked on its own before it is anchored, so a pattern such as <code>a)|(b</code> that would close the group early is refused.</p>
+<p>The first element of a list <code>run</code> is the program, and it cannot hold a placeholder, so a value never picks what runs. On Windows, a program that resolves to a <code>.cmd</code> or <code>.bat</code> file runs through <code>cmd.exe</code>, which reads some characters as syntax. Such an operation refuses to run, before any login, when an argument after the program holds any of <code>" % &amp; | &lt; &gt; ^ ! ( )</code>, a carriage return, a line feed or a tab.</p>
+<h4 id="data-params">Data params</h4>
+<p>A param with <code>data: true</code> takes a path to a file whose bytes the PERMIT binds by hash. It is for a read operation that is handed a file of requests, such as a list of calls to compare. A data param sets <code>max_bytes</code>, the largest file in bytes (at most 16 MiB), and may set <code>format: json</code>, which requires the file to be valid JSON. It cannot also be a <code>file</code> param. The path follows the same rules as a <code>file</code> param, except that the file need not be tracked in git: it can be a file the workflow wrote, such as files checked out from a pull request as data. It must be a regular file inside the project, and a link is refused. The PERMIT records <code>{value, sha256}</code>, and <code>op</code> and <code>permit verify</code> hash the file again.</p>
+<h3 id="read-operations-and-read-only-logins">Read operations and read-only logins</h3>
+<p>A read operation runs under a <a href="../permit-and-rules/#read-permit">read PERMIT</a>. This feature is not released yet.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nt">targets</span><span class="p">:</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="nt">prod</span><span class="p">:</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$PROD_ORG_ID</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">    </span><span class="nt">tier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">    </span><span class="nt">auth</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">sfdx-url</span><span class="p p-Indicator">,</span><span class="nt"> url</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_PROD_URL</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="w">    </span><span class="nt">reserve</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> api_requests</span><span class="p">:</span><span class="w"> </span><span class="nv">0.4</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="w">    </span><span class="nt">logins</span><span class="p">:</span>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="w">      </span><span class="nt">site-build</span><span class="p">:</span>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="w">        </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sfdx-url</span>
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="w">        </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$SF_SITE_URL</span>
+<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="w">        </span><span class="nt">read_only</span><span class="p">:</span>
+<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a><span class="w">          </span><span class="nt">inspector</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">inspector</span>
+<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="w">          </span><span class="nt">apex</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">SiteExportResource</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="w">          </span><span class="nt">allow_write</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Audit_Log__c</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="w">      </span><span class="nt">inspector</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">sfdx-url</span><span class="p p-Indicator">,</span><span class="nt"> url</span><span class="p">:</span><span class="w"> </span><span class="nv">$SF_INSPECT_URL</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a><span class="nt">operations</span><span class="p">:</span>
+<a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a><span class="w">  </span><span class="nt">site-export</span><span class="p">:</span>
+<a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a><span class="w">    </span><span class="nt">login</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">site-build</span>
+<a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a><span class="w">    </span><span class="nt">read</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a><span class="w">    </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">node</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">web/read.mjs</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"{reads}"</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a><span class="w">    </span><span class="nt">params</span><span class="p">:</span>
+<a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a><span class="w">      </span><span class="nt">reads</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> data</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">,</span><span class="nt"> max_bytes</span><span class="p">:</span><span class="w"> </span><span class="nv">1048576</span><span class="p p-Indicator">,</span><span class="nt"> format</span><span class="p">:</span><span class="w"> </span><span class="nv">json</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>operations.&lt;name&gt;.read</code></td>
+<td><code>true</code> makes the operation a read operation. It needs a <code>login</code> that has <code>read_only</code>, a list <code>run</code>, and no <code>writes</code>. <code>gate --ops</code> refuses it, and only <code>gate --read</code> issues a PERMIT for it</td>
+</tr>
+<tr>
+<td><code>logins.&lt;name&gt;.read_only.inspector</code></td>
+<td>Required. Another login of the same target that holds View Setup. GlassOps uses it only for its own queries about this login and for the reserve reading. It cannot be this login, cannot itself be <code>read_only</code>, and no operation or pipeline step may use it</td>
+</tr>
+<tr>
+<td><code>read_only.apex</code>, <code>read_only.pages</code></td>
+<td>The Apex classes and Visualforce pages the login may run, by API name (with the namespace prefix <code>ns__Name</code> for a packaged one). The PERMIT records the SHA-256 of each body. Empty by default, so any class the login can run is a deny. A managed class or page whose source is hidden is refused even when listed, because its body is not the code that runs</td>
+</tr>
+<tr>
+<td><code>read_only.flows</code></td>
+<td>The flows the login may run, by API name. A flow the login can run that is not listed is a deny. The PERMIT records each flow's active version Id, so a version activated later is a change</td>
+</tr>
+<tr>
+<td><code>read_only.allow_write</code></td>
+<td>Objects the login may be able to create, edit or delete anyway, such as a log object. Empty by default</td>
+</tr>
+<tr>
+<td><code>reserve</code></td>
+<td>On a target, or on a named login (a login's own wins). <code>api_requests</code> is the floor of daily API requests that must stay left. A number above 0 and below 1 is a share of the daily maximum, rounded up, and a whole number of 1 or more is a count. <code>0</code>, a negative number and a fraction above 1 such as <code>1.5</code> are refused when the config loads. Read as the inspector, at gate and again at <code>op</code>. It cannot be set on the default <code>auth</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>auth</code> is the default login and is never read only, so <code>read_only</code> and <code>reserve</code> are not allowed there.</p>
+<h4 id="policyreads"><code>policy.reads</code></h4>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ttl</code></td>
+<td>The longest lifetime of a read PERMIT. Default <code>10m</code>, from <code>1m</code> to <code>24h</code></td>
+</tr>
+<tr>
+<td><code>identity</code>, <code>issuer</code></td>
+<td>The Sigstore identity a read PERMIT must be signed by, when it differs from <code>policy.permit</code>. They apply only with <code>signing: sigstore</code>. A read PERMIT is signed with Sigstore only, so <code>policy.permit.signing</code> must be <code>sigstore</code></td>
+</tr>
+<tr>
+<td><code>fork_label</code></td>
+<td>The label a maintainer puts on a fork's pull request before it is read. Default <code>glassops:read</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="salesforce"><code>salesforce</code></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>test_level</code></td>
+<td>Map of tier to the test level <code>validate</code> and <code>deploy</code> use: <code>NoTestRun</code>, <code>RunSpecifiedTests</code>, <code>RunLocalTests</code>, <code>RunRelevantTests</code> or <code>RunAllTestsInOrg</code>. <code>RunRelevantTests</code> is a beta Salesforce test level that runs the tests Salesforce picks from the Apex in the change set, so a change set with no Apex runs none (see <a href="../permit-and-rules/">PERMIT and rules</a>). The <code>default</code> key applies to any tier not listed</td>
+</tr>
+<tr>
+<td><code>delta.enabled</code></td>
+<td><code>false</code> makes <code>plan</code> list the whole source instead of a delta. It is the project default, and a target's <code>plan.scope</code> wins over it</td>
+</tr>
+<tr>
+<td><code>deploy.quick</code></td>
+<td><code>prefer</code> (the default), <code>require</code> or <code>off</code>. See <a href="../permit-and-rules/#validation-binding-and-quick-deploy">validation binding</a></td>
+</tr>
+<tr>
+<td><code>ephemeral.seed</code></td>
+<td><code>minimal</code> (the default), <code>full</code> or <code>off</code>. See <a href="../cli/#the-smart-seed">the smart seed</a></td>
+</tr>
+<tr>
+<td><code>engine</code></td>
+<td><code>native</code>, the default and the only engine</td>
+</tr>
+<tr>
+<td><code>api_version</code></td>
+<td>Accepted by the schema (<code>auto</code> or a version such as <code>62.0</code>). No command reads it yet</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nt">salesforce</span><span class="p">:</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="nt">test_level</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> default</span><span class="p">:</span><span class="w"> </span><span class="nv">RunLocalTests</span><span class="p p-Indicator">,</span><span class="nt"> prod</span><span class="p">:</span><span class="w"> </span><span class="nv">RunLocalTests</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span><span class="nt">deploy</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> quick</span><span class="p">:</span><span class="w"> </span><span class="nv">prefer</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">  </span><span class="nt">ephemeral</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> seed</span><span class="p">:</span><span class="w"> </span><span class="nv">minimal</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<h3 id="environments"><code>environments</code></h3>
+<p>One entry per ephemeral environment, keyed by the target name the environment registers as. The default pr pipeline uses the name <code>ephemeral</code>. See <a href="../cli/#glassops-env-create"><code>env create</code></a>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>devhub</code></td>
+<td>The target that creates the environment (required)</td>
+</tr>
+<tr>
+<td><code>definition</code></td>
+<td>Scratch definition file, relative to the project root</td>
+</tr>
+<tr>
+<td><code>ttl_days</code></td>
+<td>Days the environment lives. The default is <code>1</code></td>
+</tr>
+<tr>
+<td><code>shape</code></td>
+<td>Source org Id for an org shape, or a <code>$VAR</code> holding one</td>
+</tr>
+<tr>
+<td><code>prefix</code></td>
+<td>Starts every environment name. The default is <code>glassops</code></td>
+</tr>
+<tr>
+<td><code>reserve.api_requests</code></td>
+<td>Makes <code>env create</code> check the Dev Hub's limits before it creates anything. See below. Not set by default, and then no check and no extra call happen</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nt">environments</span><span class="p">:</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span><span class="nt">ephemeral</span><span class="p">:</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">    </span><span class="nt">devhub</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">devhub</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">    </span><span class="nt">definition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">config/project-scratch-def.json</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">    </span><span class="nt">ttl_days</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">    </span><span class="nt">reserve</span><span class="p">:</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="w">      </span><span class="nt">api_requests</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.4</span>
+</code></pre></div>
+<p><code>reserve.api_requests</code> is how many of the hub's daily API requests must stay left. A value above <code>0</code> and below <code>1</code> is a share of the daily cap, rounded up, so <code>0.4</code> keeps 40 percent. A value of <code>1</code> or more is a whole number of requests. <code>0</code>, a negative number, a fraction above <code>1</code> such as <code>1.5</code>, and text are refused when the config loads. The check also needs one daily and one active scratch org left. See <a href="../cli/#glassops-env-create"><code>env create</code></a>.</p>
+<h3 id="test"><code>test</code></h3>
+<p>Settings for <a href="../cli/#glassops-test"><code>glassops test</code></a>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>level</code></td>
+<td>Map of tier to test level, with a <code>default</code> key. The <code>--level</code> flag overrides it</td>
+</tr>
+<tr>
+<td><code>coverage.org_min</code></td>
+<td>Minimum org-wide coverage, 0 to 100</td>
+</tr>
+<tr>
+<td><code>coverage.class_min</code></td>
+<td>Minimum coverage for each class the test run reports, 0 to 100</td>
+</tr>
+<tr>
+<td><code>coverage.class_scope</code></td>
+<td>Which classes no test touched count at 0%: <code>changed</code> (the default) or <code>all</code>. See <a href="../verify-and-coverage-settings/#testcoverageclass_scope">Verify, coverage and YAML settings</a></td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nt">test</span><span class="p">:</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">  </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> default</span><span class="p">:</span><span class="w"> </span><span class="nv">RunLocalTests</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">  </span><span class="nt">coverage</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> org_min</span><span class="p">:</span><span class="w"> </span><span class="nv">75</span><span class="p p-Indicator">,</span><span class="nt"> class_min</span><span class="p">:</span><span class="w"> </span><span class="nv">75</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<h3 id="check"><code>check</code></h3>
+<p>Scripts that <a href="../cli/#glassops-check"><code>glassops check</code></a> runs with <code>sh -c</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nt">check</span><span class="p">:</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="nt">scripts</span><span class="p">:</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">lint</span><span class="p p-Indicator">,</span><span class="nt"> run</span><span class="p">:</span><span class="w"> </span><span class="nv">npm run lint</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">unit</span><span class="p p-Indicator">,</span><span class="nt"> run</span><span class="p">:</span><span class="w"> </span><span class="nv">npm test</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<h3 id="analyze"><code>analyze</code></h3>
+<p>Settings for <a href="../cli/#glassops-analyze"><code>glassops analyze</code></a>. Nothing runs until <code>enabled</code> is <code>true</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td><code>true</code> turns <code>analyze</code> on. It also needs the <code>glassops-analyzer</code> image</td>
+</tr>
+<tr>
+<td><code>rule_selector</code></td>
+<td>Code Analyzer rules to run. The default is <code>Recommended</code></td>
+</tr>
+<tr>
+<td><code>config_file</code></td>
+<td>The Code Analyzer configuration file, relative to the project root, passed as <code>--config-file</code>. It must exist, or <code>analyze</code> exits 2 before the analyzer runs. Without it the analyzer loads <code>code-analyzer.yml</code> or <code>code-analyzer.yaml</code> from the project root when one is there</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>A list of files, folders or globs to scan, relative to the project root, each passed as <code>--target</code>. Without it the analyzer scans the whole project</td>
+</tr>
+<tr>
+<td><code>max_severity</code></td>
+<td>The default for <code>policy.rules.analyzer_max_severity</code>, 1 (critical) to 5. The policy value wins when both are set</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nt">analyze</span><span class="p">:</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="nt">rule_selector</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Recommended</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span><span class="nt">config_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">config/code-analyzer.yml</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="w">  </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">force-app</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="w">  </span><span class="nt">max_severity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
+</code></pre></div>
+<h3 id="tools"><code>tools</code></h3>
+<p>What <a href="../cli/#glassops-setup"><code>glassops setup</code></a> installs. <code>config_sha256</code> binds it, so a change to the list goes through review like any other change.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nt">tools</span><span class="p">:</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span><span class="nt">sf</span><span class="p">:</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">    </span><span class="nt">plugins</span><span class="p">:</span>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">      </span><span class="s">"@salesforce/plugin-flow"</span><span class="p p-Indicator">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2.0.1</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="w">      </span><span class="nt">sfdx-git-delta</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> version</span><span class="p">:</span><span class="w"> </span><span class="nv">6.1.0</span><span class="p p-Indicator">,</span><span class="nt"> unsigned</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="w"> </span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p>Each entry under <code>tools.sf.plugins</code> is an sf plugin's npm package name and one exact version. A range such as <code>^2.0.1</code> is refused. sf asks before it installs a plugin that is not digitally signed, and <code>setup</code> answers yes only for an entry with <code>unsigned: true</code>, so an unsigned plugin is refused unless the config allows it.</p>
+<p>An exec step that runs with a target, an op step and <code>glassops op</code> refuse before any login when a listed plugin is not installed at its version, with a hint to run <code>glassops setup</code>. <a href="../cli/#glassops-doctor"><code>glassops doctor</code></a> reports each plugin's installed version against the configured one. Plugins need provider <code>salesforce</code>.</p>
+<p>Every sf command GlassOps runs, and <code>setup</code>'s install, starts without <code>GLASSOPS_PERMIT_KEY</code>, <code>ACTIONS_ID_TOKEN_REQUEST_URL</code> and <code>ACTIONS_ID_TOKEN_REQUEST_TOKEN</code>, because a plugin's code can run on any sf command.</p>
+<p><code>setup</code> installs into sf's data directory. The <code>glassops</code> image sets <code>SF_DATA_DIR</code> for that. Outside the image, set <code>SF_DATA_DIR</code> too, because a step with a target runs sf with the session's own home directory, and sf would not find plugins installed under the job's home.</p>
+<h3 id="pipelines"><code>pipelines</code></h3>
+<p>Named lists of steps for <a href="../cli/#glassops-run"><code>glassops run</code></a>. Each step is a string (a glassops command line without the <code>glassops</code> prefix) or a map with <code>step</code>, optional <code>when</code> (<code>success</code>, <code>failure</code> or <code>always</code>) and, for the step <code>exec</code>, a <code>run</code> shell command, an optional <code>target</code> and, with a <code>target</code>, an optional <code>login</code>. A pipeline needs at least one step.</p>
+<p>An exec step with <code>target</code> runs its command logged in to that target, a name under <code>targets</code> or <code>environments</code>. See <a href="../cli/#glassops-run">exec steps with a target</a>. On any tier but <code>ephemeral</code> it needs a PERMIT from <code>gate --exec-command</code> that binds the command.</p>
+<p>An exec step may set <code>op: &lt;name&gt;</code> instead of <code>run</code>, <code>target</code> and <code>login</code>. It then takes its command, target and login from that <a href="#operations">operation</a>, so the gate binding and the step text cannot drift apart. A list <code>run</code> takes its values from the PERMIT. <code>op</code> cannot be combined with <code>run</code>, <code>target</code> or <code>login</code>, and the name must be declared under <code>operations</code>, which the config check enforces when the config loads. A step with <code>op</code> runs with an <a href="../permit-and-rules/#operations-permit">operations PERMIT</a>, from <code>gate --ops</code>. It reads <code>.glassops/permit.json</code> unless it sets <code>permit: &lt;path&gt;</code>, a path inside the project dir such as one <code>gate --ops --permit</code> wrote earlier in the pipeline. An absolute path or one that leaves the project dir is refused when the config loads, and <code>permit</code> is refused on any step without <code>op</code>.</p>
+<p>An exec step with <code>login</code> logs in with that <a href="#targets">named login</a> of the target instead of the target's own <code>auth</code>. <code>login</code> needs <code>target</code>, and the name must be one the target defines under <code>logins</code>, which the config check enforces when the config loads. A <code>login</code> on a step whose target is only under <code>environments</code>, or on a step that is not <code>exec</code>, is refused. The guard still runs, so the org must be the target's org Id, and the PERMIT check is the same as without <code>login</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nt">pipelines</span><span class="p">:</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">  </span><span class="nt">site</span><span class="p">:</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exec</span>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="w">      </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">node scripts/build-site.js</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="w">      </span><span class="nt">login</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">site-build</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">pipelines</span><span class="p">:</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span><span class="nt">pr</span><span class="p">:</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">plan</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">check</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exec</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="w">      </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">npm run build</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">report</span>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="w">      </span><span class="nt">when</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="w">  </span><span class="nt">deploy</span><span class="p">:</span>
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">plan --target prod</span>
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">validate --target prod</span>
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gate --target prod --exec-command "node scripts/api-check.js"</span>
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exec</span>
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a><span class="w">      </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">node scripts/api-check.js</span>
+<a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a><span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-16-16" name="__codelineno-16-16" href="#__codelineno-16-16"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deploy --target prod</span>
+</code></pre></div>
+<p>The default <code>pr</code> and <code>deploy</code> pipelines apply only when the project has no <code>glassops.yaml</code>. A file that has a <code>pipelines</code> key replaces them, and one without the key has no pipelines, so <code>glassops run pr</code> fails with an unknown pipeline. <code>glassops init</code> writes the defaults into the file. See <a href="../../guides/run-a-pipeline/">Run a pipeline</a>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.indexes", "navigation.tabs", "navigation.sections", "navigation.expand", "content.code.copy", "content.action.edit"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
