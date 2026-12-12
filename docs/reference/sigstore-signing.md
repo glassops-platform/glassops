@@ -82,7 +82,7 @@ Keyless signing writes to the public Rekor transparency log. Each signing record
 
 ## Read PERMITs
 
-A [read PERMIT](permit-and-rules.md#read-permit) is signed with Sigstore only. With `policy.permit.signing` set to anything else, `gate --read` exits 2 and writes no PERMIT, because an HMAC key held by a workflow that runs for pull requests would be a bigger exposure than the read it allows. `policy.reads.identity` and `policy.reads.issuer` name the workflow that signs read PERMITs when it differs from the deploy workflow, and `permit verify` pins that identity. This feature is not released yet.
+A [read PERMIT](permit-and-rules.md#read-permit) is signed with Sigstore only. With `policy.permit.signing` set to anything else, `gate --read` exits 2 and writes no PERMIT, because an HMAC key held by a workflow that runs for pull requests would be a bigger exposure than the read it allows. `policy.reads.identity` and `policy.reads.issuer` name the workflow that signs read PERMITs when it differs from the deploy workflow, and `permit verify` pins that identity.
 
 ## Doctor checks
 

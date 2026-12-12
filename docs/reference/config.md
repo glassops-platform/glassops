@@ -241,7 +241,7 @@ A param with `data: true` takes a path to a file whose bytes the PERMIT binds by
 
 ### Read operations and read-only logins
 
-A read operation runs under a [read PERMIT](permit-and-rules.md#read-permit). This feature is not released yet.
+A read operation runs under a [read PERMIT](permit-and-rules.md#read-permit).
 
 ```yaml
 targets:
