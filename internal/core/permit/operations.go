@@ -89,6 +89,29 @@ type ExpectOps struct {
 	// MaxTTL is the longest lifetime the PERMIT may have, which is policy.operations.ttl. Zero
 	// means config.MaxOpsTTL.
 	MaxTTL time.Duration
+	// Run is the run the check happens in, or nil outside a GitHub Actions run. Unless AnyRun is
+	// set, the PERMIT's run must be this one: a PERMIT bound to a run is refused in another run
+	// or outside one, and a PERMIT bound to none is refused inside one.
+	Run *Run
+	// AnyRun skips the run check, for a check made after the fact outside the run, such as
+	// permit verify on a laptop. An op step never sets it.
+	AnyRun bool
+}
+
+// CheckRun returns an ErrMismatch error unless got, the run a PERMIT records, is want, the run
+// the check happens in.
+func CheckRun(got, want *Run) error {
+	switch {
+	case got == nil && want == nil:
+		return nil
+	case got == nil:
+		return fmt.Errorf("%w: the permit is bound to no run, and this step runs in %s. Run gate --ops in this run", ErrMismatch, want)
+	case want == nil:
+		return fmt.Errorf("%w: the permit was made in %s, and this step runs outside a GitHub Actions run", ErrMismatch, got)
+	case *got != *want:
+		return fmt.Errorf("%w: the permit was made in %s, and this step runs in %s. Run gate --ops in this run", ErrMismatch, got, want)
+	}
+	return nil
 }
 
 // VerifyOperations checks p's signature with s and that p, an operations PERMIT, allows the
@@ -115,6 +138,14 @@ func VerifyOperations(p Permit, s Signer, want ExpectOps) error {
 	}
 	if p.PlanSHA256 != "" || p.ChangeSetSHA256 != "" {
 		return fmt.Errorf("%w: an operations permit binds no plan, and this one does", ErrMismatch)
+	}
+	if len(p.OpsPermits) > 0 {
+		return fmt.Errorf("%w: an operations permit lists no other permits, and this one does", ErrMismatch)
+	}
+	if !want.AnyRun {
+		if err := CheckRun(p.Run, want.Run); err != nil {
+			return err
+		}
 	}
 	for _, c := range []struct{ name, got, want string }{
 		{"commit", p.Commit, want.Commit},

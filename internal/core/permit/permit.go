@@ -119,8 +119,17 @@ type Permit struct {
 	ReadOnly *ReadOnly `json:"read_only,omitempty"`
 	// Reserve is the API requests left on the target when a read PERMIT was made. It is set
 	// only on a read PERMIT whose target or login has a reserve.
-	Reserve    *ReserveReading `json:"reserve,omitempty"`
-	Validation *Validation     `json:"validation,omitempty"`
+	Reserve *ReserveReading `json:"reserve,omitempty"`
+	// Run is the CI run an operations PERMIT was made in. gate --ops records it on GitHub
+	// Actions, and an op step refuses the PERMIT in any other run. The run attempt is not
+	// recorded, so re-running a failed job of the same run still uses it. A reader older than
+	// v1.6.0-rc.5 refuses a PERMIT that carries it.
+	Run *Run `json:"run,omitempty"`
+	// OpsPermits lists the operations PERMITs a deploy PERMIT was made with, from gate
+	// --ops-permit. Each was verified before this PERMIT was signed. A reader older than
+	// v1.6.0-rc.5 refuses a PERMIT that carries it.
+	OpsPermits []OpsPermitRef `json:"ops_permits,omitempty"`
+	Validation *Validation    `json:"validation,omitempty"`
 	// ValidateResult records the validate result gate read for this run, whatever it said, so
 	// the evidence shows which validation stood behind the decision. It is absent when gate
 	// read none. A reader older than v1.3 refuses a PERMIT that carries it.
@@ -141,6 +150,33 @@ type Target struct {
 	// guard observed the kind, and when Kind is unknown. A reader older than v1.5 refuses a
 	// PERMIT that carries it.
 	KindSource string `json:"kind_source,omitempty"`
+}
+
+// Run names one CI run.
+type Run struct {
+	// CI is the CI system, "github".
+	CI string `json:"ci"`
+	// Repository is the repository the run belongs to, as owner/name.
+	Repository string `json:"repository"`
+	// ID is the CI's run Id, GITHUB_RUN_ID on GitHub Actions.
+	ID string `json:"id"`
+}
+
+// String names the run for a message.
+func (r *Run) String() string {
+	if r == nil {
+		return "no run"
+	}
+	return fmt.Sprintf("%s run %s of %s", r.CI, r.ID, r.Repository)
+}
+
+// OpsPermitRef is one operations PERMIT a deploy PERMIT lists.
+type OpsPermitRef struct {
+	ID         string   `json:"id"`
+	Operations []string `json:"operations"`
+	// SHA256 is the SHA-256, in hex, of the operations PERMIT's canonical bytes, the bytes its
+	// signature covers.
+	SHA256 string `json:"sha256"`
 }
 
 // KindDeclared is the Target.KindSource of a kind gate read from the config, not the target.
@@ -230,6 +266,21 @@ type Expect struct {
 // emptied, as JSON with keys sorted at every level, no insignificant whitespace, and times in
 // UTC. The same PERMIT gives the same bytes however its fields or maps were built.
 func Canonical(p Permit) ([]byte, error) {
+	return canonical(p)
+}
+
+// Digest is the SHA-256, in hex, of p's canonical bytes, the bytes its signature covers. A
+// deploy PERMIT names each operations PERMIT it lists by it.
+func Digest(p Permit) (string, error) {
+	canon, err := Canonical(p)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(canon)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func canonical(p Permit) ([]byte, error) {
 	p.Signature.Value = ""
 	p.IssuedAt = p.IssuedAt.UTC()
 	p.ExpiresAt = p.ExpiresAt.UTC()

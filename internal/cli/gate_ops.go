@@ -388,6 +388,7 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		Operations:         names,
 		OperationParams:    opParams,
 		Login:              login,
+		Run:                currentRun(c),
 		Checks:             checks,
 	}
 	if p.ID == "" {
@@ -420,6 +421,9 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	res.Facts["gate.expires_at"] = p.ExpiresAt.Format(time.RFC3339)
 	res.Facts["gate.expires_at_window_end"] = capped
 	res.Facts["gate.expires_at_blackout_start"] = blackoutCapped
+	if p.Run != nil {
+		res.Facts["gate.run"] = p.Run.String()
+	}
 	res.Facts["gate.exec_commands_sha256"] = execSHAs
 	if pp := plainParams(opParams); pp != nil {
 		res.Facts["gate.operation_params"] = pp
@@ -621,6 +625,9 @@ func (app *App) permitVerifyOps(g *globals, o *permitVerifyOptions, res *run.Res
 	res.Facts["permit.kind"] = p.KindOf()
 	res.Facts["permit.operations"] = p.Operations
 	res.Facts["permit.expires_at"] = p.ExpiresAt.UTC()
+	if p.Run != nil {
+		res.Facts["permit.run"] = p.Run.String()
+	}
 	res.AddCheck("permit.kind", run.StatusPass, p.KindOf())
 
 	commit := c.Context().SHA
@@ -651,6 +658,10 @@ func (app *App) permitVerifyOps(g *globals, o *permitVerifyOptions, res *run.Res
 			OperationConfig: &op,
 			Now:             app.Now(),
 			MaxTTL:          proj.cfg.Policy.Operations.TTLDuration(),
+			// In a GitHub Actions run, say whether an op step of this run would take the PERMIT.
+			// Anywhere else the run is reported, not checked.
+			Run:    currentRun(c),
+			AnyRun: currentRun(c) == nil,
 		})
 		if err != nil {
 			if isPermitRefusal(err) {

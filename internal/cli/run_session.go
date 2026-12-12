@@ -323,7 +323,14 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 	if err != nil {
 		return fail("permit", err)
 	}
-	permitPath := filepath.Join(g.dir, ".glassops", "permit.json")
+	permitPath := s.PermitPath
+	switch {
+	case permitPath == "":
+		permitPath = filepath.Join(g.dir, ".glassops", "permit.json")
+	case !filepath.IsAbs(permitPath):
+		// A step's permit key is relative to the project dir.
+		permitPath = filepath.Join(g.dir, permitPath)
+	}
 	pm, err := permitFuncs.read(permitPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fail("permit", fmt.Errorf("read PERMIT: there is no PERMIT at %s. An operation never gates itself, so run gate --ops %s first", permitPath, s.Op))
@@ -358,6 +365,8 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 			OperationConfig: &op,
 			Now:             app.Now(),
 			MaxTTL:          proj.cfg.Policy.Operations.TTLDuration(),
+			// An op step always checks the run, so a PERMIT made in another run never runs here.
+			Run: currentRun(c),
 		})
 	}
 	if err != nil {

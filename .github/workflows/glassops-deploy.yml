@@ -203,6 +203,7 @@ jobs:
             .glassops/plan.json
             .glassops/permit.json
             .glassops/evidence/
+            .glassops/ops/
           if-no-files-found: warn
           # .glassops is a hidden folder, which upload-artifact leaves out unless told.
           include-hidden-files: true
