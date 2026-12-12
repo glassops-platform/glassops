@@ -314,9 +314,11 @@
               "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
             },
             "sign_wait": {
-              "description": "How long gate keeps trying when cosign sign-blob fails, as a Go duration up to 2h. Empty or 0 means one try. Applies to every gate that signs with sigstore.",
-              "type": "string",
-              "minLength": 1
+              "description": "How long gate keeps trying when cosign sign-blob fails, as a Go duration with a unit, such as 45m, up to 2h. 0 means one try. Applies to every gate that signs with sigstore.",
+              "anyOf": [
+                { "type": "string", "minLength": 1 },
+                { "const": 0 }
+              ]
             }
           }
         },

@@ -12,7 +12,7 @@ Beyond the schema, these rules are checked:
 - Every policy window names a time zone that exists, and its `from` and `to` differ.
 - Every blackout has valid dates and ends on or after its start date.
 - `policy.permit_ttl` is a duration from 5 minutes to 24 hours.
-- `policy.permit.sign_wait`, when set, is a duration from 0 to 2 hours.
+- `policy.permit.sign_wait`, when set, is `0` or a duration with a unit up to 2 hours.
 - A separation of duties approval sets `environment` or `label`, and a `label` needs `approvers`.
 - Every `environments.<name>.devhub` names a configured target.
 - No pipeline step is empty.

@@ -172,11 +172,12 @@ func TestSignPermitStopsBeforeExpiry(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error")
 	}
-	// The last try may come at 10m. 15s 30s 1m 2m 4m end at 7m45s, and a 5m gap would end at 12m45s.
-	if want := []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute}; fmt.Sprint(*gaps) != fmt.Sprint(want) {
+	// A try may start at 4m at the latest: 15m less the 5m margin and the 6m a try can take.
+	// 15s, 30s, 1m and 2m end at 3m45s, and a 4m gap would end at 7m45s.
+	if want := []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute}; fmt.Sprint(*gaps) != fmt.Sprint(want) {
 		t.Fatalf("gaps %v, want %v", *gaps, want)
 	}
-	if !strings.Contains(err.Error(), "within 5m0s of the PERMIT's expiry at 2026-12-14T10:15:00Z") {
+	if !strings.Contains(err.Error(), "a next try could end within 5m0s of the PERMIT's expiry at 2026-12-14T10:15:00Z") {
 		t.Fatalf("error %q", err)
 	}
 }
@@ -252,8 +253,11 @@ func TestSignPermitStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err := app.signPermit(ctx, res, p, nil, time.Hour)
-	if err == nil || !strings.Contains(err.Error(), "Stopped waiting to sign after 1 tries") || *calls != 1 {
+	if err == nil || !strings.Contains(err.Error(), "Gave up after 1 tries over 15s, because the run stopped: context canceled") || *calls != 1 {
 		t.Fatalf("err %v, calls %d", err, *calls)
+	}
+	if res.Facts["gate.sign_probe"] == nil || res.Facts["gate.sign_output"] == nil {
+		t.Fatalf("facts %v", res.Facts)
 	}
 }
 
@@ -329,6 +333,140 @@ func TestSignWaitConfigBounds(t *testing.T) {
 		got := strings.Join(config.Check(cfg), "\n")
 		if (tc.want == "") != !strings.Contains(got, "sign_wait") || (tc.want != "" && !strings.Contains(got, tc.want)) {
 			t.Fatalf("%s: %s", tc.v, got)
+		}
+	}
+}
+
+// slowSign makes gateSign take d on the clock for each call, failing the first fails calls,
+// then passing.
+func slowSign(t *testing.T, clock *fakeClock, fails int, d func(call int) time.Duration) *int {
+	t.Helper()
+	calls := new(int)
+	old := gateSign
+	t.Cleanup(func() { gateSign = old })
+	gateSign = func(p *permit.Permit, _ permit.Signer) error {
+		*calls++
+		clock.now = clock.now.Add(d(*calls))
+		if *calls <= fails {
+			return &permit.CosignError{Subcommand: "sign-blob", Message: "cosign sign-blob did not finish within 3m0s"}
+		}
+		p.Signature.Value = "signed"
+		return nil
+	}
+	return calls
+}
+
+// A try that passes but ran so long that the PERMIT has under 5 minutes left writes no PERMIT.
+func TestSignPermitLateSignatureIsRefused(t *testing.T) {
+	stubRekorProbe(t)
+	app, clock, res, p, _ := signWaitFixture(t, 30*time.Minute)
+	stubSleep(t, clock)
+	slowSign(t, clock, 1, func(call int) time.Duration {
+		if call == 2 {
+			return 26 * time.Minute
+		}
+		return 0
+	})
+	err := app.signPermit(context.Background(), res, p, nil, time.Hour)
+	if err == nil || !strings.Contains(err.Error(), "with only 3m45s left before the PERMIT's expiry") || !strings.Contains(err.Error(), "no PERMIT is written") {
+		t.Fatalf("err %v", err)
+	}
+	if res.Facts["gate.sign_lifetime_left"] != "3m45s" {
+		t.Fatalf("facts %v", res.Facts)
+	}
+}
+
+// Slow tries still stop in time: no try starts unless it could end 5 minutes before expiry.
+func TestSignPermitSlowTriesStopBeforeExpiry(t *testing.T) {
+	stubRekorProbe(t)
+	app, clock, res, p, _ := signWaitFixture(t, 30*time.Minute)
+	stubSleep(t, clock)
+	calls := slowSign(t, clock, 1000, func(int) time.Duration { return 6 * time.Minute })
+	err := app.signPermit(context.Background(), res, p, nil, 2*time.Hour)
+	// The latest start is 19m. Tries start at 0, 6m15s and 12m45s, and the next would be 19m45s.
+	if err == nil || *calls != 3 || !strings.Contains(err.Error(), "a next try could end within") {
+		t.Fatalf("err %v, calls %d", err, *calls)
+	}
+	if clock.now.After(p.ExpiresAt.Add(-signExpiryMargin)) {
+		t.Fatalf("the last try ended at %s, within the margin of %s", clock.now, p.ExpiresAt)
+	}
+}
+
+// sign_wait counts from the first try, so a slow first try uses up the wait.
+func TestSignPermitWaitCountsFromFirstTry(t *testing.T) {
+	stubRekorProbe(t)
+	app, clock, res, p, _ := signWaitFixture(t, 2*time.Hour)
+	gaps := stubSleep(t, clock)
+	calls := slowSign(t, clock, 1000, func(int) time.Duration { return 9*time.Minute + 50*time.Second })
+	err := app.signPermit(context.Background(), res, p, nil, 10*time.Minute)
+	if err == nil || *calls != 1 || len(*gaps) != 0 || !strings.Contains(err.Error(), "Gave up after 1 tries over 9m50s, because policy.permit.sign_wait 10m0s has gone by") {
+		t.Fatalf("err %v, calls %d, gaps %v", err, *calls, *gaps)
+	}
+}
+
+// A PERMIT too short lived to wait for gets one try, and the error says why.
+func TestSignPermitShortLifetimeTriesOnce(t *testing.T) {
+	stubRekorProbe(t)
+	calls := signFailsTimes(t, -1)
+	app, clock, res, p, _ := signWaitFixture(t, 10*time.Minute)
+	gaps := stubSleep(t, clock)
+	err := app.signPermit(context.Background(), res, p, nil, time.Hour)
+	if err == nil || *calls != 1 || len(*gaps) != 0 || !strings.Contains(err.Error(), "a next try could end within") {
+		t.Fatalf("err %v, calls %d, gaps %v", err, *calls, *gaps)
+	}
+}
+
+// A bundle GlassOps cannot read is not a cosign failure and is not tried again.
+func TestSignPermitUnreadableBundleNotRetried(t *testing.T) {
+	stubRekorProbe(t)
+	calls := new(int)
+	old := gateSign
+	t.Cleanup(func() { gateSign = old })
+	gateSign = func(*permit.Permit, permit.Signer) error {
+		*calls++
+		return errors.New("permit: sign: cosign sign-blob wrote a bundle GlassOps cannot read: synthetic")
+	}
+	app, clock, res, p, _ := signWaitFixture(t, 2*time.Hour)
+	stubSleep(t, clock)
+	if err := app.signPermit(context.Background(), res, p, nil, time.Hour); err == nil || *calls != 1 {
+		t.Fatalf("err %v, calls %d", err, *calls)
+	}
+}
+
+// The real gateSleep waits, and returns at once when the run is cancelled.
+func TestGateSleep(t *testing.T) {
+	if err := gateSleep(context.Background(), time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	begin := time.Now()
+	if err := gateSleep(ctx, time.Hour); !errors.Is(err, context.Canceled) || time.Since(begin) > time.Second {
+		t.Fatalf("err %v after %s", err, time.Since(begin))
+	}
+}
+
+// sign_wait loads from YAML as a quoted or bare 0, and a duration. A bare number other than 0
+// is refused by the schema.
+func TestSignWaitFromYAML(t *testing.T) {
+	for _, tc := range []struct {
+		v    string
+		want time.Duration
+		ok   bool
+	}{
+		{"0", 0, true},
+		{`"0"`, 0, true},
+		{"45m", 45 * time.Minute, true},
+		{"45", 0, false},
+		{"3h", 0, false},
+	} {
+		doc := "version: 1\nprovider: exec\nexec: {paths: [app]}\ntargets: {prod: {id: prod-1, tier: prod, branch: main}}\npolicy:\n  permit:\n    sign_wait: " + tc.v + "\n"
+		cfg, err := config.Parse([]byte(doc))
+		if tc.ok != (err == nil) {
+			t.Fatalf("%s: err %v", tc.v, err)
+		}
+		if err == nil && cfg.Policy.Permit.SignWaitDuration() != tc.want {
+			t.Fatalf("%s: got %s", tc.v, cfg.Policy.Permit.SignWaitDuration())
 		}
 	}
 }
