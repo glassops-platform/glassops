@@ -475,6 +475,25 @@ async function validateAdrIndex() {
             hasErrors = true;
         }
     }
+
+    // Each table row's Status must match the first word of the ADR file's own Status line.
+    // A row looks like: | [001](adr/001-x.md) | Title | Accepted | 2026-01-19 |
+    const rowRegex = /^\|\s*\[[^\]]+\]\(([^)#]+)[^)]*\)\s*\|[^|]*\|\s*([^|]*?)\s*\|/gm;
+    const fileStatusRegex = /^\s*\*\*Status:\*\*\s*([A-Za-z]+)/m;
+    while ((match = rowRegex.exec(indexContent)) !== null) {
+        const absPath = path.resolve(path.dirname(path.join(rootDir, adrIndexRelPath)), match[1].trim());
+        const relPath = path.relative(rootDir, absPath).replace(/\\/g, '/');
+        const indexStatus = match[2];
+        if (!fs.existsSync(absPath)) continue; // a missing file is reported by the link check
+        const fileStatus = fs.readFileSync(absPath, 'utf8').match(fileStatusRegex);
+        if (!fileStatus) {
+            console.error(`[ERROR] ADR has no **Status:** line: ${relPath}`);
+            hasErrors = true;
+        } else if (fileStatus[1].toLowerCase() !== indexStatus.toLowerCase()) {
+            console.error(`[ERROR] adr-index.md lists ${relPath} as "${indexStatus}" but the file says "${fileStatus[1]}"`);
+            hasErrors = true;
+        }
+    }
 }
 
 
