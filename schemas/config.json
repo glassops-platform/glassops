@@ -312,6 +312,13 @@
               "description": "The GitHub repository, as owner/name, a sigstore signature must come from. Defaults to GITHUB_REPOSITORY on GitHub Actions.",
               "type": "string",
               "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+            },
+            "sign_wait": {
+              "description": "How long gate keeps trying when cosign sign-blob fails, as a Go duration with a unit, such as 45m, up to 2h. 0 means one try. Applies to every gate that signs with sigstore.",
+              "anyOf": [
+                { "type": "string", "minLength": 1 },
+                { "const": 0 }
+              ]
             }
           }
         },

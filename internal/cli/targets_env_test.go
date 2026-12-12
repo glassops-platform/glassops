@@ -252,6 +252,61 @@ func TestFailedCreateFallsBackLikeAnUnsetTarget(t *testing.T) {
 	}
 }
 
+// A scratch environment whose env.json exists is configured. When its login fails, validate
+// stops with exit 2 and never reaches the shared fallback.
+func TestExistingEnvironmentLoginFailureDoesNotFallBack(t *testing.T) {
+	h, fp, logins := envTargetHarness(t)
+	if err := writeEnvState(envFileFor(h, "ephemeral"), EnvState{Schema: EnvSchema, Target: "ephemeral", DevHub: "devhub",
+		ID: "00D000000000002AAA", AuthFile: synthAuthFile(t), Ready: true}); err != nil {
+		t.Fatal(err)
+	}
+	fp.auth = func(tg providers.Target) error {
+		*logins = append(*logins, tg)
+		if tg.Name == "ephemeral" {
+			return errors.New("invalid_grant")
+		}
+		return nil
+	}
+	fp.validateFn = func(providers.Target, providers.ChangeSet, providers.ValidateOptions) (providers.ValidateResult, error) {
+		t.Fatal("validate ran after a failed login")
+		return providers.ValidateResult{}, nil
+	}
+	if code := h.exec("validate", "--target", "ephemeral", "--fallback-target", "qa"); code != exitcode.Error {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	if len(*logins) != 1 || (*logins)[0].Name != "ephemeral" {
+		t.Fatalf("logins %+v, the fallback must not be tried", *logins)
+	}
+	r := h.result(t, "validate")
+	if r.Status != run.StatusError || r.Facts["validate.fallback_used"] != false {
+		t.Fatalf("result %+v", r)
+	}
+	for _, want := range []string{"target ephemeral", "login failed", "fallback target qa is not used"} {
+		if !strings.Contains(h.out.String()+checkDetail(r, "target"), want) {
+			t.Errorf("output lacks %q:\n%s", want, h.out)
+		}
+	}
+	if !fp.allClosed() {
+		t.Error("a session was left open")
+	}
+}
+
+// Without --fallback-target, a failed login keeps the message it always had.
+func TestExistingEnvironmentLoginFailureWithoutFallbackIsUnchanged(t *testing.T) {
+	h, fp, _ := envTargetHarness(t)
+	if err := writeEnvState(envFileFor(h, "ephemeral"), EnvState{Schema: EnvSchema, Target: "ephemeral", DevHub: "devhub",
+		ID: "00D000000000002AAA", AuthFile: synthAuthFile(t), Ready: true}); err != nil {
+		t.Fatal(err)
+	}
+	fp.auth = func(providers.Target) error { return errors.New("invalid_grant") }
+	if code := h.exec("validate", "--target", "ephemeral"); code != exitcode.Error {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	if d := checkDetail(h.result(t, "validate"), "target"); strings.Contains(d, "is not used") || !strings.Contains(d, "login failed") {
+		t.Fatalf("detail %q", d)
+	}
+}
+
 func TestRememberProjectDirAndTargetSource(t *testing.T) {
 	h, _, _ := envTargetHarness(t)
 	if err := writeEnvState(envFileFor(h, "ephemeral"), EnvState{Schema: EnvSchema, Target: "ephemeral", DevHub: "devhub",

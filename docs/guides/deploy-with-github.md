@@ -206,7 +206,7 @@ On GitHub Actions the operations PERMIT records its run, and `op` refuses it in 
         permit: .glassops/ops/refresh-cache.json
 ```
 
-Signing still needs the transparency log to answer at the start of the run, so a wait and retry around the gate steps is worth adding. When signing fails, `gate.json` keeps what `cosign` printed in the `gate.sign_output` fact.
+Signing still needs the transparency log to answer at the start of the run. Set [`policy.permit.sign_wait`](../reference/sigstore-signing.md#waiting-for-the-log-to-come-back), such as `45m`, so each gate waits for the log to come back before it gives up. When signing fails, `gate.json` keeps what `cosign` printed in the `gate.sign_output` fact.
 
 ### Notes
 

@@ -57,7 +57,7 @@ var (
 	// ErrExpired means the PERMIT is past its expiry time.
 	ErrExpired = errors.New("permit: the permit has expired")
 	// ErrMismatch means the PERMIT is for a different target, commit, plan or config.
-	ErrMismatch = errors.New("permit: the permit does not match this deploy")
+	ErrMismatch = errors.New("permit: the permit does not match this step")
 	// ErrSignature means the signature is missing, uses another algorithm or does not verify.
 	ErrSignature = errors.New("permit: the permit signature is not valid")
 	// ErrUnreadable means a file exists but is not a PERMIT this version can read.

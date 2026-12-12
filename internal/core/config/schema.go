@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 	"gopkg.in/yaml.v3"
 
 	"github.com/glassops-platform/glassops/schemas"
@@ -21,6 +23,9 @@ var (
 	compiled    *jsonschema.Schema
 	compileErr  error
 )
+
+// englishPrinter renders the library's error kinds as English text.
+var englishPrinter = message.NewPrinter(language.English)
 
 func configSchema() (*jsonschema.Schema, error) {
 	compileOnce.Do(func() {
@@ -65,7 +70,7 @@ func schemaProblems(ve *jsonschema.ValidationError) []string {
 	walk = func(e *jsonschema.ValidationError) {
 		if len(e.Causes) == 0 {
 			loc := "/" + strings.Join(e.InstanceLocation, "/")
-			line := fmt.Sprintf("%s: %s", loc, e.ErrorKind)
+			line := fmt.Sprintf("%s: %s", loc, e.ErrorKind.LocalizedString(englishPrinter))
 			if !seen[line] {
 				seen[line] = true
 				out = append(out, line)
