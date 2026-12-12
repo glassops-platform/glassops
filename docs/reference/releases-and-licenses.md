@@ -70,6 +70,7 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | The event payload file (`GITHUB_EVENT_PATH`) mounted read only into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so `gate --read` can read the `workflow_run` and `gate --ops` the default branch | Unreleased |
 | The `gate.sign_output` fact, the masked end of `cosign`'s error output when Sigstore signing fails, and the `gate.sign_probe` fact, one read of the public Rekor log right after | Unreleased |
 | `run` in the [operations PERMIT](permit-and-rules.md#operations-permit) on GitHub Actions, refused by an operation step in another run, `glassops op --permit`, `permit` on an op step, and `gate --ops-permit` with `ops_permits` in the deploy PERMIT | Unreleased |
+| Behaviour change: `validate --fallback-target` falls back only when the target is not configured. A target that exists, such as a scratch environment with an `env.json`, and fails to log in now exits 2 and is not replaced by the fallback | Unreleased |
 
 ## Release tags
 
