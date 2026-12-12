@@ -162,7 +162,7 @@ Here deploys run in the GlassOps reusable workflow and operations run in the pro
 
 ### `operations`
 
-Named commands for a long lived target that are not part of a deploy, such as a heartbeat query or a cache refresh. Each is declared once, so `config_sha256` binds its command and the change that added it went through the repository's normal review. [`gate --ops`](cli.md#glassops-gate) issues the PERMIT for them, and an exec step names one with `op`. Names follow the same rule as every other name: lowercase letters, digits, `_` and `-`, starting with a letter.
+Named commands for a long lived target that are not part of a deploy, such as a heartbeat query or a cache refresh. Each is declared once, so `config_sha256` binds its command and the change that added it went through the repository's normal review. [`gate --ops`](cli.md#glassops-gate) issues the PERMIT for them, and an exec step names one with `op`. Names follow the same rule as every other name: lowercase letters, digits, `_` and `-`, starting with a letter. An operation runs on a Salesforce target. The exec provider can sign an operations PERMIT, but it cannot hand a session to an operation, so the step and `glassops op` refuse it.
 
 | Field | Required | Meaning |
 |---|---|---|

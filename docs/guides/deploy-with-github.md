@@ -147,7 +147,7 @@ One deploy runs at a time per environment. A queued deploy waits and is never ca
 
 ### Sign every PERMIT before production changes
 
-A run that deploys and then runs an [operation](../reference/config.md#operations), such as a cache refresh, needs two PERMITs. When the second is signed only after the deploy and signing fails, for example because the Sigstore transparency log is down, production has changed and the operation has not run. Sign both before the deploy instead. Then a run either holds every PERMIT before it changes anything, or it stops before the deploy.
+A run that deploys and then runs an [operation](../reference/config.md#operations), such as a cache refresh, needs two PERMITs. Operations run on a Salesforce target. The exec provider cannot hand a session to an operation, so `op` refuses it. When the second is signed only after the deploy and signing fails, for example because the Sigstore transparency log is down, production has changed and the operation has not run. Sign both before the deploy instead. Then a run either holds every PERMIT before it changes anything, or it stops before the deploy.
 
 1. Set `policy.operations.ttl` to at least `policy.permit_ttl` plus the time the deploy takes, such as `3h` with the default `permit_ttl` of `2h`. The operations PERMIT is signed before the deploy and used after it, and the deploy gate denies an operations PERMIT that expires before the deploy PERMIT.
 2. In the deploy pipeline, gate the operation first and write its PERMIT apart from the deploy PERMIT. Then give it to the deploy gate with `--ops-permit`:
@@ -165,15 +165,38 @@ A run that deploys and then runs an [operation](../reference/config.md#operation
        - gate --target prod --ops-permit .glassops/ops/refresh-cache.json
        - deploy --target prod
        - verify --target prod
-       - report
+       - step: report
+         when: always
    ```
 
    The deploy gate verifies the operations PERMIT and lists its Id in the deploy PERMIT's `ops_permits`. When the operations PERMIT is missing, does not verify or expires before the deploy PERMIT, the deploy PERMIT denies and the deploy never starts. Both gates write `.glassops/results/gate.json`, so the second replaces the first. The operations PERMIT keeps its own checks.
-3. Upload `.glassops/ops/` with the job's other files. `glassops-deploy.yml` already does. In the later job of the same run, download it and run the operation with that PERMIT:
+3. Upload `.glassops/ops/` with the job's other files. `glassops-deploy.yml` already does, in the artifact `glassops-deploy-evidence`. The artifact keeps the paths below `.glassops/`, so download it into `.glassops`. The later job of the same run checks out the same commit, because `op` checks the commit and the tree, and runs the operation with that PERMIT. It needs the key that verifies the PERMIT and the operation's login:
 
-   ```bash
-   glassops op refresh-cache --permit .glassops/ops/refresh-cache.json
+   ```yaml
+     refresh-cache:
+       needs: deploy
+       runs-on: ubuntu-latest
+       environment: glassops-deploy
+       steps:
+         - uses: actions/checkout@v7
+         - uses: actions/download-artifact@v8
+           with:
+             name: glassops-deploy-evidence
+             path: .glassops
+         - uses: glassops-platform/glassops@v1
+           with:
+             command: op refresh-cache --permit .glassops/ops/refresh-cache.json
+             env: |
+               GLASSOPS_PERMIT_KEY
+               SF_JWT_KEY
+               SF_CLIENT_ID
+           env:
+             GLASSOPS_PERMIT_KEY: ${{ secrets.GLASSOPS_PERMIT_KEY }}
+             SF_JWT_KEY: ${{ secrets.SF_JWT_KEY }}
+             SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
    ```
+
+   With Sigstore signing, drop `GLASSOPS_PERMIT_KEY`. An empty plan skips every step after `plan`, the operations gate included, so a run with nothing to deploy signs no operations PERMIT. To skip the operation then, give its step `if: hashFiles('.glassops/ops/refresh-cache.json') != ''`, or run the operation in the same pipeline as shown below.
 
 On GitHub Actions the operations PERMIT records its run, and `op` refuses it in any other run. A re-run of a failed job is the same run, so it uses the PERMIT the run already holds. An operation that runs in the same pipeline after the deploy names the file with `permit`, because `.glassops/permit.json` is the deploy PERMIT by then:
 

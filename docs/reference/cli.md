@@ -424,7 +424,7 @@ With `telemetry.otlp.endpoint` set, `run` sends the finished run to an OpenTelem
 
 ### `glassops op`
 
-Runs one operation that [`gate --ops`](#glassops-gate) has already allowed, the same way an [operation step](#glassops-run) in a pipeline does, for a job that runs a single operation without a pipeline.
+Runs one operation that [`gate --ops`](#glassops-gate) has already allowed, the same way an [operation step](#glassops-run) in a pipeline does, for a job that runs a single operation without a pipeline. It needs a provider that can hand a session to the operation, which today is Salesforce. With the exec provider it exits 2.
 
 ```bash
 glassops gate --ops publish-site --param site=Portfolio

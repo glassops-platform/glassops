@@ -38,7 +38,7 @@ func (gr *gateRun) linkOpsPermits(c ci.CI, paths []string, commit, configSHA str
 	for _, path := range paths {
 		p, err := permit.Read(path)
 		if err != nil {
-			return fail("operations PERMIT %s: %v. Run gate --ops for it before this gate", path, err)
+			return fail("operations PERMIT %s: %s. Run gate --ops for it before this gate", path, strings.TrimSuffix(err.Error(), "."))
 		}
 		if p.KindOf() != permit.KindOperations {
 			return fail("%s is a %s PERMIT, not an operations PERMIT", path, p.KindOf())
