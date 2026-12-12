@@ -4,9 +4,9 @@ This page describes how a GlassOps release is cut, which image tags exist, and h
 
 ## What is in which release
 
-v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0, v1.2.0, v1.4.0 and v1.5.0 are minor releases. There is no v1.3.0. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1, v1.2.0-rc.2, v1.3.0-rc.1, v1.4.0-rc.1, v1.5.0-rc.1 and v1.5.0-rc.2 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.5.0, except the rows marked unreleased. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.5.0 too. The rows for v1.3.0-rc.1 first reached a final release in v1.4.0.
+v1.0.0 is the first final release, v1.0.1 and v1.0.2 are patch releases, and v1.1.0, v1.2.0, v1.4.0, v1.5.0 and v1.6.0 are minor releases. There is no v1.3.0. The earlier tags v0.3.0, v0.4.0, v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.1.0-rc.1, v1.2.0-rc.1, v1.2.0-rc.2, v1.3.0-rc.1, v1.4.0-rc.1, v1.5.0-rc.1, v1.5.0-rc.2, v1.6.0-rc.1, v1.6.0-rc.2, v1.6.0-rc.3, v1.6.0-rc.4, v1.6.0-rc.5 and v1.6.0-rc.6 are prereleases, listed on the [releases page](https://github.com/glassops-platform/glassops/releases). This table says which tag first has each command or feature, so you can tell what an older pinned version lacks. Everything in it is in v1.6.0. v1.0.2 is a fix release on the 1.0 line, and what it first has is in v1.6.0 too. The rows for v1.3.0-rc.1 first reached a final release in v1.4.0.
 
-The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest minor release only. If you pin a 1.0 version, move to v1.5.0 or `@v1`.
+The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest minor release only. If you pin a 1.0 version, move to v1.6.0 or `@v1`.
 
 | Command or feature | First release |
 |---|---|
@@ -67,11 +67,11 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | `read_only.code` refusing a managed Apex class or Visualforce page whose source is hidden, listed or not | v1.6.0-rc.2 |
 | `gate --ops` logging in as the operations' named login instead of the target's default login, `login` in the [operations PERMIT](permit-and-rules.md#operations-permit), the `ops.login` fact, and operations with different logins refused at gate | v1.6.0-rc.3 |
 | [`analyze.config_file` and `analyze.target`](config.md#analyze), passed to the Code Analyzer as `--config-file` and `--target`, and `analyze` exiting 2 when an analyzer engine did not run | v1.6.0-rc.3 |
-| The event payload file (`GITHUB_EVENT_PATH`) mounted read only into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so `gate --read` can read the `workflow_run` and `gate --ops` the default branch | Unreleased |
-| The `gate.sign_output` fact, the masked end of `cosign`'s error output when Sigstore signing fails, and the `gate.sign_probe` fact, one read of the public Rekor log right after | Unreleased |
-| `run` in the [operations PERMIT](permit-and-rules.md#operations-permit) on GitHub Actions, refused by an operation step in another run, `glassops op --permit`, `permit` on an op step, and `gate --ops-permit` with `ops_permits` in the deploy PERMIT | Unreleased |
-| Behaviour change: `validate --fallback-target` falls back only when the target is not configured. A target that exists, such as a scratch environment with an `env.json`, and fails to log in now exits 2 and is not replaced by the fallback | Unreleased |
-| [`policy.permit.sign_wait`](sigstore-signing.md#waiting-for-the-log-to-come-back), which makes `gate` try again for up to that long when `cosign sign-blob` fails, and the `gate.sign_tries`, `gate.sign_failures` and `gate.sign_lifetime_left` facts | Unreleased |
+| The event payload file (`GITHUB_EVENT_PATH`) mounted read only into the container by the action, the reusable workflows and the workflow [`glassops init`](cli.md#glassops-init) writes, so `gate --read` can read the `workflow_run` and `gate --ops` the default branch | v1.6.0-rc.4 |
+| The `gate.sign_output` fact, the masked end of `cosign`'s error output when Sigstore signing fails, and the `gate.sign_probe` fact, one read of the public Rekor log right after | v1.6.0-rc.5 |
+| `run` in the [operations PERMIT](permit-and-rules.md#operations-permit) on GitHub Actions, refused by an operation step in another run, `glassops op --permit`, `permit` on an op step, and `gate --ops-permit` with `ops_permits` in the deploy PERMIT | v1.6.0-rc.5 |
+| Behaviour change: `validate --fallback-target` falls back only when the target is not configured. A target that exists, such as a scratch environment with an `env.json`, and fails to log in now exits 2 and is not replaced by the fallback | v1.6.0-rc.6 |
+| [`policy.permit.sign_wait`](sigstore-signing.md#waiting-for-the-log-to-come-back), which makes `gate` try again for up to that long when `cosign sign-blob` fails, and the `gate.sign_tries`, `gate.sign_failures` and `gate.sign_lifetime_left` facts | v1.6.0-rc.6 |
 
 ## Release tags
 

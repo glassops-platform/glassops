@@ -125,7 +125,7 @@ When the target's tier has deploy windows and the gate's clock is inside one, th
 
 A blackout shortens the PERMIT too. When a blackout that covers the target's tier has not ended by today (UTC), the PERMIT expires when it begins, at 00:00 UTC on its first day, if that is before the TTL and before any window end. A PERMIT issued before a blackout can never be valid inside it. An ephemeral target is not checked against blackouts, so its PERMIT is not shortened. `deploy` needs no separate blackout check, because the config is bound by hash and the expiry is checked at deploy.
 
-**`gate --ops`.** A mode of `gate` for production commands that are not a deploy, such as a heartbeat query or a cache refresh. `glassops gate --ops heartbeat,unfreeze-owner` issues one PERMIT, of kind `operations`, for the named operations. It needs no plan, and the PERMIT binds the SHA-256 of each operation's `run` text in `exec_commands_sha256`. The operations must be declared under `operations` in the `glassops.yaml` at the commit being run, and must all be on one target and run as one login: the same named `login`, or none, which is the target's default login. Operations on different targets or with different logins are exit 2 and write no PERMIT. `--target` is optional with `--ops`, and when given it must be that target. `--ops` cannot be combined with `--plan`, `--deploy-command` or `--exec-command`. It logs in to the target as the operations' login, the one `op` runs them as, and runs the [guard](#the-guard), unless `--no-connect` is set. The PERMIT records a named login in `login`, and the facts carry it as `ops.login`. Logging in as the operations' login is not released yet. Up to v1.6.0-rc.2, `gate --ops` logs in with the target's default login whatever login the operations name. Then:
+**`gate --ops`.** A mode of `gate` for production commands that are not a deploy, such as a heartbeat query or a cache refresh. `glassops gate --ops heartbeat,unfreeze-owner` issues one PERMIT, of kind `operations`, for the named operations. It needs no plan, and the PERMIT binds the SHA-256 of each operation's `run` text in `exec_commands_sha256`. The operations must be declared under `operations` in the `glassops.yaml` at the commit being run, and must all be on one target and run as one login: the same named `login`, or none, which is the target's default login. Operations on different targets or with different logins are exit 2 and write no PERMIT. `--target` is optional with `--ops`, and when given it must be that target. `--ops` cannot be combined with `--plan`, `--deploy-command` or `--exec-command`. It logs in to the target as the operations' login, the one `op` runs them as, and runs the [guard](#the-guard), unless `--no-connect` is set. The PERMIT records a named login in `login`, and the facts carry it as `ops.login`. Before v1.6.0-rc.3, `gate --ops` logged in with the target's default login whatever login the operations name. Then:
 
 1. The run must be on the default branch. On GitHub Actions the default branch is `repository.default_branch` in the event payload file (`GITHUB_EVENT_PATH`), which needs no API call. On GitLab it is `CI_DEFAULT_BRANCH`. Anywhere else, or when the CI reports none, it is `policy.operations.branch`, which defaults to `main`. A pull request, a tag or another branch is denied.
 2. Git `HEAD` must be the run's commit and no tracked file may be modified, the same tree check `deploy` makes. `glassops.yaml` must be committed.
@@ -148,7 +148,7 @@ Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then 
 
 Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` or `--ops` was given. When signing fails in `cosign`, `gate.sign_output` holds the end of what `cosign` wrote to its error output, up to 4 KB, with certificates, tokens and email addresses masked, and `gate.sign_probe` holds what one read of the public Rekor log saw right after (see [Sigstore signing](sigstore-signing.md#when-signing-fails)). With `policy.permit.sign_wait` set there are also `gate.sign_tries`, `gate.sign_failures` (one entry per failed try) and, when a later try passed, `gate.sign_lifetime_left`. With `--ops-permit` there is also `gate.ops_permits`, the Ids of the operations PERMITs the deploy PERMIT lists. With `--ops` there are also `gate.kind` (`operations`), `gate.operations`, `gate.run` when the PERMIT records a run, `ops.login` when the operations run as a named login, and, when any operation takes params, `gate.operation_params` (the values by operation and param). The facts document carries `permit.kind` (`deploy` or `operations`) and one `permit.params.<operation>.<param>` fact per value, which a [Rego rule](rego-rules.md) can read.
 
-**`gate --read`.** A mode of `gate` that issues a [read PERMIT](permit-and-rules.md#read-permit) for read-only operations, for a trusted workflow that checks a pull request against production. This feature is not released yet. `glassops gate --read site-export --pr 12 --pr-head <sha> --param reads=artifacts/reads.json` needs a Sigstore policy: with HMAC configured it exits 2 and writes no PERMIT. The operations must be declared with `read: true`, on one target and one login, and `--target` is optional. It cannot be combined with `--ops`, `--plan`, `--deploy-command` or `--exec-command`, and `--no-connect` and an `ephemeral` target are refused, because the proof needs the org.
+**`gate --read`.** A mode of `gate` that issues a [read PERMIT](permit-and-rules.md#read-permit) for read-only operations, for a trusted workflow that checks a pull request against production. `glassops gate --read site-export --pr 12 --pr-head <sha> --param reads=artifacts/reads.json` needs a Sigstore policy: with HMAC configured it exits 2 and writes no PERMIT. The operations must be declared with `read: true`, on one target and one login, and `--target` is optional. It cannot be combined with `--ops`, `--plan`, `--deploy-command` or `--exec-command`, and `--no-connect` and an `ephemeral` target are refused, because the proof needs the org.
 
 | Flag | Meaning |
 |---|---|
@@ -573,7 +573,7 @@ Results, step outputs, CI annotations and error messages never contain the org's
 | `0` | Pass |
 | `1` | A policy or check failed. The tool itself worked |
 | `2` | A tool or infrastructure error stopped the command, or the command line was invalid |
-| `3` | A read operation was not started because the API reserve was reached. This code is not released yet. A pipeline run ranks it as 2 |
+| `3` | A read operation was not started because the API reserve was reached. A pipeline run ranks it as 2 |
 
 A tool error is printed to stderr as `glassops: <message>` on one line. A line break inside the message is replaced, so output that a CI runner scans for commands cannot start a new line.
 
@@ -622,14 +622,14 @@ The current release is v1.0.0 on the [releases page](https://github.com/glassops
 
 | Route | What you get | What you need |
 |---|---|---|
-| Published image `ghcr.io/glassops-platform/glassops:v1`, or `1.5.0` for a fixed release | The release binary with Node 22, the Salesforce CLI and `sfdx-git-delta` | Docker |
+| Published image `ghcr.io/glassops-platform/glassops:v1`, or `1.6.0` for a fixed release | The release binary with Node 22, the Salesforce CLI and `sfdx-git-delta` | Docker |
 | `go build -o glassops ./cmd/glassops` | The current binary | Go 1.27.5 or later, and the host tools below |
 | `docker build -t glassops .` | The current binary in an image with the tools, plus `cosign` and `opa` | Docker. Add `docker build -f Dockerfile.analyzer -t glassops-analyzer .` for `analyze` |
 
 A built Linux binary also runs inside the published image. Mount it over the image's own:
 
 ```bash
-docker run --rm -v "$PWD:/work" -w /work -v "$PWD/glassops:/usr/local/bin/glassops"   ghcr.io/glassops-platform/glassops:1.5.0 doctor
+docker run --rm -v "$PWD:/work" -w /work -v "$PWD/glassops:/usr/local/bin/glassops"   ghcr.io/glassops-platform/glassops:1.6.0 doctor
 ```
 
 **Host prerequisites for `go build`.** `git` always. For a Salesforce project also the Salesforce CLI `sf` and its `sfdx-git-delta` plugin:
