@@ -374,8 +374,7 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 	for _, ch := range checks {
 		res.AddCheck(ch.Rule, ruleStatus(ch), ch.Detail)
 	}
-	if err := gateSign(&p, signer); err != nil {
-		recordSignOutput(ctx, res, err)
+	if err := app.signPermit(ctx, res, &p, signer, cfg.Policy.Permit.SignWaitDuration()); err != nil {
 		return stop("permit", fmt.Errorf("sign: %v", err))
 	}
 	if err := gateWrite(permitPath, p); err != nil {

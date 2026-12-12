@@ -48,9 +48,26 @@ policy:
 
 When `cosign sign-blob` fails, `gate` writes no PERMIT and exits 2. The `permit` check names the last line of `cosign`'s error output. The `gate.sign_output` fact in `gate.json` keeps the end of the whole error output, up to 4 KB, with PEM blocks, JSON Web Tokens, GitHub tokens, Salesforce login material and email addresses masked. A token of another shape is not recognised.
 
-`cosign` v2.5.3 tries the transparency log upload 4 times within about a second, with no wait between tries. When every try got an HTTP error reply from Rekor, the error ends at `giving up after 4 attempt(s)` and names no status and no reply. When a try could not connect, the network error follows, such as a refused connection or a DNS failure. `--verbose` adds nothing to either. So an outage of more than a second fails `gate`, and a wait and retry belongs around the `gate` step in the workflow.
+`cosign` v2.5.3 tries the transparency log upload 4 times within about a second, with no wait between tries. When every try got an HTTP error reply from Rekor, the error ends at `giving up after 4 attempt(s)` and names no status and no reply. When a try could not connect, the network error follows, such as a refused connection or a DNS failure. `--verbose` adds nothing to either. So an outage of more than a second fails `gate` unless `policy.permit.sign_wait` is set.
 
 Because `cosign` names no status, `gate` then makes one read-only `GET` to `https://rekor.sigstore.dev/api/v1/log`, the public log's info endpoint, with a 10 second limit and no credentials of its own. Like `cosign`, it goes through the job's proxy settings, such as `HTTPS_PROXY`. The `gate.sign_probe` fact records the `url`, the HTTP `status` (0 when no reply came), an `error` when no reply came, `elapsed_ms`, and the first 300 bytes of the `reply`, masked before it is cut. It shows whether the log was reachable from the job and what it answered. A read can succeed while writes fail, so it is a hint and not proof. There is no probe when signing failed for any other reason, such as the identity check after signing.
+
+#### Waiting for the log to come back
+
+Set `policy.permit.sign_wait` to make `gate` try again when `cosign sign-blob` fails or does not finish within its 3 minute limit:
+
+```yaml
+policy:
+  permit:
+    signing: sigstore
+    sign_wait: 45m
+```
+
+`gate` waits 15 seconds before the second try, and each wait after that is twice the last, up to 5 minutes. It stops at the first try that passes, when the next try would come after `sign_wait` has gone by, or when the next try would come within 5 minutes of the PERMIT's expiry. The PERMIT keeps the issue and expiry times `gate` gave it before the first try, so a PERMIT signed late has less time left, and its expiry never moves past a blackout start. Each failed try is logged as it happens, so the job's log shows the wait.
+
+A certificate for the wrong identity, or a bundle GlassOps cannot read, fails the same way on every try, so `gate` stops at once. `sign_wait` is empty by default, which means one try. It can be at most `2h`. It applies to deploy, operations and read PERMITs, and does nothing for HMAC, which signs without a network. Give the job a timeout longer than `sign_wait` plus the rest of the run.
+
+With `sign_wait` set, `gate.json` has `gate.sign_tries`, the number of tries, and `gate.sign_failures`, one entry per failed try with `try`, `at`, `error` and the `probe` of the Rekor log made after it. When a later try passes, `gate.sign_lifetime_left` says how long the PERMIT has left. When every try fails, `gate.sign_output` and `gate.sign_probe` hold the last failure, and the `permit` check says how many tries were made and why the wait stopped.
 
 A missing `cosign` or a missing repository is a tool error (exit 2). A signature that does not verify is a failed check in `permit verify` (exit 1) and a refusal (exit 2) in `deploy`, the same as for HMAC. A signature that is not valid base64 or not a cosign bundle is refused before `cosign` runs. Everything else the PERMIT binds is checked as before: target, commit, plan, config, change set, expiry, lifetime and the clean tree rule.
 
