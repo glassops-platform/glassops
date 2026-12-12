@@ -12,6 +12,7 @@ Beyond the schema, these rules are checked:
 - Every policy window names a time zone that exists, and its `from` and `to` differ.
 - Every blackout has valid dates and ends on or after its start date.
 - `policy.permit_ttl` is a duration from 5 minutes to 24 hours.
+- `policy.permit.sign_wait`, when set, is `0` or a duration with a unit up to 2 hours.
 - A separation of duties approval sets `environment` or `label`, and a `label` needs `approvers`.
 - Every `environments.<name>.devhub` names a configured target.
 - No pipeline step is empty.
@@ -110,7 +111,7 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `blackouts` | Date ranges (`from`, `to`, optional `tiers` and `reason`) when no deploy is allowed |
 | `rules` | `coverage_min`, `analyzer_max_severity`, `separation_of_duties`, `destructive_needs_label`, `validate_passed` (default `{ tiers: [prod] }`, `{ tiers: [] }` to switch it off) |
 | `permit_ttl` | How long a PERMIT stays valid, from `5m` to `24h`. The default is `2h` |
-| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md). Operations PERMITs share its `identity`, `issuer` and `repository` |
+| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. `sign_wait`, a duration up to `2h`, makes `gate` try again when `cosign sign-blob` fails, see [When signing fails](sigstore-signing.md#when-signing-fails). See [Sigstore signing](sigstore-signing.md). Operations PERMITs share its `identity`, `issuer`, `repository` and `sign_wait` |
 | `operations` | Settings for [operations PERMITs](#policyoperations) |
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
 | `actors` | Accepted by the schema. No command reads it yet |

@@ -348,6 +348,25 @@ type PermitSigning struct {
 	// identity, so verifying pins the repository too. It defaults to GITHUB_REPOSITORY on
 	// GitHub Actions and is required anywhere else.
 	Repository string `yaml:"repository,omitempty" json:"repository,omitempty"`
+	// SignWait is how long gate keeps trying after cosign sign-blob fails, as a Go duration
+	// such as "45m". Empty or 0 means one try. Use SignWaitDuration to read it.
+	SignWait string `yaml:"sign_wait,omitempty" json:"sign_wait,omitempty"`
+}
+
+// MaxSignWait is the longest policy.permit.sign_wait Check accepts.
+const MaxSignWait = 2 * time.Hour
+
+// SignWaitDuration returns SignWait, or 0 when it is empty or not a duration. Check rejects
+// an unparsable value, so a loaded config never has one.
+func (p PermitSigning) SignWaitDuration() time.Duration {
+	if p.SignWait == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(p.SignWait)
+	if err != nil || d < 0 {
+		return 0
+	}
+	return d
 }
 
 // Method returns Signing, or SigningHMAC when it is not set.

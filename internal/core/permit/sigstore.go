@@ -40,6 +40,10 @@ const (
 // verifying may refresh the Sigstore trust root.
 const cosignTimeout = 3 * time.Minute
 
+// SignTryLimit is the longest one Sigstore sign can take: cosign sign-blob, then the
+// verify-blob check of the new signature, each bounded by its own cosign timeout.
+const SignTryLimit = 2 * cosignTimeout
+
 // Errors the sigstore signer returns before it runs cosign. Callers tell them apart with
 // errors.Is. Each one stops gate before a PERMIT is written.
 var (
