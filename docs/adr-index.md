@@ -23,19 +23,19 @@ Architecture Decision Records (ADRs) capture important architectural decisions a
 
 **Platform-level decisions affecting the entire GlassOps ecosystem**
 
-| ADR                                                  | Title                              | Status   | Date       |
-| ---------------------------------------------------- | ---------------------------------- | -------- | ---------- |
-| [001](adr/001-system-api-primitive.md)               | System API Primitive               | Accepted | 2026-01-19 |
-| [002](adr/002-github-execution-authority.md)         | GitHub Execution Authority         | Accepted | 2026-01-19 |
-| [003](adr/003-additive-governance.md)                | Additive Governance                | Accepted | 2026-01-19 |
-| [004](adr/004-schema-contract-config.md)             | Schema Contract Config             | Accepted | 2026-01-19 |
-| [005](adr/005-control-plane-architecture.md)         | Control Plane Architecture         | Accepted | 2026-01-19 |
-| [006](adr/006-documentation-as-governed-artifact.md) | Documentation as Governed Artifact | Proposed | 2026-01-24 |
-| [007](adr/007-protocol-supremacy-enforcement.md)     | Protocol Supremacy Enforcement     | Accepted | 2026-01-24 |
-| [008](adr/008-federated-documentation-structure.md)  | Federated Documentation Structure  | Accepted | 2026-01-24 |
-| [009](adr/009-8-10-vs-10-10-bridge-strategy.md)      | The 8/10 vs 10/10 Bridge Strategy  | Accepted | 2026-01-24 |
-| [010](adr/010-identity-contract.md)                  | Identity Contract                  | Accepted | 2026-01-24 |
-| [011](adr/011-monorepo-strategy.md)                  | Monorepo Strategy                  | Accepted | 2026-01-24 |
+| ADR                                                  | Title                              | Status     | Date       |
+| ---------------------------------------------------- | ---------------------------------- | ---------- | ---------- |
+| [001](adr/001-system-api-primitive.md)               | System API Primitive               | Superseded | 2026-01-19 |
+| [002](adr/002-github-execution-authority.md)         | GitHub Execution Authority         | Accepted   | 2026-01-19 |
+| [003](adr/003-additive-governance.md)                | Additive Governance                | Accepted   | 2026-01-19 |
+| [004](adr/004-schema-contract-config.md)             | Schema Contract Config             | Deferred   | 2026-01-19 |
+| [005](adr/005-control-plane-architecture.md)         | Control Plane Architecture         | Deferred   | 2026-01-19 |
+| [006](adr/006-documentation-as-governed-artifact.md) | Documentation as Governed Artifact | Proposed   | 2026-01-24 |
+| [007](adr/007-protocol-supremacy-enforcement.md)     | Protocol Supremacy Enforcement     | Accepted   | 2026-01-24 |
+| [008](adr/008-federated-documentation-structure.md)  | Federated Documentation Structure  | Accepted   | 2026-01-24 |
+| [009](adr/009-8-10-vs-10-10-bridge-strategy.md)      | The 8/10 vs 10/10 Bridge Strategy  | Accepted   | 2026-01-24 |
+| [010](adr/010-identity-contract.md)                  | Identity Contract                  | Proposed   | 2026-01-24 |
+| [011](adr/011-monorepo-strategy.md)                  | Monorepo Strategy                  | Accepted   | 2026-01-24 |
 
 ---
 
