@@ -72,6 +72,7 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | `run` in the [operations PERMIT](permit-and-rules.md#operations-permit) on GitHub Actions, refused by an operation step in another run, `glassops op --permit`, `permit` on an op step, and `gate --ops-permit` with `ops_permits` in the deploy PERMIT | Unreleased |
 | Behaviour change: `validate --fallback-target` falls back only when the target is not configured. A target that exists, such as a scratch environment with an `env.json`, and fails to log in now exits 2 and is not replaced by the fallback | Unreleased |
 | [`policy.permit.sign_wait`](sigstore-signing.md#waiting-for-the-log-to-come-back), which makes `gate` try again for up to that long when `cosign sign-blob` fails, and the `gate.sign_tries`, `gate.sign_failures` and `gate.sign_lifetime_left` facts | Unreleased |
+| Behaviour change: `gate` reads `results/analyze.json`, `test.json` and `check.json` as well as plan and validate, so `analyzer_max_severity` and the org-wide `coverage_min.org` check now deny on what `glassops analyze` and `glassops test` found. Up to v1.6.0-rc.6 both were always skipped | Unreleased |
 
 ## Release tags
 
