@@ -303,6 +303,7 @@ Configured as `policy.rules.coverage_min`, a whole number from 0 to 100.
 - Otherwise it checks each changed Apex class against the per class coverage facts from the validate result. A class below the minimum fails. A class with no coverage fact fails too, unless it is a test class. Salesforce reports no coverage for test classes. `plan` reads each changed class file and records the ones annotated `@IsTest` (any case, with or without arguments) in the fact `salesforce.apex_test_classes`. Those are treated as test classes whatever their names, and the detail says how many and why. A `@IsTest` method inside a normal class does not make the class a test class. An Apex `interface` or `enum` has no executable lines, so Salesforce lists no coverage for it. `plan` also records the changed classes whose top level type is an `interface` or `enum` in the fact `salesforce.apex_nonexecutable_types`. Those are not measured, and the detail gives their count. An abstract class is a class and is still measured, and so is a class that implements an interface or holds an inner interface. A type in that fact that does have a coverage entry is still held to the minimum. A plan file written before these facts existed has neither, and then a name ending in `Test` or `_Test` marks a test class and an interface with no coverage fails as before.
 - `skipped` when the change set has no Apex class with coverage to measure, such as a change with no Apex or only test classes. A rule that measured nothing never reads as a pass.
 - `pass` when every measured class is at or above the minimum.
+- With `test.coverage.org_min` also set, `gate` adds the check `coverage_min.org` when `results/test.json` holds `test.org_coverage` from tests run against the gate's target. It fails when the org-wide figure is below `org_min`. Up to v1.6.0-rc.6 `gate` did not read `test.json`, so this check never ran.
 
 ### `validate_passed`
 
@@ -353,7 +354,7 @@ The PERMIT's `separation_of_duties` block records the result. Its `mode` is `enf
 Configured as `policy.rules.analyzer_max_severity`, a whole number from 1 to 5, where 1 is the worst.
 
 - `skipped` when it is not set.
-- `skipped` when there are no analyze facts, because the analyzer did not run. This is the one place a missing fact does not fail: a limit with no analysis behind it is not enforced until analysis exists.
+- `skipped` when there are no analyze facts, because `glassops analyze` did not run. `gate` reads them from `results/analyze.json`. Up to v1.6.0-rc.6 it did not read that file, so the rule was always skipped. This is the one place a missing fact does not fail: a limit with no analysis behind it is not enforced until analysis exists.
 - `fail` when the facts show any violations at the configured severity or worse.
 - `pass` otherwise.
 
