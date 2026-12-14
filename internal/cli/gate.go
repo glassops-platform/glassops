@@ -481,13 +481,26 @@ func newPermitID() string {
 	return hex.EncodeToString(b)
 }
 
-// resultFacts merges the facts from results/plan.json and results/validate.json when they
-// exist. It returns the validation the PERMIT binds to, or nil, and the validation.bound check
-// that says which and why. A result that exists but cannot be read is an evidence failure.
+// stepResults are the step results gate reads facts from, in order. plan and validate may
+// carry the provider's facts too. analyze, test and check carry only their own prefix, so a
+// later file cannot change a provider fact validate recorded.
+var stepResults = []string{"plan", "validate", "analyze", "test", "check"}
+
+// resultFacts merges the facts from the results of plan, validate, analyze, test and check
+// when they exist. It returns the validation the PERMIT binds to, or nil, and the
+// validation.bound check that says which and why. A result that exists but cannot be read is
+// an evidence failure. A test result for another target is not read, and gate records it in
+// gate.ignored_results.
 func (r *gateRun) resultFacts(g *globals, t providers.Target, cs providers.ChangeSet) (*permit.Validation, policy.Result) {
 	bound := policy.Result{Rule: "validation.bound", Outcome: policy.Skipped, Detail: "no validate result, so deploy runs a full deploy"}
 	var validated *permit.Validation
-	for _, step := range []string{"plan", "validate"} {
+	var ignored []string
+	defer func() {
+		if len(ignored) > 0 {
+			r.doc.Set("gate.ignored_results", ignored)
+		}
+	}()
+	for _, step := range stepResults {
 		rr, ok, err := readResult(filepath.Join(g.results(), step+".json"))
 		if err != nil {
 			r.evidenceFail("results."+step, err.Error())
@@ -501,7 +514,16 @@ func (r *gateRun) resultFacts(g *globals, t providers.Target, cs providers.Chang
 		}
 		// Only the allowlisted step and provider facts are copied. The result files are not
 		// signed, so a ci., target. or change. fact in one would speak for gate.
-		r.doc.MergeOnly(facts.ResultPrefixes(r.proj.provider.Name()), rr.Facts)
+		prefixes := facts.ResultPrefixes(r.proj.provider.Name())
+		if step != "plan" && step != "validate" {
+			// Coverage measured in another org says nothing about this target.
+			if step == "test" && rr.Target != "" && rr.Target != t.Name {
+				ignored = append(ignored, fmt.Sprintf("test: the result is for target %s, not %s", rr.Target, t.Name))
+				continue
+			}
+			prefixes = []string{step + "."}
+		}
+		r.doc.MergeOnly(prefixes, rr.Facts)
 		if step == "validate" {
 			r.validate = &rr
 			validated, bound = r.validation(rr, t, cs)

@@ -109,6 +109,8 @@ A target counts as not configured when it is missing from `glassops.yaml` or whe
 
 Reads the change set, the earlier results in the results directory and the CI context. It builds the facts for one target, runs the policy rules over them, and writes a signed PERMIT to `.glassops/permit.json`. It writes the PERMIT whether the answer is allow or deny, and it deletes any PERMIT already at that path first, so an old allow never survives a failed run. Unless `--no-connect` is set, it logs in to the target and runs the [guard](#the-guard). The rules, the PERMIT and the evidence `gate` reads are described in [PERMIT and rules](permit-and-rules.md).
 
+**Earlier results.** `gate` reads `plan.json`, `validate.json`, `analyze.json`, `test.json` and `check.json` from the results directory when they exist. From `analyze.json`, `test.json` and `check.json` it copies only that step's own facts, such as `analyze.sev1` or `test.org_coverage`, so they cannot change a fact that `plan` or `validate` recorded. It reads `test.json` only when the tests ran against the gate's target, because coverage from another org says nothing about this one, and records a skipped file in the fact `gate.ignored_results`. A result file that exists but cannot be read denies the PERMIT. Up to v1.6.0-rc.6, `gate` read only `plan.json` and `validate.json`, so `analyzer_max_severity` was always skipped after `glassops analyze`, and the org-wide coverage check never ran.
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `--target` | | Target name from `glassops.yaml`. Required unless `--ops` is given |
