@@ -27,6 +27,7 @@ const (
 	CheckVerifyTests     = "verify.tests"
 	CheckVerifyFlows     = "verify.flows"
 	CheckVerifyForeign   = "verify.foreign_deploys"
+	CheckVerifyAgents    = "verify.agents"
 )
 
 // fullDeployIDPattern is a whole deploy Id, 15 or 18 characters with the 0Af key prefix. An
@@ -215,7 +216,19 @@ func (p *Provider) Verify(ctx context.Context, s providers.Session, req provider
 	v.res.Facts["verify.deploy_status"] = dr.Status
 	v.statusCheck(dr, rep)
 	v.checkOnlyCheck(dr)
-	v.membersCheck(dr, rep, pkg, destructive)
+	deployed := pkg
+	if len(req.Plan.Agents) > 0 {
+		copies, err := readManifest(filepath.Join(dir, filepath.FromSlash(req.Plan.Dir), filepath.FromSlash(planAgentsManifest)))
+		if err != nil {
+			return providers.VerifyResult{}, fmt.Errorf("salesforce: %w", err)
+		}
+		deployed = manifest{Version: pkg.Version}
+		deployed.add(pkg.Types)
+		// The agent tests are not in this deploy. They go in a deploy of their own, which
+		// verify.agents checks.
+		deployed.add(copies.without(func(typ, _ string) bool { return typ == typeAgentTest }).Types)
+	}
+	v.membersCheck(dr, rep, deployed, destructive)
 	v.testsCheck(dr, req.Deploy, hasApex(pkg, destructive))
 
 	started := req.Deploy.Started
@@ -227,6 +240,9 @@ func (p *Provider) Verify(ctx context.Context, s providers.Session, req provider
 		return providers.VerifyResult{}, err
 	}
 	if err := p.foreignCheck(ctx, sess, v, req, dr); err != nil {
+		return providers.VerifyResult{}, err
+	}
+	if err := p.agentsCheck(ctx, sess, dir, v, req.Plan.Agents, req.Deploy.AgentTestDeploys); err != nil {
 		return providers.VerifyResult{}, err
 	}
 
@@ -783,7 +799,7 @@ func (p *Provider) foreignCheck(ctx context.Context, sess *session, v *verifyRun
 	foreign := []map[string]any{}
 	var ids []string
 	for _, r := range rows {
-		if sameID(r.ID, ours.ID) || (r.CheckOnly != nil && *r.CheckOnly) {
+		if sameID(r.ID, ours.ID) || (r.CheckOnly != nil && *r.CheckOnly) || isAgentTestDeploy(r.ID, req.Deploy.AgentTestDeploys) {
 			continue
 		}
 		// A row with no readable CreatedDate is counted, so a shape change cannot hide one.
@@ -842,4 +858,15 @@ func listSome(xs []string) string {
 		return strings.Join(xs, ", ")
 	}
 	return strings.Join(xs[:most], ", ") + fmt.Sprintf(" and %d more", len(xs)-most)
+}
+
+// isAgentTestDeploy reports whether id is the deploy of one agent's tests, which deploy ran
+// itself after the main deploy and so is not foreign.
+func isAgentTestDeploy(id string, testDeploys map[string]string) bool {
+	for _, t := range testDeploys {
+		if sameID(id, t) {
+			return true
+		}
+	}
+	return false
 }

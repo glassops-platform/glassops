@@ -99,10 +99,17 @@ func (app *App) validate(ctx context.Context, g *globals, o *validateOptions) er
 		}
 	}
 
+	// The plan's agent versions hold only on the target plan read them from.
+	users, err := app.agentUsers(proj.cfg, used.Name, cs)
+	if err != nil {
+		res.AddCheck(checkAgentsTarget, run.StatusError, err.Error())
+		return app.finish(res, c, g)
+	}
 	level := testLevelFor(proj.cfg.Salesforce.TestLevel, used.Tier)
 	out, err := proj.provider.Validate(ctx, sess, cs, providers.ValidateOptions{
-		Dir:       g.dir,
-		TestLevel: level,
+		Dir:        g.dir,
+		TestLevel:  level,
+		AgentUsers: users,
 	})
 	if err != nil {
 		res.AddCheck("validate", run.StatusError, err.Error())

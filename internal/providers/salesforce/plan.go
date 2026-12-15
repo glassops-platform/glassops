@@ -188,7 +188,8 @@ func packageDirectories(dir string) ([]string, error) {
 }
 
 type manifest struct {
-	Types []manifestType `xml:"types"`
+	Types   []manifestType `xml:"types"`
+	Version string         `xml:"version"`
 }
 
 type manifestType struct {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -39,6 +40,18 @@ func (p *Provider) nativeValidate(ctx context.Context, s providers.Session, cs p
 	}
 	for _, d := range cs.Destructive {
 		args = append(args, "--post-destructive-changes", filepath.Join(dir, filepath.FromSlash(d)))
+	}
+	if len(cs.Agents) > 0 {
+		md, root, err := p.agentMetadataDir(ctx, sess, dir, cs, opts.AgentUsers)
+		if err != nil {
+			return providers.ValidateResult{}, err
+		}
+		defer os.RemoveAll(root)
+		args = []string{"project", "deploy", "validate",
+			"--metadata-dir", md,
+			"--target-org", sess.alias,
+			"--wait", validateWaitMinutes,
+		}
 	}
 	if opts.TestLevel != "" {
 		args = append(args, "--test-level", opts.TestLevel)

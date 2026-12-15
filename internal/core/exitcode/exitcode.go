@@ -12,10 +12,15 @@ const (
 	// API requests left are below the reserve the config sets. Nothing ran and nothing
 	// failed, so a workflow can fall back to stored data on this code alone.
 	Reserve = 3
+	// AgentInactive means deploy switched an agent to a new version, the switch failed, and no
+	// version of the agent is active, because the earlier version could not be made active
+	// again either. A person must act, so it outranks every other code.
+	AgentInactive = 6
 )
 
 // severity orders the codes. Reserve is a refusal to start, so it ranks above Fail and below
-// Error: a run that both errored and hit the reserve still exits with Error.
+// Error: a run that both errored and hit the reserve still exits with Error. AgentInactive
+// ranks above Error.
 func severity(code int) int {
 	switch code {
 	case OK:
@@ -24,13 +29,15 @@ func severity(code int) int {
 		return 1
 	case Reserve:
 		return 2
+	case AgentInactive:
+		return 4
 	default:
 		return 3
 	}
 }
 
-// Worst returns the most severe of the given codes: Error over Reserve over Fail over OK. A
-// code this package does not define counts as Error.
+// Worst returns the most severe of the given codes: AgentInactive over Error over Reserve over
+// Fail over OK. A code this package does not define counts as Error.
 func Worst(codes ...int) int {
 	worst := OK
 	for _, c := range codes {

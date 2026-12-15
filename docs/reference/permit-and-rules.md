@@ -18,7 +18,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `commit` | The commit the CI reported |
 | `plan_sha256` | The hash of the plan files |
 | `config_sha256` | The hash of `glassops.yaml` |
-| `change_set_sha256` | The hash of `plan_sha256` and the change set fields that say how the plan files are used: `provider`, `dir`, `manifest`, the `destructive` list in order, `empty` and `full` |
+| `change_set_sha256` | The hash of `plan_sha256` and the change set fields that say how the plan files are used: `provider`, `dir`, `manifest`, the `destructive` list in order, `empty` and `full`, and `agents` when the plan releases any |
 | `deploy_command_sha256` | Provider exec only, when `gate` ran with `--deploy-command`. The SHA-256 of the command as a JSON array of strings. The command text is never stored |
 | `exec_commands_sha256` | Only when `gate` ran with `--exec-command` or `--ops`. The sorted SHA-256 of each exec step command that may run logged in to the target. A run text is hashed as a one element JSON array of strings. An operation whose `run` is a list is hashed as `argv:v1`, a newline, then the argument list its values make as a JSON array, so the two kinds of digest can never be equal. The text is never stored |
 | `operations` | Only for an operations PERMIT. The sorted names of the operations it was issued for. It is evidence, and the signature covers it. The command hashes above are what bind |
@@ -29,6 +29,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `reserve` | Only for a read PERMIT on a target or login with a reserve. The daily API requests `remaining`, the `max`, and the `floor` that had to stay left |
 | `validation` | Optional. The deploy Id of a passed check-only validation, its test level and `passed` |
 | `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
+| `agents` | Optional. The agents the plan releases as a new version, copied from the plan: `bot`, `target`, `from_version`, `to_version`, `release`, `user_sha256`, `dir` and `tests`. `deploy` switches only these. The change set hash covers them too. `user_sha256` is a plain SHA-256 of the agent user's username, so it confirms a guessed username. A reader older than v1.7 refuses a PERMIT that carries it. See [Release an agent as a new version](../guides/release-an-agent.md) |
 | `separation_of_duties` | How the separation of duties rule was met. See below |
 | `checks` | Every rule result, each with its rule name, outcome and detail |
 | `signature` | The algorithm, the key id and the signature value |
@@ -61,7 +62,7 @@ The signature covers the whole PERMIT, with the signature value left out: keys s
 
 Two things stop it before a PERMIT is written, and both exit 2: `GLASSOPS_PERMIT_KEY` is missing or unusable, and the plan file or the target cannot be found. Everything after that still produces a signed PERMIT.
 
-The checks in the PERMIT come in this order: the `guard` check, the `validation.bound` check, the rule results, then any `evidence.*` failures. The guard is the org Id and tier check described in the [CLI reference](cli.md#the-guard). With `--no-connect` it does not run, the PERMIT records the configured Id and the kind the tier requires, and the `guard` check is `skipped`.
+The checks in the PERMIT come in this order: the `guard` check, the `validation.bound` check, the rule results, the `agents.*` checks when the target has agents or the plan releases any, then any `evidence.*` failures. The `agents.*` checks run on every tier, `ephemeral` included, and are listed in [Release an agent as a new version](../guides/release-an-agent.md#what-validate-and-gate-check). The guard is the org Id and tier check described in the [CLI reference](cli.md#the-guard). With `--no-connect` it does not run, the PERMIT records the configured Id and the kind the tier requires, and the `guard` check is `skipped`.
 
 `gate` also writes the facts it evaluated to `.glassops/facts.json`.
 

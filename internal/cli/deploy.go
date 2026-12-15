@@ -173,11 +173,21 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 		return app.finish(res, c, g)
 	}
 
+	// The PERMIT must name exactly the agent releases of the plan. The change set hash binds
+	// them already, and this says so in plain terms.
+	if !samePermitAgents(pm.Agents, cs.Agents) {
+		return stop(checkAgentsPlan, fmt.Errorf("PERMIT %s does not name the agent releases of the plan", pm.ID))
+	}
+	users, err := app.agentUsers(proj.cfg, t.Name, cs)
+	if err != nil {
+		return stop(checkAgentsTarget, err)
+	}
 	opts := providers.DeployOptions{
-		Dir:       g.dir,
-		TestLevel: testLevelFor(proj.cfg.Salesforce.TestLevel, t.Tier),
-		Wait:      o.wait,
-		ResumeID:  o.resumeID,
+		Dir:        g.dir,
+		TestLevel:  testLevelFor(proj.cfg.Salesforce.TestLevel, t.Tier),
+		Wait:       o.wait,
+		ResumeID:   o.resumeID,
+		AgentUsers: users,
 	}
 	res.Facts["deploy.test_level"] = opts.TestLevel
 	validated := ""
@@ -212,6 +222,12 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 	}
 	defer sess.Close()
 
+	// A resumed deploy has already sent the new versions, so their numbers are taken.
+	if o.resumeID == "" {
+		if err := app.checkAgentVersions(ctx, proj, sess, cs); err != nil {
+			return stop(checkAgentsVersion, err)
+		}
+	}
 	out, err := proj.provider.Deploy(ctx, sess, cs, opts)
 	if err != nil {
 		return stop("deploy", err)
@@ -243,6 +259,18 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 		how = "quick deploy of validation " + opts.ValidatedID
 	}
 	res.AddCheck("deploy", run.StatusPass, fmt.Sprintf("deploy %s succeeded, %d components (%s)", out.ID, out.ComponentsDeployed, how))
+
+	// Agents switch after the deploy passed and before the tag moves. A failed switch leaves
+	// the tag where it was, so the next plan includes the agent change again.
+	switched, agentErr := app.releaseAgents(ctx, proj, sess, g.dir, cs, res)
+	if !switched {
+		res.Degrade(run.StatusFail)
+		ferr := app.finish(res, c, g)
+		if errors.Is(agentErr, errAgentInactive) {
+			return &exitcode.ExitError{Code: exitcode.AgentInactive, Err: errAgentInactive}
+		}
+		return ferr
+	}
 
 	if t.Tier == guard.TierEphemeral {
 		// An ephemeral org is gone after the run, so a tag for it would only make the next

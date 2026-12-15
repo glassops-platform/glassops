@@ -33,6 +33,12 @@ type fakeProvider struct {
 	loginIdentity func(providers.Target) (providers.LoginIdentity, error)
 	// configure is called by loadProject. Nil accepts every config.
 	configure func(*config.Config) error
+	// The agent funcs answer the AgentReleaser methods. Unset agentChanges reports no change,
+	// and the others fail.
+	agentChanges func(cs providers.ChangeSet, bots []string) (providers.AgentChangeReport, error)
+	agentStates  func(bots []string) (map[string]providers.AgentState, error)
+	planAgents   func(cs *providers.ChangeSet, rels []providers.AgentRelease) error
+	releaseAgent func(rel providers.AgentRelease) (providers.AgentReleaseResult, error)
 
 	mu          sync.Mutex
 	sessions    []*fakeSession
@@ -117,7 +123,36 @@ var (
 	_ providers.ReadOnlyReporter = (*fakeProvider)(nil)
 	_ providers.APIReserver      = (*fakeProvider)(nil)
 	_ providers.LoginIdentifier  = (*fakeProvider)(nil)
+	_ providers.AgentReleaser    = (*fakeProvider)(nil)
 )
+
+func (f *fakeProvider) AgentChanges(_ string, cs providers.ChangeSet, bots []string) (providers.AgentChangeReport, error) {
+	if f.agentChanges == nil {
+		return providers.AgentChangeReport{}, nil
+	}
+	return f.agentChanges(cs, bots)
+}
+
+func (f *fakeProvider) AgentStates(_ context.Context, _ providers.Session, bots []string) (map[string]providers.AgentState, error) {
+	if f.agentStates == nil {
+		return nil, errors.New("fake: no agentStates set")
+	}
+	return f.agentStates(bots)
+}
+
+func (f *fakeProvider) PlanAgents(_ string, cs *providers.ChangeSet, rels []providers.AgentRelease) error {
+	if f.planAgents == nil {
+		return errors.New("fake: no planAgents set")
+	}
+	return f.planAgents(cs, rels)
+}
+
+func (f *fakeProvider) ReleaseAgent(_ context.Context, _ providers.Session, _ string, rel providers.AgentRelease) (providers.AgentReleaseResult, error) {
+	if f.releaseAgent == nil {
+		return providers.AgentReleaseResult{}, errors.New("fake: no releaseAgent set")
+	}
+	return f.releaseAgent(rel)
+}
 
 func (f *fakeProvider) LoginIdentity(_ context.Context, s providers.Session) (providers.LoginIdentity, error) {
 	if f.loginIdentity == nil {

@@ -90,6 +90,8 @@ glassops plan --from HEAD~1
 
 First deploy rule: with `--target` and `--from auto`, a target that has no `glassops/deployed/<target>` tag has never received a deploy from glassops. `plan` then plans the whole source instead of a delta, prints a notice, and records the facts `plan.first_deploy` and `plan.from_source: first-deploy`. A shallow clone is still an error.
 
+Agents: with `--target`, a target that has [`agents`](config.md#targets) gets each changed agent written as a new version under `.glassops/plan/agents/`, and `plan` logs in to the target to read the agent's versions. See [Release an agent as a new version](../guides/release-an-agent.md).
+
 Plan scope: `full` plans the whole source and `delta` plans what changed. `plan` takes the first of these that is set: `--scope`, then [`targets.<target>.plan.scope`](config.md#targets) for the `--target` given, then `salesforce.delta.enabled`, then `delta`. A full scope never looks up a tag or a merge base, so a shallow clone does not matter. A delta scope still follows the first deploy rule. Use `scope: full` on a scratch org target, where a delta would fail on components the empty org does not have, and keep production on `delta`. `plan` records the facts `plan.scope` and `plan.scope_source`, and `doctor` prints the scope every target gets.
 
 ### `glassops validate`
@@ -103,7 +105,7 @@ Logs in to the target, runs the guard, and runs a check-only validate of the cha
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--check-only` | `true` | Always true. `false` is refused |
 
-A target counts as not configured when it is missing from `glassops.yaml` or when its `id` variable is not set, for example because the scratch org was never created. A target that exists but cannot log in, such as a scratch environment whose `env.json` is present, never falls back: `validate` exits 2 and names the target, so a broken scratch org is not hidden behind the fallback. A guard mismatch never falls back either. The test level comes from `salesforce.test_level` for the tier of the target used, then its `default` entry, then the Salesforce CLI's own default. An empty change set ends with status `empty` and no login. When the Salesforce CLI stops watching a validate that is still running, for example because its wait ran out, `validate` waits on `sf project deploy report` until the org gives the final status, so a validate still in progress is never read as a failure. `validate` records the facts `validate.plan_sha256`, `validate.change_set_sha256` (the hash a PERMIT binds the change set by) and `validate.test_level`, which `gate` uses to decide whether a deploy may reuse the validation. See [validation binding](permit-and-rules.md#validation-binding-and-quick-deploy).
+A target counts as not configured when it is missing from `glassops.yaml` or when its `id` variable is not set, for example because the scratch org was never created. A target that exists but cannot log in, such as a scratch environment whose `env.json` is present, never falls back: `validate` exits 2 and names the target, so a broken scratch org is not hidden behind the fallback. A guard mismatch never falls back either. The test level comes from `salesforce.test_level` for the tier of the target used, then its `default` entry, then the Salesforce CLI's own default. An empty change set ends with status `empty` and no login. When the Salesforce CLI stops watching a validate that is still running, for example because its wait ran out, `validate` waits on `sf project deploy report` until the org gives the final status, so a validate still in progress is never read as a failure. A change set that releases agents is validated only on the target `plan` read the agents' versions from, with each agent's user filled in from the config. The agent tests are not in the validate, because they name a version the target does not have yet. `deploy` sends them after the deploy. `validate` records the facts `validate.plan_sha256`, `validate.change_set_sha256` (the hash a PERMIT binds the change set by) and `validate.test_level`, which `gate` uses to decide whether a deploy may reuse the validation. See [validation binding](permit-and-rules.md#validation-binding-and-quick-deploy).
 
 ### `glassops gate`
 
@@ -197,6 +199,8 @@ Verifies the PERMIT before it logs in. Then it runs the [guard](#the-guard) and 
 git tag -d glassops/deployed/prod
 ```
 
+A change set that releases agents switches each agent to its new version after the deploy passes and before the tag moves, once the agent's tests, deployed on their own after the deploy, pass on the new version. It stops at the first agent that does not switch, and later agents stay deployed and inactive. See [Release an agent as a new version](../guides/release-an-agent.md#what-deploy-does).
+
 A deploy the target reports as failed lists one problem line per component failure, per test failure and, when the status is not Succeeded, per coverage warning.
 
 | Flag | Default | Meaning |
@@ -214,8 +218,9 @@ Needs `GLASSOPS_PERMIT_KEY` and a git checkout. The deployed commit is the CI's 
 | Exit | When |
 |---|---|
 | `0` | The deploy succeeded, or the change set was empty |
-| `1` | The deploy ran and the target reported failures, or `salesforce.deploy.quick` is `require` and the PERMIT holds no passed validation to quick deploy |
-| `2` | The PERMIT is missing, unreadable, denied, expired or does not match, the plan files changed, the working tree is not the PERMIT's commit or git cannot tell, `--resume` names a job the last deploy did not time out on, login or the guard failed, or the deploy did not finish within `--wait`. A timeout keeps the job Id and prints the `--resume` command, and does not move the tag |
+| `1` | The deploy ran and the target reported failures, an agent test failed or an agent switch failed with the earlier version still serving, or `salesforce.deploy.quick` is `require` and the PERMIT holds no passed validation to quick deploy |
+| `2` | The PERMIT is missing, unreadable, denied, expired or does not match, or does not name the plan's agent releases, an agent user is not set, an agent's versions on the target changed since `plan` (nothing is deployed), the plan files changed, the working tree is not the PERMIT's commit or git cannot tell, `--resume` names a job the last deploy did not time out on, login or the guard failed, or the deploy did not finish within `--wait`. A timeout keeps the job Id and prints the `--resume` command, and does not move the tag |
+| `6` | An agent switch failed and the agent's earlier version could not be made active again, or its active version could not be read, so the agent may have no active version |
 
 Result facts: `deploy.permit_id`, `deploy.plan_sha256`, `deploy.test_level`, `deploy.quick_mode`, `deploy.id`, `deploy.quick`, `deploy.timed_out`, `deploy.commit`, `deploy.tag` and `deploy.tag_pushed`, plus the provider's own facts. `deploy.plan_sha256` is the plan the deploy sent. `deploy.test_level` is the level the deploy was sent with, or for a quick deploy the level of the validation it reused.
 
@@ -233,6 +238,7 @@ Before it logs in, `verify` reads the deploy result and the change set. It stops
 | `verify.tests` | Apex tests ran when the test level needs them. A quick deploy and an empty test level skip this check. At `RunRelevantTests`, a plan with no Apex class or trigger may run no tests, and the check is skipped then |
 | `verify.flows` | Every Flow in the plan whose source says Active runs as its latest version in the target, and when the deploy changed it, that version was modified after the deploy started. A Flow whose source says Draft is not checked |
 | `verify.foreign_deploys` | No other deploy that is not check-only was created in the target between the deploy's start and now. Fails or warns according to the setting |
+| `verify.agents` | Each agent the plan released has its new version active, and the deploy of its agent tests succeeded and lists every test. Only present when the plan releases an agent. The members check covers the agent copies too, except the tests, and `verify.foreign_deploys` does not count the test deploys |
 | `verify.smoke` | The `verify.smoke` command exits 0. Skipped when it is not set |
 
 Anything the provider cannot read, such as a query that fails, is an error and never a pass. A warning is a passing check whose detail starts with `warning:`. It adds a CI warning annotation and its name to the fact `verify.warnings`. The smoke command runs even when an earlier check failed, but not after the provider returned an error.
@@ -418,7 +424,7 @@ A step is refused, as an error (exit 2) that runs nothing and logs in nowhere, w
 
 **Stale results.** Before the first step, a real run removes `run.json` and every top-level `*.json` file in the results directory whose `schema` is `glassops.result/v1`. It does not recurse and keeps every other file, such as SARIF and JUnit files. This stops an earlier run from reading as evidence for this one. The count is the fact `run.stale_removed`. A removal failure exits 2 before any step runs.
 
-**Exit code.** The worst exit code of all steps. Any code other than 0 and 1 ranks as 2.
+**Exit code.** The worst exit code of all steps. Code 6, an agent left with no active version, ranks above all. Any other code that is not 0 or 1 ranks as 2.
 
 Writes `.glassops/results/run.json` with the facts `run.pipeline`, `run.steps` (index, step, `when`, argv, result, exit code, duration, skip reason), `run.exit_code`, `run.empty_plan`, `run.cancelled` and `run.stale_removed`, and one check per step. A pipeline that is not in the config, or a step that does not parse, exits 2 before anything runs.
 
@@ -577,6 +583,7 @@ Results, step outputs, CI annotations and error messages never contain the org's
 | `1` | A policy or check failed. The tool itself worked |
 | `2` | A tool or infrastructure error stopped the command, or the command line was invalid |
 | `3` | A read operation was not started because the API reserve was reached. A pipeline run ranks it as 2 |
+| `6` | `deploy` switched an agent, the switch failed, and the earlier version could not be made active again. The agent may have no active version and a person must act. It outranks every other code |
 
 A tool error is printed to stderr as `glassops: <message>` on one line. A line break inside the message is replaced, so output that a CI runner scans for commands cannot start a new line.
 
