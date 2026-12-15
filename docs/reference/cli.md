@@ -159,7 +159,7 @@ Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at
 | `--pr-head` | The head commit of the pull request that the caller checked. Required with `--read`, and the pull request's head at gate must be this commit |
 | `--param` | A value for a param, as for `--ops`. A `data` param takes the path of the file |
 
-It runs only in a job that a `workflow_run` event started, and checks `--pr` and `--pr-head` against that event, see [`pull_request`](permit-and-rules.md#read-permit). It logs in as the operation's login and as the login's inspector, runs the guard on both, reads the pull request from the CI's API (a fork's pull request needs the fork label, added after its head first appeared, and the job needs `actions: read`, `issues: read` and `pull-requests: read`), reads the proof about the login as the inspector, and reads the API reserve. A login that is not proven read only, a pull request that is closed or has moved, or a reserve that is reached is exit 1, with the PERMIT written and `allow` false. A usage error, a missing Sigstore policy or a read that fails is exit 2.
+It runs only in a job that a `workflow_run` event started, and checks `--pr` and `--pr-head` against that event, see [`pull_request`](permit-and-rules.md#read-permit). It logs in as the login's inspector and then as the operation's login, runs the guard on both (the read login [through its inspector](#the-guard)), reads the pull request from the CI's API (a fork's pull request needs the fork label, added after its head first appeared, and the job needs `actions: read`, `issues: read` and `pull-requests: read`), reads the proof about the login as the inspector, and reads the API reserve. A login that is not proven read only, a pull request that is closed or has moved, or a reserve that is reached is exit 1, with the PERMIT written and `allow` false. A usage error, a missing Sigstore policy or a read that fails is exit 2.
 
 ### `glassops permit verify`
 
@@ -444,7 +444,7 @@ Besides the global flags `--dir`, `--config`, `--results-dir` and `--ci`, it tak
 | `2` | There is no PERMIT, a check refused, or the command could not start, was stopped or was cancelled |
 | `3` | A read operation only. The API reserve was reached, so the command did not start. The result file is still written |
 
-A read operation needs a [read PERMIT](permit-and-rules.md#read-permit) made by [`gate --read`](#glassops-gate), and refuses an operations PERMIT by name. Before it runs the command it logs in as the read login and as the inspector, repeats the read-only proof as the inspector and stops with exit 2 when it differs from the PERMIT's, for example when a listed Apex class changed since gate. It then checks the pull request again and reads the API reserve as the inspector. A data param file is copied to a private directory, and the command gets the copy. Its result holds the checks `read_only` and `reserve`. The inspector never runs the command.
+A read operation needs a [read PERMIT](permit-and-rules.md#read-permit) made by [`gate --read`](#glassops-gate), and refuses an operations PERMIT by name. Before any login it checks the pull request again. Then it logs in as the inspector and as the read login, runs the guard on both (the read login [through its inspector](#the-guard)), repeats the read-only proof as the inspector and stops with exit 2 when it differs from the PERMIT's, for example when a listed Apex class changed since gate. It then reads the API reserve as the inspector. A data param file is copied to a private directory, and the command gets the copy. Its result holds the checks `read_only` and `reserve`. The inspector never runs the command.
 
 ### `glassops setup`
 
@@ -546,6 +546,7 @@ Before any step does anything to a target, the guard compares the org the login 
 - Tier `prod` and tier `devhub` need a production org.
 - Tier `ephemeral` needs a scratch org.
 - Every other tier checks the Id only.
+- A [read-only login](config.md#targets) is guarded through its inspector. A least-privilege read login often cannot read the org's own record, so it is never asked to. The inspector logs in first and passes the full guard. Then the read login's org Id comes from its own login, its kind is the one the inspector reported, and the guard checks both as above. A read login on another org than its inspector is a mismatch. When the inspector fails, the read login does not log in.
 
 ### What is never logged
 

@@ -216,3 +216,57 @@ func TestDescribeNeverLeaksCompanyName(t *testing.T) {
 		t.Fatalf("error: %v", err)
 	}
 }
+
+// LoginIdentity reads the org Id from org display and never queries Organization, which a
+// least-privilege user without View Setup cannot.
+func TestLoginIdentityNeverQueriesTheOrg(t *testing.T) {
+	f := newFakeExec(map[string]fakeReply{
+		"sf data query":  {Stdout: []byte(`{"status":1,"name":"INVALID_TYPE","message":"sObject type 'Organization' is not supported."}`)},
+		"sf org display": {Stdout: fixture(t, "org-display-devhub.json")},
+	})
+	id, err := describeProvider(t, f).LoginIdentity(context.Background(), newTestSession(t, providers.Target{Name: "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.ID != "00D000000000001AAA" || id.Facts["salesforce.org_id"] != id.ID || id.Facts["salesforce.api_version"] != "68.0" {
+		t.Fatalf("identity %+v", id)
+	}
+	if u, _ := id.Facts["salesforce.username"].(string); u == "" || strings.Contains(u, "user@example.com") {
+		t.Fatalf("username %q is not masked", u)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(strings.Join(c.Args, " "), "Organization") {
+			t.Fatalf("queried Organization: %v", c.Args)
+		}
+	}
+}
+
+func TestLoginIdentityNeedsAnOrgID(t *testing.T) {
+	for name, display := range map[string]string{
+		"no id":    `{"status":0,"result":{"apiVersion":"68.0","username":"user@example.com"}}`,
+		"user id":  `{"status":0,"result":{"id":"005000000000001AAA","username":"user@example.com"}}`,
+		"bad id":   `{"status":0,"result":{"id":"00D 0000; DROP","username":"user@example.com"}}`,
+		"sf error": `{"status":1,"name":"NamedOrgNotFoundError","message":"no org for user@example.com"}`,
+		"bad body": `{"status":0,"result":[1]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeExec(map[string]fakeReply{"sf org display": {Stdout: []byte(display)}})
+			id, err := describeProvider(t, f).LoginIdentity(context.Background(), newTestSession(t, providers.Target{Name: "x"}))
+			if err == nil {
+				t.Fatalf("no error, identity %+v", id)
+			}
+			if id.ID != "" {
+				t.Fatalf("partial identity with an error: %+v", id)
+			}
+			if strings.Contains(err.Error(), "user@example.com") {
+				t.Errorf("email not masked: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoginIdentityRejectsForeignSession(t *testing.T) {
+	if _, err := describeProvider(t, newFakeExec(nil)).LoginIdentity(context.Background(), foreignSession{}); err == nil {
+		t.Fatal("no error")
+	}
+}
