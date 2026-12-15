@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -129,6 +130,21 @@ func (p *Provider) nativeDeploy(ctx context.Context, s providers.Session, cs pro
 				args = append(args, "--tests", t)
 			}
 		}
+	}
+	if len(cs.Agents) > 0 {
+		md, root, err := p.agentMetadataDir(ctx, sess, dir, cs, opts.AgentUsers)
+		if err != nil {
+			return providers.DeployResult{}, err
+		}
+		defer os.RemoveAll(root)
+		args = []string{"project", "deploy", "start",
+			"--metadata-dir", md,
+			"--target-org", sess.alias,
+			"--wait", wait,
+		}
+		args = appendTestLevel(args, opts.TestLevel, opts.Tests)
+		env, err := p.sf(ctx, sess, dir, args...)
+		return p.readDeploy(ctx, sess, dir, env, err, false, fallback)
 	}
 	scratch, err := p.isScratch(ctx, sess)
 	if err != nil {

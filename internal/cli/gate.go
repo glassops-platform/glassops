@@ -264,7 +264,12 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	// change, ci), and gate sets those after both.
 	validated, bound := gr.resultFacts(g, t, cs)
 	gr.doc.Merge("", facts.FromChangeSet(cs).Facts)
-	tgt, guardCheck, connected := gr.targetFacts(ctx, t, o.noConnect)
+	tgt, guardCheck, guardSess := gr.targetFactsKeep(ctx, t, o.noConnect)
+	connected := guardSess != nil
+	agentChecks := gr.gateAgents(ctx, g, o.target, cs, guardSess)
+	if guardSess != nil {
+		_ = guardSess.Close()
+	}
 	// Design 7a: an ephemeral target gets an automatic PERMIT with only the org Id guard
 	// applied. The tier decides (D29-2): a target of any other tier runs every rule of its
 	// tier, even when it points at a scratch org. The org kind stays in target.kind. The guard
@@ -318,6 +323,14 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 			allow = false
 		}
 	}
+	// The agent checks bind the plan's agent releases to the target. They run on every tier,
+	// ephemeral included, because they guard what deploy switches, not a policy.
+	for _, ch := range agentChecks {
+		checks = append(checks, ch)
+		if ch.Outcome.Denies() {
+			allow = false
+		}
+	}
 	var opsRefs []permit.OpsPermitRef
 	if len(o.opsPermits) > 0 {
 		refs, check := gr.linkOpsPermits(c, o.opsPermits, cictx.SHA, loaded.SHA256(), expires)
@@ -350,6 +363,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		Validation:          validated,
 		ValidateResult:      gr.validateResult(t, cs),
 		OpsPermits:          opsRefs,
+		Agents:              cs.Agents,
 		Checks:              checks,
 	}
 	if p.ID == "" {

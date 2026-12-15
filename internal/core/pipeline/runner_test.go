@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/glassops-platform/glassops/internal/core/config"
+	"github.com/glassops-platform/glassops/internal/core/exitcode"
 )
 
 // fakeRun is a synthetic runner: each step's exit code comes from codes by step name, and
@@ -281,5 +282,20 @@ func TestRunRecordsDuration(t *testing.T) {
 	out := r.Run(context.Background(), mustParse(t, config.Step{Run: "check"}))
 	if out.Records[0].DurationMS != 1500 || !out.Records[0].Started.Equal(time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)) {
 		t.Fatalf("record %+v", out.Records[0])
+	}
+}
+
+func TestWorstKeepsAnAgentLeftInactive(t *testing.T) {
+	cases := []struct{ a, b, want int }{
+		{exitcode.OK, exitcode.Fail, exitcode.Fail},
+		{exitcode.Fail, exitcode.Reserve, exitcode.Error},
+		{exitcode.Error, exitcode.AgentInactive, exitcode.AgentInactive},
+		{exitcode.AgentInactive, exitcode.Fail, exitcode.AgentInactive},
+		{exitcode.OK, 9, exitcode.Error},
+	}
+	for _, c := range cases {
+		if got := worst(c.a, c.b); got != c.want {
+			t.Errorf("worst(%d, %d) = %d, want %d", c.a, c.b, got, c.want)
+		}
 	}
 }

@@ -115,6 +115,9 @@ type ChangeSet struct {
 	// SHA256 is computed over the manifest files, so a later step can tell the plan changed.
 	SHA256 string         `json:"plan_sha256"`
 	Facts  map[string]any `json:"facts"`
+	// Agents are the agents this plan releases as a new version and a switch. Their copies are
+	// under Dir, so SHA256 covers them, and their members are not in Manifest.
+	Agents []AgentRelease `json:"agents,omitempty"`
 }
 
 // WriteChangeSet writes cs as indented JSON.
@@ -202,6 +205,9 @@ type ValidateOptions struct {
 	TestLevel string
 	// Tests names the tests to run when the test level needs them.
 	Tests []string
+	// AgentUsers holds the agent user's username for each agent in the change set, by API
+	// name. The provider checks each against the change set's UserSHA256.
+	AgentUsers map[string]string
 }
 
 // ValidateResult is the outcome of a check-only validate.
@@ -232,6 +238,8 @@ type DeployOptions struct {
 	Wait time.Duration
 	// ResumeID resumes watching an earlier deploy instead of starting a new one.
 	ResumeID string
+	// AgentUsers is as in ValidateOptions. A full deploy of a change set with agents needs it.
+	AgentUsers map[string]string
 }
 
 // DeployResult is the outcome of a real deploy, read from the target's result body.

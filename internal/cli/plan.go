@@ -155,6 +155,14 @@ func (app *App) plan(ctx context.Context, g *globals, o *planOptions) error {
 		return app.finish(res, c, g)
 	}
 
+	if o.target != "" {
+		if err := app.planAgents(ctx, proj, c, g, o.target, &cs, res); err != nil {
+			res.AddCheck(checkAgentsPlan, run.StatusError, err.Error())
+			res.Errors = append(res.Errors, err.Error())
+			return app.finish(res, c, g)
+		}
+	}
+
 	if err := providers.WriteChangeSet(planPath, cs); err != nil {
 		res.AddCheck("plan", run.StatusError, err.Error())
 		res.Errors = append(res.Errors, err.Error())

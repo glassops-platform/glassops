@@ -54,6 +54,7 @@ Commands exit 0 on pass, 1 on a failed check and 2 on a tool error, and every co
 - **Deploy with GitHub:** [`deploy-with-github.md`](docs/guides/deploy-with-github.md)
 - **Bitbucket and GitLab:** [`other-ci.md`](docs/guides/other-ci.md)
 - **Scratch org definitions and settings:** [`scratch-org-settings.md`](docs/guides/scratch-org-settings.md)
+- **Release an Agentforce agent as a new version:** [`release-an-agent.md`](docs/guides/release-an-agent.md)
 - **Publish governance evidence:** [`publish-evidence.md`](docs/guides/publish-evidence.md)
 - **The exec provider:** [`exec-provider.md`](docs/reference/exec-provider.md)
 - **Sigstore signing (opt-in):** [`sigstore-signing.md`](docs/reference/sigstore-signing.md)

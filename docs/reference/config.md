@@ -67,6 +67,7 @@ One entry per org. The key is the target name that `--target` takes.
 | `logins` | Extra named logins to the same org, a map of name to an `auth` block. `auth` stays the default login. A name is a lower case letter, then lower case letters, digits, `_` or `-`. See below |
 | `reserve` | Optional. The floor of daily API requests that must stay left for a read operation, `api_requests` as a share or a count. See [read operations](#read-operations-and-read-only-logins) |
 | `plan.scope` | `full` or `delta`, for `plan --target` with this target. It wins over `salesforce.delta.enabled`. See [plan scope](cli.md#glassops-plan) |
+| `agents` | Salesforce only. Classic Agentforce agents released as a new version, a map of the agent's API name to `user` (the agent user's username, or a `$VAR` that holds it, required) and `release` (`switch`, the only value). See [Release an agent as a new version](../guides/release-an-agent.md) |
 
 A name under `environments` can also have an entry here, to set its `tier` or `plan.scope`. Its org Id and login still come from `env create`.
 

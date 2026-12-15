@@ -261,6 +261,9 @@ type Target struct {
 	// the project default applied.
 	// It is a pointer so a target without it encodes as it did before the field existed.
 	Plan *TargetPlan `yaml:"plan,omitempty" json:"plan,omitempty"`
+	// Agents are the agents released to this target as a new version and a switch, keyed by
+	// the agent's API name. A target without it deploys agent files as any other file.
+	Agents map[string]Agent `yaml:"agents,omitempty" json:"agents,omitempty"`
 }
 
 // Plan scopes for targets.<name>.plan.scope and plan --scope.

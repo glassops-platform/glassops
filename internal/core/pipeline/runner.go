@@ -66,7 +66,7 @@ type Runner struct {
 // Outcome is the whole run.
 type Outcome struct {
 	Records []Record
-	// Exit is the worst exit code of every step: 2 over 1 over 0. A cancelled run is at
+	// Exit is the worst exit code of every step: 6 over 2 over 1 over 0. A cancelled run is at
 	// least 2, and so is a plan the runner could not read.
 	Exit int
 	// Cancelled is true when ctx was cancelled before the last step.
@@ -173,14 +173,15 @@ func skipReason(w When, failed, emptyPlan, cancelled bool) string {
 	return ""
 }
 
-// worst ranks exit codes 2 over 1 over 0. Any other non-zero code counts as 2.
+// worst ranks exit codes 6 over 2 over 1 over 0. Any other non-zero code counts as 2. Code 6,
+// an agent left with no active version, is kept, because a person must act on it.
 func worst(a, b int) int {
 	return max(rank(a), rank(b))
 }
 
 func rank(code int) int {
 	switch code {
-	case exitcode.OK, exitcode.Fail:
+	case exitcode.OK, exitcode.Fail, exitcode.AgentInactive:
 		return code
 	}
 	return exitcode.Error

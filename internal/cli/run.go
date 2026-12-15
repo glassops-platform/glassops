@@ -180,6 +180,9 @@ func (app *App) runPipeline(ctx context.Context, g *globals, o *runOptions, name
 	// The run's status follows the worst exit code, so the run exits with that code.
 	res.Degrade(exitStatus(out.Exit))
 	err = app.finish(res, c, g)
+	if out.Exit == exitcode.AgentInactive {
+		err = &exitcode.ExitError{Code: exitcode.AgentInactive, Err: errAgentInactive}
+	}
 	// Export runs after the record is written. A failed export only warns, so it never
 	// changes the exit code.
 	if proj.cfg.Telemetry.Enabled() {

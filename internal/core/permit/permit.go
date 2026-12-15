@@ -130,6 +130,10 @@ type Permit struct {
 	// v1.6.0-rc.5 refuses a PERMIT that carries it.
 	OpsPermits []OpsPermitRef `json:"ops_permits,omitempty"`
 	Validation *Validation    `json:"validation,omitempty"`
+	// Agents are the agent releases a deploy PERMIT allows, copied from the change set: deploy
+	// switches each agent only to the version named here. A reader older than v1.7 refuses a
+	// PERMIT that carries it.
+	Agents []providers.AgentRelease `json:"agents,omitempty"`
 	// ValidateResult records the validate result gate read for this run, whatever it said, so
 	// the evidence shows which validation stood behind the decision. It is absent when gate
 	// read none. A reader older than v1.3 refuses a PERMIT that carries it.
@@ -485,6 +489,8 @@ func checkLifetime(p Permit, want Expect) error {
 // the plan dir, the manifest, the destructive list in order, and the empty and full flags. It
 // is the sha256, in hex, of plan_sha256, a newline, and the canonical JSON of those fields.
 // The facts are not covered: gate reads them once, and the PERMIT records what it decided.
+// A change set with agents adds them as "agents", so a change set without any hashes as it did
+// before the field existed.
 func ChangeSetDigest(cs providers.ChangeSet) string {
 	destructive := cs.Destructive
 	if destructive == nil {
@@ -497,6 +503,9 @@ func ChangeSetDigest(cs providers.ChangeSet) string {
 		"destructive": destructive,
 		"empty":       cs.Empty,
 		"full":        cs.Full,
+	}
+	if len(cs.Agents) > 0 {
+		fields["agents"] = cs.Agents
 	}
 	h := sha256.New()
 	h.Write([]byte(cs.SHA256))
