@@ -435,6 +435,25 @@ type ReadOnlyReporter interface {
 	ReadOnlyFacts(ctx context.Context, inspector, subject Session) (ReadOnlyFacts, error)
 }
 
+// LoginIdentifier is implemented by providers that can say which target a session is logged
+// in to without the rights Describe needs. A least-privilege read login often cannot read the
+// target's own record, so the guard takes a read-only login's Id from this, and its kind and
+// other facts from its inspector, which passed the full guard on the same target.
+type LoginIdentifier interface {
+	// LoginIdentity reads the Id of the target the session is logged in to, as the target
+	// reported it at login. It never changes the target.
+	LoginIdentity(ctx context.Context, s Session) (LoginIdentity, error)
+}
+
+// LoginIdentity is what LoginIdentity reads about a session.
+type LoginIdentity struct {
+	// ID is the Id of the target the session is logged in to.
+	ID string
+	// Facts holds provider detail about the login under keys prefixed with the provider name,
+	// such as its masked username. It never holds a company or organization name.
+	Facts map[string]any
+}
+
 // SeedRequest asks a provider to put the base state an ephemeral target needs before a
 // destructive change can be validated there.
 type SeedRequest struct {

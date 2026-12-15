@@ -18,7 +18,10 @@ import (
 // through the data API with SOQL. A user on an integration license cannot query its own
 // permission sets or Apex classes, which is why a second login does it.
 
-var _ providers.ReadOnlyReporter = (*Provider)(nil)
+var (
+	_ providers.ReadOnlyReporter = (*Provider)(nil)
+	_ providers.LoginIdentifier  = (*Provider)(nil)
+)
 
 // sfIDPattern is a 15 or 18 character record Id. Every Id is checked before it goes into SOQL.
 var sfIDPattern = regexp.MustCompile(`^[a-zA-Z0-9]{15,18}$`)

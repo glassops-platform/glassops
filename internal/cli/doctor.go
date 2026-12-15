@@ -233,7 +233,7 @@ func (app *App) doctorAuth(ctx context.Context, res *run.Result, cfg *config.Con
 				res.AddCheck(lcheck, run.StatusError, err.Error())
 				continue
 			}
-			s, info, err := app.connect(ctx, p, t)
+			s, info, err := app.connectLogin(ctx, cfg, p, t)
 			if errors.Is(err, execprovider.ErrNoDescribe) {
 				res.AddCheck(lcheck, run.StatusSkipped, fmt.Sprintf("tier %s: %s", t.Tier, err))
 				continue

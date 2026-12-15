@@ -666,6 +666,17 @@ func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect
 // targetFactsKeep is targetFacts, but it returns the session the guard logged in with, which the
 // caller must close, or nil when the guard did not run or did not pass.
 func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noConnect bool) (permit.Target, policy.Result, providers.Session) {
+	pt, check, sess, _ := r.targetFactsVia(ctx, t, noConnect, func() (providers.Session, providers.TargetInfo, error) {
+		return r.app.connect(ctx, r.proj.provider, t)
+	}, "")
+	return pt, check, sess
+}
+
+// targetFactsVia is targetFactsKeep with the login and guard done by conn, and note added to
+// the guard's detail when it passes. It also returns what the target reported, which is empty
+// unless the guard passed.
+func (r *gateRun) targetFactsVia(ctx context.Context, t providers.Target, noConnect bool, conn func() (providers.Session, providers.TargetInfo, error), note string) (permit.Target, policy.Result, providers.Session, providers.TargetInfo) {
+	var got providers.TargetInfo
 	pt := permit.Target{Name: t.Name, Tier: t.Tier, ID: t.ID, Kind: configuredKind(t)}
 	if pt.Kind != string(providers.KindUnknown) {
 		pt.KindSource = permit.KindDeclared
@@ -673,7 +684,7 @@ func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noCon
 	check := policy.Result{Rule: "guard", Outcome: policy.Skipped, Detail: fmt.Sprintf("--no-connect, so the guard did not run and the configured Id and %s are recorded", declaredKindText(pt.Kind))}
 	var kept providers.Session
 	if !noConnect {
-		s, info, err := r.app.connect(ctx, r.proj.provider, t)
+		s, info, err := conn()
 		var mm *guard.MismatchError
 		switch {
 		case errors.As(err, &mm):
@@ -687,12 +698,12 @@ func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noCon
 			check = policy.Result{Rule: "guard", Outcome: policy.Fail, Detail: "the guard could not run"}
 			r.evidenceFail("target", err.Error())
 		default:
-			kept = s
+			kept, got = s, info
 			r.doc.Merge(r.proj.provider.Name()+".", info.Facts)
 			pt.ID = info.ID
 			pt.Kind = string(info.Kind)
 			pt.KindSource = ""
-			check = policy.Result{Rule: "guard", Outcome: policy.Pass, Detail: fmt.Sprintf("%s %s", info.Kind, info.ID)}
+			check = policy.Result{Rule: "guard", Outcome: policy.Pass, Detail: fmt.Sprintf("%s %s%s", info.Kind, info.ID, note)}
 		}
 	}
 	r.doc.Set(facts.TargetName, pt.Name)
@@ -702,7 +713,7 @@ func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noCon
 	if pt.KindSource != "" {
 		r.doc.Set(facts.TargetKindSource, pt.KindSource)
 	}
-	return pt, check, kept
+	return pt, check, kept, got
 }
 
 // configuredKind is the kind the guard requires for a target: its tier's rule, or else the

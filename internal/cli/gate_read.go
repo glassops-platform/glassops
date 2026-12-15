@@ -219,19 +219,24 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 		}
 	}
 
-	// Both logins are checked against the same target Id by the guard.
-	tgt, guardCheck, readSess := gr.targetFactsKeep(ctx, t, false)
-	if readSess != nil {
-		defer readSess.Close()
-	}
-	checks := []policy.Result{guardCheck}
-	_, inspCheck, inspSess := gr.targetFactsKeep(ctx, it, false)
+	// Both logins are checked against the same target Id by the guard. The inspector goes
+	// first, with the full guard. A least-privilege read login often cannot read the target's
+	// own record, so its Id comes from its own login and its kind from the inspector.
+	_, inspCheck, inspSess, inspInfo := gr.targetFactsVia(ctx, it, false, func() (providers.Session, providers.TargetInfo, error) {
+		return app.connect(ctx, proj.provider, it)
+	}, "")
 	if inspSess != nil {
 		defer inspSess.Close()
 	}
 	inspCheck.Rule = "guard.inspector"
 	inspCheck.Detail = fmt.Sprintf("inspector login %s: %s", inspectorName, inspCheck.Detail)
-	checks = append(checks, inspCheck)
+	tgt, guardCheck, readSess, _ := gr.targetFactsVia(ctx, t, false, func() (providers.Session, providers.TargetInfo, error) {
+		return app.connectRead(ctx, proj.provider, t, inspInfo)
+	}, fmt.Sprintf(", the Id from read login %s, the kind from inspector login %s", login, inspectorName))
+	if readSess != nil {
+		defer readSess.Close()
+	}
+	checks := []policy.Result{guardCheck, inspCheck}
 	for _, b := range bindings {
 		detail := "runs " + argvText(b.cmd.Argv) + " as an argument list, with no shell"
 		if len(b.params) > 0 {
