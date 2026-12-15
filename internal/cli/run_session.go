@@ -213,22 +213,33 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 		return fail("plugins", err)
 	}
 
-	sess, info, err := app.connect(ctx, proj.provider, t)
-	if err != nil {
-		return fail("guard", err)
-	}
-	as := ""
-	if s.Login != "" {
-		as = " as login " + s.Login
-	}
-	res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s%s, tier %s, kind %s", t.Name, as, t.Tier, info.Kind))
+	var sess providers.Session
 	if op != nil && op.read {
 		// The PERMIT can be minutes old, so what gate proved about the login is proved again, and
 		// the API requests left are read again, right before the command runs.
-		if err := app.recheckRead(ctx, c, proj, t, sess, op.pm, res); err != nil {
-			_ = sess.Close()
+		rs, insp, err := app.readLogins(ctx, c, proj, t, op.pm, res)
+		if err != nil {
 			return nil, err
 		}
+		err = app.recheckRead(ctx, proj, t, rs, insp, op.pm, res)
+		_ = insp.Close()
+		if err != nil {
+			_ = rs.Close()
+			return nil, err
+		}
+		sess = rs
+	} else {
+		// A read-only login in a plain exec step is guarded through its inspector too.
+		ls, info, err := app.connectLogin(ctx, proj.cfg, proj.provider, t)
+		if err != nil {
+			return fail("guard", err)
+		}
+		as := ""
+		if s.Login != "" {
+			as = " as login " + s.Login
+		}
+		res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s%s, tier %s, kind %s", t.Name, as, t.Tier, info.Kind))
+		sess = ls
 	}
 	if op != nil && len(proj.cfg.Operations[s.Op].DataParams()) > 0 {
 		// The last step before the command: the data files are copied, and the copies are
@@ -414,37 +425,52 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 	return &opRun{cmd: cmd, params: params, read: op.Read, pm: pm}, nil
 }
 
-// recheckRead is the check an op step makes of a read operation, after the guard and right before
-// the command runs. The inspector login reads what the read login can change, and the result
-// must still be what the PERMIT recorded, so a class whose body changed after gate, a new class
-// or a new permission stops the run. Then it reads the API requests left, and stops with
-// errReserve when they are below the reserve. It adds each check to res.
-func (app *App) recheckRead(ctx context.Context, c ci.CI, proj *project, t providers.Target, sess providers.Session, pm permit.Permit, res *run.Result) error {
-	fail := func(check string, err error) error {
+// readLogins is the login and guard of an op step that runs a read operation. First, with no
+// login, the PERMIT must carry a read-only proof, its pull request is checked again, and the
+// login must be read only in the config. Then the inspector logs in and passes the full guard,
+// and the read login is guarded through it, as connectRead says: a least-privilege read login
+// often cannot read the target's own record. It returns both sessions, which the caller closes,
+// and adds each check to res.
+func (app *App) readLogins(ctx context.Context, c ci.CI, proj *project, t providers.Target, pm permit.Permit, res *run.Result) (sess, insp providers.Session, err error) {
+	fail := func(check string, err error) (providers.Session, providers.Session, error) {
 		res.AddCheck(check, run.StatusError, err.Error())
-		return err
+		return nil, nil, err
 	}
 	if pm.ReadOnly == nil {
 		return fail("read_only", errors.New("the PERMIT records no read-only proof"))
 	}
 	if err := app.recheckPullRequest(ctx, c, proj.cfg, pm, res); err != nil {
-		return err
+		return nil, nil, err
 	}
-	ct := proj.cfg.Targets[t.Name]
-	ro, ok := ct.LoginReadOnly(t.Login)
-	if !ok {
+	if !isReadOnlyLogin(proj.cfg, t) {
 		return fail("read_only", fmt.Errorf("login %q of target %s is not read only in the config", t.Login, t.Name))
 	}
-	it, inspectorName, err := app.readInspector(proj.cfg, t.Name, t.Login)
-	if err != nil {
-		return fail("read_only", err)
-	}
-	insp, _, err := app.connect(ctx, proj.provider, it)
+	insp, inspInfo, inspectorName, err := app.connectInspector(ctx, proj.cfg, proj.provider, t)
 	if err != nil {
 		return fail("guard.inspector", err)
 	}
-	defer insp.Close()
-	res.AddCheck("guard.inspector", run.StatusPass, fmt.Sprintf("logged in to %s as inspector login %s", t.Name, inspectorName))
+	res.AddCheck("guard.inspector", run.StatusPass, fmt.Sprintf("logged in to %s as inspector login %s, tier %s, kind %s", t.Name, inspectorName, t.Tier, inspInfo.Kind))
+	sess, info, err := app.connectRead(ctx, proj.provider, t, inspInfo)
+	if err != nil {
+		_ = insp.Close()
+		return fail("guard", err)
+	}
+	res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s as login %s, tier %s, kind %s, the Id from the login and the kind from inspector login %s", t.Name, t.Login, t.Tier, info.Kind, inspectorName))
+	return sess, insp, nil
+}
+
+// recheckRead is the check an op step makes of a read operation, after readLogins and right
+// before the command runs. The inspector login reads what the read login can change, and the
+// result must still be what the PERMIT recorded, so a class whose body changed after gate, a new
+// class or a new permission stops the run. Then it reads the API requests left, and stops with
+// errReserve when they are below the reserve. It adds each check to res.
+func (app *App) recheckRead(ctx context.Context, proj *project, t providers.Target, sess, insp providers.Session, pm permit.Permit, res *run.Result) error {
+	fail := func(check string, err error) error {
+		res.AddCheck(check, run.StatusError, err.Error())
+		return err
+	}
+	ct := proj.cfg.Targets[t.Name]
+	ro, _ := ct.LoginReadOnly(t.Login)
 
 	f, err := inspectLogin(ctx, proj.provider, insp, sess)
 	if err != nil {

@@ -29,6 +29,8 @@ type fakeProvider struct {
 	// readOnly answers ReadOnlyFacts and apiReserve answers CheckAPIReserve. Unset ones fail.
 	readOnly   func(inspector, subject providers.Session) (providers.ReadOnlyFacts, error)
 	apiReserve func(inspector providers.Session, req providers.ReserveRequest) (providers.ReserveResult, error)
+	// loginIdentity answers LoginIdentity. Unset, it fails.
+	loginIdentity func(providers.Target) (providers.LoginIdentity, error)
 	// configure is called by loadProject. Nil accepts every config.
 	configure func(*config.Config) error
 
@@ -114,7 +116,15 @@ var (
 	_ providers.Configurable     = (*fakeProvider)(nil)
 	_ providers.ReadOnlyReporter = (*fakeProvider)(nil)
 	_ providers.APIReserver      = (*fakeProvider)(nil)
+	_ providers.LoginIdentifier  = (*fakeProvider)(nil)
 )
+
+func (f *fakeProvider) LoginIdentity(_ context.Context, s providers.Session) (providers.LoginIdentity, error) {
+	if f.loginIdentity == nil {
+		return providers.LoginIdentity{}, errors.New("fake: no loginIdentity set")
+	}
+	return f.loginIdentity(s.Target())
+}
 
 func (f *fakeProvider) ReadOnlyFacts(_ context.Context, inspector, subject providers.Session) (providers.ReadOnlyFacts, error) {
 	if f.readOnly == nil {

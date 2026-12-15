@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/glassops-platform/glassops/internal/core/redact"
 	"github.com/glassops-platform/glassops/internal/providers"
@@ -81,6 +82,36 @@ func (p *Provider) Describe(ctx context.Context, s providers.Session) (providers
 		facts["salesforce.sf_version"] = v
 	}
 	return providers.TargetInfo{ID: rec.ID, Kind: kind, Facts: facts}, nil
+}
+
+// LoginIdentity reads the org Id the session is logged in to from sf org display. sf took it
+// from Salesforce's own reply when this session logged in, so it needs no right on any object,
+// unlike Describe, which queries Organization. A user without View Setup can lack that.
+func (p *Provider) LoginIdentity(ctx context.Context, s providers.Session) (providers.LoginIdentity, error) {
+	ss, ok := asSession(s)
+	if !ok {
+		return providers.LoginIdentity{}, errors.New("salesforce: session was not made by this provider")
+	}
+	env, err := p.sf(ctx, ss, "", "org", "display", "--target-org", ss.alias)
+	if err != nil {
+		return providers.LoginIdentity{}, describeErr("display the org", err)
+	}
+	var disp struct {
+		ID         string `json:"id"`
+		APIVersion string `json:"apiVersion"`
+		Username   string `json:"username"`
+	}
+	if err := json.Unmarshal(env.Result, &disp); err != nil {
+		return providers.LoginIdentity{}, fmt.Errorf("salesforce: could not read org display: %w", err)
+	}
+	if !sfIDPattern.MatchString(disp.ID) || !strings.HasPrefix(disp.ID, "00D") {
+		return providers.LoginIdentity{}, errors.New("salesforce: org display gave no org Id for the login")
+	}
+	return providers.LoginIdentity{ID: disp.ID, Facts: map[string]any{
+		"salesforce.org_id":      disp.ID,
+		"salesforce.api_version": disp.APIVersion,
+		"salesforce.username":    redact.Username(disp.Username),
+	}}, nil
 }
 
 // describeErr wraps an sf failure with what was being read, masking any email in it.
