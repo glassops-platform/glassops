@@ -259,7 +259,27 @@ func deployRecord(r run.Result, target, provider string) (providers.DeployRecord
 	}
 	quick, _ := r.Facts["deploy.quick"].(bool)
 	commit, _ := r.Facts["deploy.commit"].(string)
-	return providers.DeployRecord{ID: id, Quick: quick, Started: r.Started, Ended: r.Ended, Commit: commit}, nil
+	return providers.DeployRecord{ID: id, Quick: quick, Started: r.Started, Ended: r.Ended, Commit: commit, AgentTestDeploys: agentTestDeploys(r.Facts)}, nil
+}
+
+// agentTestsDeployFact ends the fact deploy.agent.<Agent>.tests_deploy_id, the Id of the deploy
+// that sent the agent's tests.
+const agentTestsDeployFact = ".tests_deploy_id"
+
+// agentTestDeploys reads the agent test deploy Ids out of a deploy result's facts.
+func agentTestDeploys(facts map[string]any) map[string]string {
+	out := map[string]string{}
+	for k, v := range facts {
+		id, ok := v.(string)
+		if !ok || id == "" || !strings.HasPrefix(k, "deploy.agent.") || !strings.HasSuffix(k, agentTestsDeployFact) {
+			continue
+		}
+		bot := strings.TrimSuffix(strings.TrimPrefix(k, "deploy.agent."), agentTestsDeployFact)
+		if bot != "" && !strings.Contains(bot, ".") {
+			out[bot] = id
+		}
+	}
+	return out
 }
 
 func nonNilStrings(xs []string) []string {

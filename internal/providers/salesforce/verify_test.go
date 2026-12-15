@@ -110,6 +110,8 @@ type vfyCase struct {
 	flows     string
 	foreign   string
 	replies   map[string]fakeReply
+	// agentTests is DeployRecord.AgentTestDeploys.
+	agentTests map[string]string
 }
 
 func vfyRun(t *testing.T, dir string, cs providers.ChangeSet, c vfyCase) (providers.VerifyResult, *fakeExec, error) {
@@ -124,6 +126,7 @@ func vfyRun(t *testing.T, dir string, cs providers.ChangeSet, c vfyCase) (provid
 		Deploy: providers.DeployRecord{
 			ID: c.id, Quick: c.quick, TestLevel: c.testLevel,
 			Started: from, Ended: from.Add(5 * time.Second),
+			AgentTestDeploys: c.agentTests,
 		},
 		WindowStart:    from,
 		WindowEnd:      vfyTime(t, c.to),
@@ -848,4 +851,85 @@ func TestVerifyMembersGlobalValueSetReportedWithGvsSuffix(t *testing.T) {
 	v = &verifyRun{res: providers.VerifyResult{Facts: map[string]any{}}}
 	v.membersCheck(deployRequestRow{}, other, pkg, nil)
 	vfyWant(t, v.res, CheckVerifyMembers, providers.VerifyFail, "GlobalValueSet:Requirement_Category")
+}
+
+// vfyAgentTestDeploy is the window capture's 0Af...5, standing in for the deploy of the agent
+// tests that deploy ran after the main deploy.
+const vfyAgentTestDeploy = "0Af000000000005AAA"
+
+// TestVerifyAgentRelease checks a plan that releases Shop_Agent v2: the agent test is left out
+// of the main deploy's members, its own deploy must have succeeded and list it, that deploy is
+// not foreign, and v2 must be active.
+func TestVerifyAgentRelease(t *testing.T) {
+	dir, cs := vfyProject(t, vfyPassMembers, nil, map[string]string{"Glassops_Probe": "Active"})
+	writeTestFile(t, filepath.Join(dir, ".glassops", "plan", "agents", "package.xml"),
+		`<Package><types><members>Shop_Hours_Test</members><name>AiEvaluationDefinition</name></types><version>62.0</version></Package>`)
+	sum, err := providers.PlanDigest(dir, filepath.Join(dir, ".glassops", "plan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.SHA256 = sum
+	cs.Agents = []providers.AgentRelease{{Bot: "Shop_Agent", Target: "prod", FromVersion: 1, ToVersion: 2, Release: "switch", Dir: ".glassops/plan/agents/Shop_Agent", Tests: []string{"Shop_Hours_Test"}}}
+
+	bots := func(active int) fakeReply {
+		rec := func(v int) string {
+			st := "Inactive"
+			if v == active {
+				st = "Active"
+			}
+			return `{"Id":"0X9000000000000AA` + itoa(v) + `","VersionNumber":` + itoa(v) + `,"Status":"` + st + `"}`
+		}
+		return fakeReply{Stdout: []byte(`{"status":0,"result":{"done":true,"totalSize":1,"records":[{"Id":"0Xx000000000001AAA","DeveloperName":"Shop_Agent","BotVersions":{"done":true,"records":[` + rec(1) + `,` + rec(2) + `]}}]}}`)}
+	}
+	testsRequest := func(status string) fakeReply {
+		return fakeReply{Stdout: []byte(`{"status":0,"result":{"records":[{"Id":"` + vfyAgentTestDeploy + `","Status":"` + status + `","CheckOnly":false,"CreatedDate":"2026-11-08T18:34:00.000+0000"}]}}`)}
+	}
+	testsReport := func(names ...string) fakeReply {
+		var cs []string
+		for _, n := range names {
+			cs = append(cs, `{"componentType":"AiEvaluationDefinition","fullName":"`+n+`"}`)
+		}
+		return fakeReply{Stdout: []byte(`{"status":0,"result":{"id":"` + vfyAgentTestDeploy + `","status":"Succeeded","done":true,"checkOnly":false,"details":{"componentSuccesses":[` + strings.Join(cs, ",") + `]}}}`)}
+	}
+	for _, tc := range []struct {
+		name    string
+		active  int
+		status  string
+		tests   []string
+		ids     map[string]string
+		pass    bool
+		problem string
+	}{
+		{name: "released", active: 2, status: "Succeeded", tests: []string{"Shop_Hours_Test"}, ids: map[string]string{"Shop_Agent": vfyAgentTestDeploy}, pass: true},
+		{name: "no test deploy recorded", active: 2, status: "Succeeded", tests: []string{"Shop_Hours_Test"}, problem: "records no deploy of its agent tests"},
+		{name: "test deploy failed", active: 2, status: "Failed", tests: []string{"Shop_Hours_Test"}, ids: map[string]string{"Shop_Agent": vfyAgentTestDeploy}, problem: "is Failed"},
+		{name: "test not deployed", active: 2, status: "Succeeded", tests: []string{"Other_Test"}, ids: map[string]string{"Shop_Agent": vfyAgentTestDeploy}, problem: "Shop_Hours_Test is not in the component successes"},
+		{name: "old version still active", active: 1, status: "Succeeded", tests: []string{"Shop_Hours_Test"}, ids: map[string]string{"Shop_Agent": vfyAgentTestDeploy}, problem: "version 1 active"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := vfyPassCase(t)
+			c.to = "2026-11-08T18:35:00.000+0000"
+			c.agentTests = tc.ids
+			c.replies["sf data query --query SELECT"] = bots(tc.active)
+			c.replies[vfyKeyRequest(vfyAgentTestDeploy)] = testsRequest(tc.status)
+			c.replies[vfyKeyReport(vfyAgentTestDeploy)] = testsReport(tc.tests...)
+			res, _, err := vfyRun(t, dir, cs, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vfyWant(t, res, CheckVerifyMembers, providers.VerifyPass, "all 3 plan members")
+			if tc.pass {
+				vfyWant(t, res, CheckVerifyAgents, providers.VerifyPass, "Shop_Agent v2")
+			} else {
+				vfyWant(t, res, CheckVerifyAgents, providers.VerifyFail, tc.problem)
+			}
+			_, d := vfyStatus(res, CheckVerifyForeign)
+			if tc.ids != nil && strings.Contains(d, vfyAgentTestDeploy) {
+				t.Errorf("the agent test deploy counted as foreign: %s", d)
+			}
+			if tc.ids == nil && !strings.Contains(d, vfyAgentTestDeploy) {
+				t.Errorf("an unrecorded deploy was not counted as foreign: %s", d)
+			}
+		})
+	}
 }

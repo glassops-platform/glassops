@@ -337,6 +337,8 @@ type orgScript struct {
 	reads        int
 
 	failReadsAfterSwitch bool
+	testDeployFail       bool
+	testsDeployed        bool
 }
 
 func (o *orgScript) exec(_ context.Context, c Cmd) (Output, error) {
@@ -355,6 +357,17 @@ func (o *orgScript) exec(_ context.Context, c Cmd) (Output, error) {
 	switch {
 	case strings.HasPrefix(key, "org display"):
 		return ok(`{"apiVersion":"66.0","id":"00D000000000001AAA"}`)
+	case strings.HasPrefix(key, "project convert source"):
+		return ok(`{}`)
+	case strings.HasPrefix(key, "project deploy start"):
+		if !strings.Contains(key, "--test-level NoTestRun") {
+			return Output{Stdout: []byte(`{"status":1,"message":"tests deployed with Apex tests"}`), ExitCode: 1}, nil
+		}
+		if o.testDeployFail {
+			return Output{Stdout: []byte(`{"status":1,"result":{"id":"0Af000000000007AAA","status":"Failed","done":true,"checkOnly":false,"details":{"componentFailures":[{"componentType":"AiEvaluationDefinition","fullName":"Shop_Hours_Test","problem":"BotVersion not found"}]}}}`), ExitCode: 1}, nil
+		}
+		o.testsDeployed = true
+		return ok(`{"id":"0Af000000000007AAA","status":"Succeeded","done":true,"checkOnly":false,"numberComponentsDeployed":1}`)
 	case strings.HasPrefix(key, "data query"):
 		if o.switched && o.failReadsAfterSwitch {
 			return Output{Stdout: []byte(`{"status":1,"name":"ReadFailed","message":"no read"}`), ExitCode: 1}, nil
@@ -375,6 +388,9 @@ func (o *orgScript) exec(_ context.Context, c Cmd) (Output, error) {
 		}
 		return ok(`{"done":true,"totalSize":1,"records":[{"Id":"0Xx000000000001AAA","DeveloperName":"Shop_Agent","BotVersions":{"done":true,"records":[` + strings.Join(recs, ",") + `]}}]}`)
 	case strings.Contains(key, "/einstein/ai-evaluations/runs --method POST"):
+		if !o.testsDeployed {
+			return rest(404, `[{"errorCode":"NOT_FOUND","message":"no such test"}]`)
+		}
 		return rest(200, `{"runId":"4KB000000000001AAA","status":"NEW"}`)
 	case strings.Contains(key, "/results --method GET"):
 		return rest(200, o.testResult)
@@ -413,8 +429,10 @@ func releaseWith(t *testing.T, o *orgScript) (providers.AgentReleaseResult, erro
 	t.Cleanup(func() { agentPace = old })
 	p := NewWithOptions(Options{Exec: o.exec, TempDir: t.TempDir()})
 	sess := newTestSession(t, providers.Target{Name: "prod"})
-	rel := providers.AgentRelease{Bot: "Shop_Agent", Target: "prod", FromVersion: 1, ToVersion: 2, Release: "switch", Tests: []string{"Shop_Hours_Test"}}
-	return p.ReleaseAgent(context.Background(), sess, rel)
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, ".glassops", "plan", "agents", "Shop_Agent", "aiEvaluationDefinitions", "Shop_Hours_Test.aiEvaluationDefinition-meta.xml"), agentTestDef)
+	rel := providers.AgentRelease{Bot: "Shop_Agent", Target: "prod", FromVersion: 1, ToVersion: 2, Release: "switch", Dir: ".glassops/plan/agents/Shop_Agent", Tests: []string{"Shop_Hours_Test"}}
+	return p.ReleaseAgent(context.Background(), sess, dir, rel)
 }
 
 func TestReleaseAgentSwitchesAfterTheTestsPass(t *testing.T) {
@@ -440,6 +458,19 @@ func TestReleaseAgentDoesNotSwitchWhenATestFails(t *testing.T) {
 	for _, c := range o.calls {
 		if strings.Contains(c, "activation") {
 			t.Errorf("activation called after a failed test: %s", c)
+		}
+	}
+}
+
+func TestReleaseAgentDoesNotSwitchWhenItsTestsDoNotDeploy(t *testing.T) {
+	o := &orgScript{active: 1, versions: []int{1, 2}, testResult: passingResults, testDeployFail: true}
+	res, err := releaseWith(t, o)
+	if err != nil || res.Switched || res.LeftInactive || len(res.Problems) != 1 || !strings.Contains(res.Problems[0], "BotVersion not found") || !strings.Contains(res.Problems[0], "version 1 still serves") {
+		t.Fatalf("res %+v, err %v", res, err)
+	}
+	for _, c := range o.calls {
+		if strings.Contains(c, "activation") || strings.Contains(c, "ai-evaluations") {
+			t.Errorf("called after the tests did not deploy: %s", c)
 		}
 	}
 }
@@ -500,9 +531,13 @@ func TestAgentMetadataDirMergesTheCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	var botSeen string
+	testsInAgentCopy := false
 	exec := func(_ context.Context, c Cmd) (Output, error) {
 		out := argValue(c.Args, "--output-dir")
 		if src := argValue(c.Args, "--source-dir"); src != "" {
+			if _, err := os.Stat(filepath.Join(src, "aiEvaluationDefinitions")); err == nil {
+				testsInAgentCopy = true
+			}
 			data, _ := os.ReadFile(filepath.Join(src, "bots", "Shop_Agent", "Shop_Agent.bot-meta.xml"))
 			botSeen = string(data)
 			writeTestFile(t, filepath.Join(out, "bots", "Shop_Agent.bot"), "bot")
@@ -522,6 +557,9 @@ func TestAgentMetadataDirMergesTheCopies(t *testing.T) {
 	defer os.RemoveAll(root)
 	if !strings.Contains(botSeen, "<botUser>agent@example.com</botUser>") {
 		t.Errorf("converted bot:\n%s", botSeen)
+	}
+	if testsInAgentCopy {
+		t.Error("the agent tests went into the merged folder, which names a version the target does not have yet")
 	}
 	pkg, err := readManifest(filepath.Join(md, "package.xml"))
 	if err != nil || pkg.Version != "65.0" || len(pkg.members("Bot")) != 1 || len(pkg.members("ApexClass")) != 1 {

@@ -379,10 +379,11 @@ func (p *Provider) activeAfter(ctx context.Context, sess *session, bot string, w
 }
 
 // ReleaseAgent checks that rel.ToVersion is deployed and inactive and that rel.FromVersion
-// still serves, runs the agent's tests against rel.ToVersion, and switches to it. A failed
+// still serves, deploys the agent's tests from the copy under dir, runs them against
+// rel.ToVersion, and switches to it. A failed
 // test stops before the switch. A failed switch makes rel.FromVersion active again when no
 // version is active, and reports LeftInactive when that fails too.
-func (p *Provider) ReleaseAgent(ctx context.Context, s providers.Session, rel providers.AgentRelease) (providers.AgentReleaseResult, error) {
+func (p *Provider) ReleaseAgent(ctx context.Context, s providers.Session, dir string, rel providers.AgentRelease) (providers.AgentReleaseResult, error) {
 	res := providers.AgentReleaseResult{Facts: map[string]any{}}
 	sess, ok := asSession(s)
 	if !ok {
@@ -427,6 +428,11 @@ func (p *Provider) ReleaseAgent(ctx context.Context, s providers.Session, rel pr
 		return problem("version %d is active, but the PERMIT was issued while version %d was. Plan again", st.Active, rel.FromVersion)
 	}
 
+	testsID, err := p.deployAgentTests(ctx, sess, dir, rel)
+	res.TestsDeployID = testsID
+	if err != nil {
+		return problem("%v. Version %d was not switched to, and version %d still serves", err, rel.ToVersion, rel.FromVersion)
+	}
 	for _, t := range rel.Tests {
 		o := p.runAgentTest(ctx, sess, api, t)
 		res.TestsRun += o.cases
@@ -511,7 +517,7 @@ func sortedBots(rels []providers.AgentRelease) []string {
 
 // agentsCheck is verify.agents: each released agent's active version is the one the plan
 // switched to.
-func (p *Provider) agentsCheck(ctx context.Context, sess *session, v *verifyRun, rels []providers.AgentRelease) error {
+func (p *Provider) agentsCheck(ctx context.Context, sess *session, dir string, v *verifyRun, rels []providers.AgentRelease, testDeploys map[string]string) error {
 	if len(rels) == 0 {
 		// A plan that releases no agent gets no agent check, so verify reads as before.
 		return nil
@@ -531,11 +537,67 @@ func (p *Provider) agentsCheck(ctx context.Context, sess *session, v *verifyRun,
 		default:
 			good = append(good, fmt.Sprintf("%s v%d", rel.Bot, rel.ToVersion))
 		}
+		problems, err := p.agentTestsDeployed(ctx, sess, dir, rel, testDeploys[rel.Bot])
+		if err != nil {
+			return err
+		}
+		bad = append(bad, problems...)
 	}
+	v.res.Facts["verify.agent_test_deploys"] = agentTestDeployIDs(rels, testDeploys)
 	if len(bad) > 0 {
 		v.add(CheckVerifyAgents, providers.VerifyFail, strings.Join(bad, "; "))
 		return nil
 	}
 	v.add(CheckVerifyAgents, providers.VerifyPass, "active: "+strings.Join(good, ", "))
 	return nil
+}
+
+// agentTestsDeployed checks that the deploy deploy recorded for rel's agent tests succeeded, was
+// not check-only, and lists every test among its component successes. It returns one line per
+// problem.
+func (p *Provider) agentTestsDeployed(ctx context.Context, sess *session, dir string, rel providers.AgentRelease, id string) ([]string, error) {
+	if len(rel.Tests) == 0 {
+		return nil, nil
+	}
+	if !fullDeployIDPattern.MatchString(id) {
+		return []string{fmt.Sprintf("%s: the deploy result records no deploy of its agent tests", rel.Bot)}, nil
+	}
+	dr, err := p.readDeployRequest(ctx, sess, id)
+	if err != nil {
+		return nil, err
+	}
+	var bad []string
+	if dr.Status != "Succeeded" {
+		bad = append(bad, fmt.Sprintf("%s: the deploy of its agent tests %s is %s", rel.Bot, id, orUnknown(dr.Status)))
+	}
+	if dr.CheckOnly != nil && *dr.CheckOnly {
+		bad = append(bad, fmt.Sprintf("%s: the deploy of its agent tests %s is check-only", rel.Bot, id))
+	}
+	rep, err := p.readDeployReport(ctx, sess, dir, id)
+	if err != nil {
+		return nil, err
+	}
+	deployed := map[string]bool{}
+	for _, c := range rep.Details.ComponentSuccesses {
+		if c.ComponentType != "" && (c.Deleted == nil || !*c.Deleted) {
+			deployed[memberKey(c.ComponentType, c.FullName)] = true
+		}
+	}
+	for _, t := range rel.Tests {
+		if !memberFound(deployed, typeAgentTest, t) {
+			bad = append(bad, fmt.Sprintf("%s: agent test %s is not in the component successes of %s", rel.Bot, t, id))
+		}
+	}
+	return bad, nil
+}
+
+// agentTestDeployIDs lists the recorded test deploy of each agent rels release, in order.
+func agentTestDeployIDs(rels []providers.AgentRelease, testDeploys map[string]string) []string {
+	ids := []string{}
+	for _, rel := range rels {
+		if id := testDeploys[rel.Bot]; id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }

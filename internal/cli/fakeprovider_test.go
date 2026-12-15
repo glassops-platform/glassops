@@ -147,7 +147,7 @@ func (f *fakeProvider) PlanAgents(_ string, cs *providers.ChangeSet, rels []prov
 	return f.planAgents(cs, rels)
 }
 
-func (f *fakeProvider) ReleaseAgent(_ context.Context, _ providers.Session, rel providers.AgentRelease) (providers.AgentReleaseResult, error) {
+func (f *fakeProvider) ReleaseAgent(_ context.Context, _ providers.Session, _ string, rel providers.AgentRelease) (providers.AgentReleaseResult, error) {
 	if f.releaseAgent == nil {
 		return providers.AgentReleaseResult{}, errors.New("fake: no releaseAgent set")
 	}

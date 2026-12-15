@@ -282,7 +282,7 @@ var errAgentInactive = errors.New("an agent has no active version")
 // and records the ones it did not try. It returns errAgentInactive when an agent was left with
 // no active version, and adds a failed check for any other problem. ok is true when every
 // agent switched.
-func (app *App) releaseAgents(ctx context.Context, proj *project, sess providers.Session, cs providers.ChangeSet, res *run.Result) (bool, error) {
+func (app *App) releaseAgents(ctx context.Context, proj *project, sess providers.Session, dir string, cs providers.ChangeSet, res *run.Result) (bool, error) {
 	if len(cs.Agents) == 0 {
 		return true, nil
 	}
@@ -292,12 +292,15 @@ func (app *App) releaseAgents(ctx context.Context, proj *project, sess providers
 		return false, nil
 	}
 	for i, rel := range cs.Agents {
-		out, err := ar.ReleaseAgent(ctx, sess, rel)
+		out, err := ar.ReleaseAgent(ctx, sess, dir, rel)
 		for k, v := range out.Facts {
 			res.Facts["deploy.agent."+rel.Bot+"."+strings.TrimPrefix(k, "salesforce.")] = v
 		}
 		res.Facts["deploy.agent."+rel.Bot+".tests_run"] = out.TestsRun
 		res.Facts["deploy.agent."+rel.Bot+".tests_failed"] = out.TestsFailed
+		if out.TestsDeployID != "" {
+			res.Facts["deploy.agent."+rel.Bot+agentTestsDeployFact] = out.TestsDeployID
+		}
 		res.Facts["deploy.agent."+rel.Bot+".switched"] = out.Switched
 		if err == nil && out.Switched {
 			detail := fmt.Sprintf("%d test cases passed on version %d, switched from version %d in %d ms", out.TestsRun, rel.ToVersion, rel.FromVersion, out.SwitchMS)

@@ -262,7 +262,7 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 
 	// Agents switch after the deploy passed and before the tag moves. A failed switch leaves
 	// the tag where it was, so the next plan includes the agent change again.
-	switched, agentErr := app.releaseAgents(ctx, proj, sess, cs, res)
+	switched, agentErr := app.releaseAgents(ctx, proj, sess, g.dir, cs, res)
 	if !switched {
 		res.Degrade(run.StatusFail)
 		ferr := app.finish(res, c, g)

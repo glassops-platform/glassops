@@ -545,6 +545,9 @@ type DeployRecord struct {
 	ComponentsDeployed int
 	// Commit is the commit that was deployed.
 	Commit string
+	// AgentTestDeploys maps each released agent to the Id of the deploy that sent its agent
+	// tests after the main deploy.
+	AgentTestDeploys map[string]string
 }
 
 // VerifyRequest asks a provider to check, after a deploy, that the target holds what the plan

@@ -322,3 +322,16 @@ func TestPlanTakesAgentDeletionsOutWhenNoAgentChanged(t *testing.T) {
 		t.Fatalf("called %v, output:\n%s", called, h.out)
 	}
 }
+
+func TestAgentTestDeploysReadsTheFacts(t *testing.T) {
+	got := agentTestDeploys(map[string]any{
+		"deploy.agent.Shop_Agent.tests_deploy_id": "0Af000000000001AAA",
+		"deploy.agent.Help_Agent.tests_deploy_id": "",
+		"deploy.agent.Shop_Agent.tests_run":       1,
+		"deploy.agent.A.B.tests_deploy_id":        "0Af000000000002AAA",
+		"deploy.id":                               "0Af000000000003AAA",
+	})
+	if len(got) != 1 || got["Shop_Agent"] != "0Af000000000001AAA" {
+		t.Fatalf("got %v", got)
+	}
+}

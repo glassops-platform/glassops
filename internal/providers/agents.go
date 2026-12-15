@@ -63,6 +63,8 @@ type AgentReleaseResult struct {
 	TestsFailed int
 	// SwitchMS is how long the activation call took.
 	SwitchMS int64
+	// TestsDeployID is the Id of the deploy that sent the agent's tests, empty when it has none.
+	TestsDeployID string
 	// Problems has one line per problem. Empty when Switched.
 	Problems []string
 	Facts    map[string]any
@@ -95,7 +97,8 @@ type AgentReleaser interface {
 	// Release and UserSHA256. PlanAgents sets Dir and Tests. With no releases it only takes
 	// the agent members out of the destructive manifests.
 	PlanAgents(dir string, cs *ChangeSet, releases []AgentRelease) error
-	// ReleaseAgent runs the agent's tests against rel.ToVersion and switches to it. Callers must
-	// have deployed the change set and verified a PERMIT that names rel.
-	ReleaseAgent(ctx context.Context, s Session, rel AgentRelease) (AgentReleaseResult, error)
+	// ReleaseAgent deploys the agent's tests from its copy under the project dir, runs them
+	// against rel.ToVersion and switches to it. Callers must have deployed the change set and
+	// verified a PERMIT that names rel.
+	ReleaseAgent(ctx context.Context, s Session, dir string, rel AgentRelease) (AgentReleaseResult, error)
 }

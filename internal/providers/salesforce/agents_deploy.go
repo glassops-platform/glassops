@@ -66,6 +66,11 @@ func (p *Provider) agentMetadataDir(ctx context.Context, sess *session, dir stri
 		if err := copyAgentTree(filepath.Join(dir, filepath.FromSlash(rel.Dir)), src, nil); err != nil {
 			return "", "", err
 		}
+		// The tests name the new version, which the target does not have yet, so they are
+		// deployed on their own after the deploy. See deployAgentTests.
+		if err := os.RemoveAll(filepath.Join(src, agentTestsFolder)); err != nil {
+			return "", "", err
+		}
 		botFile := filepath.Join(src, "bots", rel.Bot, rel.Bot+botSuffix)
 		data, err := os.ReadFile(botFile)
 		if err != nil {
@@ -109,6 +114,56 @@ func (p *Provider) agentMetadataDir(ctx context.Context, sess *session, dir stri
 		}
 	}
 	return mdDir, root, nil
+}
+
+// agentTestsFolder is the folder of an agent copy that holds its AiEvaluationDefinition files.
+const agentTestsFolder = "aiEvaluationDefinitions"
+
+// deployAgentTests deploys the agent tests of rel's copy, with no Apex tests run. A test names
+// the new version in subjectVersion, and Salesforce refuses one whose version is not on the
+// target ("BotVersion not found"), so the tests can be in neither the validate nor the main
+// deploy. They go once the main deploy has put the new version there.
+func (p *Provider) deployAgentTests(ctx context.Context, sess *session, dir string, rel providers.AgentRelease) (string, error) {
+	if len(rel.Tests) == 0 {
+		return "", nil
+	}
+	clean := path.Clean(rel.Dir)
+	if filepath.IsAbs(rel.Dir) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("salesforce: agent %s copy %q is outside the project", rel.Bot, rel.Dir)
+	}
+	root, err := os.MkdirTemp(p.tempDir, "glassops-agent-tests-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(root)
+	src := filepath.Join(root, "src")
+	if err := copyAgentTree(filepath.Join(dir, filepath.FromSlash(clean), agentTestsFolder), filepath.Join(src, agentTestsFolder), nil); err != nil {
+		return "", fmt.Errorf("salesforce: agent %s tests: %w", rel.Bot, err)
+	}
+	md := filepath.Join(root, "md")
+	if _, err := p.sf(ctx, sess, dir, "project", "convert", "source", "--source-dir", src, "--output-dir", md); err != nil {
+		return "", fmt.Errorf("salesforce: convert agent %s tests to metadata format: %w", rel.Bot, err)
+	}
+	env, runErr := p.sf(ctx, sess, dir, "project", "deploy", "start",
+		"--metadata-dir", md,
+		"--target-org", sess.alias,
+		"--wait", "30",
+		"--test-level", "NoTestRun",
+	)
+	res, err := p.readDeploy(ctx, sess, dir, env, runErr, false, nil)
+	if err != nil {
+		return "", err
+	}
+	if res.TimedOut {
+		return res.ID, fmt.Errorf("the deploy of its tests (%s) did not finish within 30 minutes", res.ID)
+	}
+	if !res.Passed {
+		if len(res.Problems) == 0 {
+			return res.ID, fmt.Errorf("the deploy of its tests (%s) failed", res.ID)
+		}
+		return res.ID, fmt.Errorf("the deploy of its tests (%s) failed: %s", res.ID, strings.Join(res.Problems, "; "))
+	}
+	return res.ID, nil
 }
 
 // checkAgentUsers requires a username for every agent in cs whose digest is the plan's.

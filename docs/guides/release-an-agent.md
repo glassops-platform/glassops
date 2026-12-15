@@ -66,7 +66,7 @@ Warnings can come with it:
 
 ## What `validate` and `gate` check
 
-`validate` resolves each agent's user and refuses a username whose SHA-256 is not the plan's. It refuses a target other than the one `plan` read, because the version numbers hold only there. It then validates the change set and the agent copies together.
+`validate` resolves each agent's user and refuses a username whose SHA-256 is not the plan's. It refuses a target other than the one `plan` read, because the version numbers hold only there. It then validates the change set and the agent copies together. The agent tests are left out, because they name the new version and Salesforce refuses a test whose version is not on the target yet.
 
 `gate` copies the plan's `agents` list into the PERMIT and adds these checks:
 
@@ -82,9 +82,10 @@ Warnings can come with it:
 `deploy` requires the PERMIT's `agents` to equal the plan's. Before it deploys anything, it reads each agent's versions again and refuses with exit 2 when the active version is not the plan's `from_version` or a version at or above `to_version` exists, so it never overwrites a version someone else made. After the deploy passes, for each agent in turn:
 
 1. It reads the agent's versions. The new version must be there and inactive, and the version that was active at `plan` must still be active.
-2. It runs the agent's tests against the new version. A failed test, or a test that cannot run, stops here. The old version keeps serving and nothing was switched.
-3. It activates the new version with one call to `/connect/bot-versions/<Id>/activation`.
-4. It reads the versions again until the new version is active.
+2. It deploys the agent's tests on their own, with no Apex tests run, now that the new version is there.
+3. It runs the agent's tests against the new version. A test that fails, cannot run or cannot be deployed stops here. The old version keeps serving and nothing was switched.
+4. It activates the new version with one call to `/connect/bot-versions/<Id>/activation`.
+5. It reads the versions again until the new version is active.
 
 When the switch fails, `deploy` makes the old version active again if no version is active. When it cannot read which version is active, it does not guess: it exits 6 so a person checks. When an agent does not switch, `deploy` stops there, and later agents stay deployed and inactive, each with a `skipped` check. The tag `glassops/deployed/<target>` moves only after every agent reads active, so after any failure the next plan includes the agent change again.
 
@@ -94,9 +95,9 @@ When the switch fails, `deploy` makes the old version active again if no version
 | `1` | A test failed, or the switch failed and the old version serves |
 | `6` | The switch failed and the old version could not be made active again, or the active version could not be read. The agent may have no active version. A person must act |
 
-The facts `deploy.agent.<Agent>.switched`, `tests_run` and `tests_failed` record the outcome.
+The facts `deploy.agent.<Agent>.switched`, `tests_run`, `tests_failed` and `tests_deploy_id` record the outcome.
 
-`verify` adds the agent copies to the members it checks, and the check `verify.agents` passes when each agent's active version is its `to_version`.
+`verify` adds the agent copies, except the tests, to the members it checks. The check `verify.agents` passes when each agent's active version is its `to_version` and the deploy of its tests succeeded and lists every test. That deploy is not counted in `verify.foreign_deploys`.
 
 ## Rolling back
 
@@ -125,4 +126,4 @@ Then plan and deploy the source you want serving, so the source and the target a
 
 ## What was tested
 
-The plan copy, the merged metadata folder, the switch and its failure handling are covered by unit tests with a fake `sf`. The way the platform behaves, including versions deployed inactive, agent tests on an inactive version, the activation call and how long the switch takes, was measured in scratch orgs before the build.
+The plan copy, the merged metadata folder, the switch and its failure handling are covered by unit tests with a fake `sf`. The way the platform behaves, including versions deployed inactive, agent tests on an inactive version, the activation call and how long the switch takes, was measured in scratch orgs before the build. The built image then ran `plan`, `validate`, `gate`, `deploy` and `verify` in a scratch org for two releases in a row, v1 to v2 and v2 to v3, each switching in about 2.3 seconds. A third release with a failing agent test left the old version serving and exited 1, and running that deploy again was refused before anything was deployed.
