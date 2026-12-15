@@ -157,3 +157,14 @@ func TestDoctorGuardsAReadLoginThroughTheInspector(t *testing.T) {
 		t.Fatalf("auth.prod.site-build: %q (%s)", got, detailOf(r, "auth.prod.site-build"))
 	}
 }
+
+// The read login's Id is compared on its first 15 characters, as the guard compares every Id, so
+// the 15 character form of the target's Id passes.
+func TestReadGateMatchesA15CharacterReadLoginID(t *testing.T) {
+	e := newReadEnv(t, readSigstorePermit, "")
+	e.readOrgID = "00D000000000001"
+	p := e.mustGate(t)
+	if g, _ := findCheck(p.Checks, "guard"); g.Outcome != policy.Pass {
+		t.Fatalf("guard %+v", g)
+	}
+}
