@@ -2,6 +2,7 @@ package salesforce
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"strings"
 	"testing"
@@ -155,6 +156,34 @@ func TestRunTestsToolErrors(t *testing.T) {
 func TestApexBodyNeitherSummaryNorRunID(t *testing.T) {
 	if _, err := (apexBody{}).toResult(""); err == nil {
 		t.Fatal("empty body accepted")
+	}
+}
+
+// The body is synthetic, in the shape plugin-apex 4.4.7 prints when a class has a @TestSetup
+// method: the method is in setup, not in tests, and summary.testsRan counts it.
+func TestApexBodyCountsSetupMethods(t *testing.T) {
+	body := `{"summary":{"outcome":"Passed","testsRan":3,"failing":0,"testRunId":"707000000000001AAA"},
+		"tests":[{"MethodName":"greetsByName","Outcome":"Pass","ApexClass":{"Name":"GreeterTest"}},{"MethodName":"greetsNobody","Outcome":"Pass","ApexClass":{"Name":"GreeterTest"}}],
+		"setup":[{"MethodName":"makeData","ApexClass":{"Name":"GreeterTest"},"TestSetupTime":12}]}`
+	var b apexBody
+	if err := json.Unmarshal([]byte(body), &b); err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.toResult("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Ran != 3 || res.SetupRan != 1 || res.Failed != 0 || !res.Passed {
+		t.Fatalf("res %+v", res)
+	}
+	var s junit.Suites
+	if err := xml.Unmarshal(res.JUnit, &s); err != nil || s.Tests != 2 {
+		t.Fatalf("junit lists the setup method as a test: %v %+v", err, s)
+	}
+
+	b.Setup = nil
+	if res, _ := b.toResult(""); res.SetupRan != 0 {
+		t.Fatalf("no setup array, SetupRan = %d", res.SetupRan)
 	}
 }
 

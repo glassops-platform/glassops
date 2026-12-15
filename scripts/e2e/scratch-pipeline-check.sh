@@ -42,11 +42,13 @@ for (const c of vf.checks || []) {
 }
 
 if (!(tfacts["test.org_coverage"] >= 75)) problems.push("org coverage " + tfacts["test.org_coverage"]);
+// GreeterTest has one @TestSetup method and one test method.
+if (tfacts["test.setup_ran"] !== 1 || tfacts["test.methods_ran"] !== 1 || tfacts["test.ran"] !== 2) problems.push("test counts: ran " + tfacts["test.ran"] + ", setup_ran " + tfacts["test.setup_ran"] + ", methods_ran " + tfacts["test.methods_ran"]);
 if (facts(r)["run.exit_code"] !== 0) problems.push("run exit " + facts(r)["run.exit_code"]);
 
 if (problems.length) {
   console.error("unexpected pipeline results:\n  - " + problems.join("\n  - "));
   process.exit(1);
 }
-console.log("run e2e: settings, minimal seed, validate, deploy " + dfacts["deploy.id"] + ", verify passed, tests at " + tfacts["test.org_coverage"] + "% org coverage, exec step, report, env delete");
+console.log("run e2e: settings, minimal seed, validate, deploy " + dfacts["deploy.id"] + ", verify passed, tests at " + tfacts["test.org_coverage"] + "% org coverage with " + tfacts["test.methods_ran"] + " test method and " + tfacts["test.setup_ran"] + " setup method, exec step, report, env delete");
 ' "$DIR"

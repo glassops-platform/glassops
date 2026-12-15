@@ -115,6 +115,8 @@ func (app *App) test(ctx context.Context, g *globals, o *testOptions) error {
 		res.Facts[k] = v
 	}
 	res.Facts["test.ran"] = out.Ran
+	res.Facts["test.setup_ran"] = out.SetupRan
+	res.Facts["test.methods_ran"] = max(out.Ran-out.SetupRan, 0)
 	res.Facts["test.failed"] = out.Failed
 	res.Facts["test.finished"] = out.Finished
 	if out.RunID != "" {

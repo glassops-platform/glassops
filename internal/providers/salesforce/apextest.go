@@ -42,6 +42,12 @@ type apexBody struct {
 			Name string `json:"Name"`
 		} `json:"ApexClass"`
 	} `json:"tests"`
+	// Setup lists the @TestSetup methods that ran. sf leaves them out of tests but counts
+	// them in summary.testsRan, and prints setup only when there is one
+	// [confirmed by reading plugin-apex 4.4.7 jsonReporter.js and apex-node 9.1.1].
+	Setup []struct {
+		MethodName string `json:"MethodName"`
+	} `json:"setup"`
 	Coverage *struct {
 		Coverage []struct {
 			Name           string  `json:"name"`
@@ -196,6 +202,7 @@ func (b apexBody) toResult(resumeID string) (providers.TestResult, error) {
 	sum := b.Summary
 	res.RunID = sum.TestRunID
 	res.Ran = int(sum.TestsRan)
+	res.SetupRan = len(b.Setup)
 	res.Finished = sum.Outcome == "Passed" || sum.Outcome == "Failed"
 	if pct, ok := parsePercent(sum.OrgWideCoverage); ok {
 		res.OrgCoverage = pct

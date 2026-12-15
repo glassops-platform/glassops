@@ -363,7 +363,7 @@ If a minimum is set and its figure is not reported, that is a failure, never a p
 
 **No tests found.** When `sf` reports that no Apex tests were found, `test` records the fact `test.none_found`. It fails when `org_min` or `class_min` is set, because coverage cannot be checked. When neither is set, the status is `empty`, the `tests` check is `skipped`, and it exits 0.
 
-Writes `.glassops/results/test.json` and the JUnit file (listed as an artifact). Facts: `test.ran`, `test.failed`, `test.finished`, `test.run_id`, `test.org_coverage` (a whole percent, absent when unknown), `test.coverage.<Class>.percent` and `target.source`.
+Writes `.glassops/results/test.json` and the JUnit file (listed as an artifact). Facts: `test.ran`, `test.setup_ran`, `test.methods_ran`, `test.failed`, `test.finished`, `test.run_id`, `test.org_coverage` (a whole percent, absent when unknown), `test.coverage.<Class>.percent` and `target.source`. `test.ran` counts every result sf reports, `@TestSetup` methods included. `test.setup_ran` counts the setup methods and `test.methods_ran` the rest, which are the test methods the JUnit file lists.
 
 | Exit | When |
 |---|---|

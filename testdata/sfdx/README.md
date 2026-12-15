@@ -9,7 +9,7 @@ and no `glassops.yaml`.
 | Commit | Content | What it exercises |
 |---|---|---|
 | 1 (`commit1/`) | `sfdx-project.json`, `.forceignore`, a scratch definition, Apex class `Greeter` with test `GreeterTest`, custom field `Account.Tier__c`, permission set `Greeter_User` with class access and edit on the field | A full plan, and the first delta from an empty tree |
-| 2 (`commit2/`, `commit2.remove`) | `Greeter` and `GreeterTest` change, `Greeter_User` loses the field permission, the field file is deleted | A delta with changed Apex classes, a touched permission set and one destructive member, `CustomField Account.Tier__c` |
+| 2 (`commit2/`, `commit2.remove`) | `Greeter` and `GreeterTest` change (`GreeterTest` gains a `@TestSetup` method), `Greeter_User` loses the field permission, the field file is deleted | A delta with changed Apex classes, a touched permission set and one destructive member, `CustomField Account.Tier__c` |
 
 The delta from commit 1 to commit 2 is `ApexClass` Greeter and GreeterTest, `PermissionSet`
 Greeter_User, and a destructive `CustomField` `Account.Tier__c`.
