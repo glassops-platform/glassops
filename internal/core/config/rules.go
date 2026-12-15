@@ -102,6 +102,16 @@ func Check(c *Config) []string {
 		}
 	}
 
+	if w := c.Policy.Permit.SignWait; w != "" {
+		d, err := time.ParseDuration(w)
+		switch {
+		case err != nil:
+			add("policy.permit.sign_wait: %q is not a duration, such as 45m", w)
+		case d < 0 || d > MaxSignWait:
+			add("policy.permit.sign_wait: %s is outside 0 to %s", w, MaxSignWait)
+		}
+	}
+
 	if sod := c.Policy.Rules.SeparationOfDuties; sod != nil && sod.Approval != nil {
 		a := sod.Approval
 		if a.Environment == "" && a.Label == "" {

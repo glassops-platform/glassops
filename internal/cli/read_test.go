@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -117,6 +118,10 @@ type readEnv struct {
 	// inspected records the logins of the inspector and the subject of each ReadOnlyFacts call.
 	inspected [][2]string
 	reads     int
+	// identified records the login of every LoginIdentity call, and readOrgID, when set, is the
+	// org Id the read login reports instead of the target's.
+	identified []string
+	readOrgID  string
 }
 
 func newReadEnv(t *testing.T, permitBlock, extra string) *readEnv {
@@ -145,6 +150,25 @@ func newReadEnv(t *testing.T, permitBlock, extra string) *readEnv {
 		e.logins = append(e.logins, tg.Login)
 		e.mu.Unlock()
 		return nil
+	}
+	// The read login is least privilege, as the portfolio's is: it cannot query the org record,
+	// so the guard must never Describe as it. Its Id comes from its own login.
+	describe := fp.describe
+	fp.describe = func(tg providers.Target) (providers.TargetInfo, error) {
+		if tg.Login == "site-build" {
+			return providers.TargetInfo{}, errors.New("salesforce: could not query the organization: sf data query: INVALID_TYPE: sObject type 'Organization' is not supported")
+		}
+		return describe(tg)
+	}
+	fp.loginIdentity = func(tg providers.Target) (providers.LoginIdentity, error) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.identified = append(e.identified, tg.Login)
+		id := tg.ID
+		if e.readOrgID != "" {
+			id = e.readOrgID
+		}
+		return providers.LoginIdentity{ID: id, Facts: map[string]any{"salesforce.username": "s***@example.com"}}, nil
 	}
 	fp.readOnly = func(insp, subj providers.Session) (providers.ReadOnlyFacts, error) {
 		e.mu.Lock()

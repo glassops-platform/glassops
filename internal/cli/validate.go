@@ -31,8 +31,9 @@ func newValidateCommand(app *App, g *globals) *cobra.Command {
 		Long: "validate logs in to the target, runs the org Id and tier guard, and runs a\n" +
 			"check-only validate of the change set in .glassops/plan.json. It never deploys.\n" +
 			"If the target reports anything other than a check-only run, validate exits 2.\n" +
-			"With --fallback-target, a target that is not configured or cannot be reached is\n" +
-			"replaced by the fallback for the same check-only run.\n" +
+			"With --fallback-target, a target that is not configured is replaced by the fallback\n" +
+			"for the same check-only run. A target that exists but cannot log in is never\n" +
+			"replaced, and validate exits 2.\n" +
 			"On a scratch target, a plan that deletes components first gets them deployed from\n" +
 			"the plan's base ref, as salesforce.ephemeral.seed says (minimal, full or off).",
 		Args: cobra.NoArgs,
@@ -42,7 +43,7 @@ func newValidateCommand(app *App, g *globals) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.target, "target", "", "target name from glassops.yaml (required)")
-	f.StringVar(&o.fallbackTarget, "fallback-target", "", "target to use when --target is not configured or not reachable")
+	f.StringVar(&o.fallbackTarget, "fallback-target", "", "target to use when --target is not configured. It is not used when --target exists but cannot log in")
 	f.StringVar(&o.planPath, "plan", "", "change set file (default <dir>/.glassops/plan.json)")
 	f.BoolVar(&o.checkOnly, "check-only", true, "always true. validate never deploys, and false is refused")
 	_ = cmd.MarkFlagRequired("target")
@@ -50,7 +51,7 @@ func newValidateCommand(app *App, g *globals) *cobra.Command {
 }
 
 // validate runs a check-only validate of the change set against the target, or against the
-// fallback when the target is not configured or cannot be logged in to.
+// fallback when the target is not configured.
 func (app *App) validate(ctx context.Context, g *globals, o *validateOptions) error {
 	if !o.checkOnly {
 		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("validate never deploys, so --check-only=false is refused")}
@@ -129,9 +130,10 @@ func (app *App) validate(ctx context.Context, g *globals, o *validateOptions) er
 	return app.finish(res, c, g)
 }
 
-// validateConnect resolves the target and logs in. A target that is not configured, or a
-// login that fails, falls back to --fallback-target when one is set. A guard mismatch or any
-// other failure never does.
+// validateConnect resolves the target and logs in. A target that is not configured falls back
+// to --fallback-target when one is set. That includes an environment target with no env.json.
+// A target that is configured but cannot log in does not fall back, so a broken scratch org is
+// never hidden behind the shared fallback. A guard mismatch or any other failure never does.
 func (app *App) validateConnect(ctx context.Context, proj *project, o *validateOptions) (providers.Session, providers.Target, providers.TargetInfo, bool, error) {
 	var none providers.TargetInfo
 	fallback := func(reason error) (providers.Session, providers.Target, providers.TargetInfo, bool, error) {
@@ -157,8 +159,8 @@ func (app *App) validateConnect(ctx context.Context, proj *project, o *validateO
 		return nil, t, none, false, err
 	}
 	s, info, err := app.connect(ctx, proj.provider, t)
-	if errors.Is(err, ErrLogin) && ctx.Err() == nil {
-		return fallback(err)
+	if errors.Is(err, ErrLogin) && o.fallbackTarget != "" && ctx.Err() == nil {
+		return nil, t, none, false, fmt.Errorf("%w. The fallback target %s is not used for target %s, because it exists but its login failed. Fix its login or remove it", err, o.fallbackTarget, t.Name)
 	}
 	if err != nil {
 		return nil, t, none, false, err

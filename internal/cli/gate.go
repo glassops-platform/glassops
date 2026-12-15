@@ -43,6 +43,24 @@ var (
 	gateWrite  = permit.Write
 )
 
+// gateRekorProbe is the read of the Rekor log gate makes after cosign sign-blob failed. Tests
+// replace it.
+var gateRekorProbe = permit.ProbeRekor
+
+// recordSignOutput puts cosign's masked error output into the result as gate.sign_output when a
+// sign failed in cosign, so gate.json shows why. When cosign sign-blob itself failed it also
+// reads the Rekor log once and records what it saw as gate.sign_probe, because cosign never
+// prints the HTTP status of a failed upload.
+func recordSignOutput(ctx context.Context, res *run.Result, err error) {
+	if out, ok := permit.CosignOutput(err); ok {
+		res.Facts["gate.sign_output"] = out
+	}
+	var ce *permit.CosignError
+	if errors.As(err, &ce) && ce.Subcommand == "sign-blob" {
+		res.Facts["gate.sign_probe"] = gateRekorProbe(ctx)
+	}
+}
+
 type gateOptions struct {
 	target     string
 	planPath   string
@@ -54,6 +72,8 @@ type gateOptions struct {
 	// execCommands are the run texts of pipeline exec steps that may run with a session on the
 	// target. The PERMIT binds their sha256, never the text.
 	execCommands []string
+	// opsPermits are the operations PERMIT files a deploy gate verifies and lists.
+	opsPermits []string
 	// ops names the operations of an operations PERMIT, from --ops. Empty means a deploy gate.
 	ops []string
 	// params are the --param values for the operations in ops or read, each
@@ -109,6 +129,7 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 	f.StringSliceVar(&o.read, "read", nil, "read operation names from glassops.yaml, comma separated, to make a read PERMIT for one pull request. Needs --pr and --pr-head")
 	f.IntVar(&o.prNumber, "pr", 0, "with --read, the number of the pull request the reads are for")
 	f.StringVar(&o.prHead, "pr-head", "", "with --read, the head commit of that pull request. The PERMIT is made only when the pull request is still at this commit")
+	f.StringArrayVar(&o.opsPermits, "ops-permit", nil, "an operations PERMIT file that gate --ops wrote earlier in the run. Repeat for each. Each is verified and the deploy PERMIT lists its Id, and a missing or failing one denies")
 	f.StringArrayVar(&o.params, "param", nil, "with --ops or --read, a value for an operation param, as <operation>.<param>=<value>, or <param>=<value> when --ops names one operation. Repeat for each param. The PERMIT records the value")
 	return cmd
 }
@@ -150,6 +171,9 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	cfg := loaded.Config
 	rememberProjectDir(cfg, g.dir)
+	if len(o.opsPermits) > 0 && (len(o.ops) > 0 || len(o.read) > 0) {
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--ops-permit belongs to the deploy gate, not to --ops or --read")}
+	}
 	if len(o.ops) > 0 && len(o.read) > 0 {
 		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--ops and --read make different PERMITs, so give only one")}
 	}
@@ -294,6 +318,16 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 			allow = false
 		}
 	}
+	var opsRefs []permit.OpsPermitRef
+	if len(o.opsPermits) > 0 {
+		refs, check := gr.linkOpsPermits(c, o.opsPermits, cictx.SHA, loaded.SHA256(), expires)
+		checks = append(checks, check)
+		if check.Outcome.Denies() {
+			allow = false
+		} else {
+			opsRefs = refs
+		}
+	}
 	if len(gr.evidence) > 0 {
 		allow = false
 		checks = append(checks, gr.evidence...)
@@ -315,6 +349,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		ExecCommandsSHA256:  execSHAs,
 		Validation:          validated,
 		ValidateResult:      gr.validateResult(t, cs),
+		OpsPermits:          opsRefs,
 		Checks:              checks,
 	}
 	if p.ID == "" {
@@ -330,7 +365,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	for _, ch := range checks {
 		res.AddCheck(ch.Rule, ruleStatus(ch), ch.Detail)
 	}
-	if err := gateSign(&p, signer); err != nil {
+	if err := app.signPermit(ctx, res, &p, signer, cfg.Policy.Permit.SignWaitDuration()); err != nil {
 		res.AddCheck("permit", run.StatusError, fmt.Sprintf("sign: %v", err))
 		return app.finish(res, c, g)
 	}
@@ -350,6 +385,13 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	if len(execSHAs) > 0 {
 		res.Facts["gate.exec_commands_sha256"] = execSHAs
+	}
+	if len(opsRefs) > 0 {
+		ids := make([]string, 0, len(opsRefs))
+		for _, r := range opsRefs {
+			ids = append(ids, r.ID)
+		}
+		res.Facts["gate.ops_permits"] = ids
 	}
 	verdict := "deny"
 	if allow {
@@ -439,13 +481,26 @@ func newPermitID() string {
 	return hex.EncodeToString(b)
 }
 
-// resultFacts merges the facts from results/plan.json and results/validate.json when they
-// exist. It returns the validation the PERMIT binds to, or nil, and the validation.bound check
-// that says which and why. A result that exists but cannot be read is an evidence failure.
+// stepResults are the step results gate reads facts from, in order. plan and validate may
+// carry the provider's facts too. analyze, test and check carry only their own prefix, so a
+// later file cannot change a provider fact validate recorded.
+var stepResults = []string{"plan", "validate", "analyze", "test", "check"}
+
+// resultFacts merges the facts from the results of plan, validate, analyze, test and check
+// when they exist. It returns the validation the PERMIT binds to, or nil, and the
+// validation.bound check that says which and why. A result that exists but cannot be read is
+// an evidence failure. A test result for another target is not read, and gate records it in
+// gate.ignored_results.
 func (r *gateRun) resultFacts(g *globals, t providers.Target, cs providers.ChangeSet) (*permit.Validation, policy.Result) {
 	bound := policy.Result{Rule: "validation.bound", Outcome: policy.Skipped, Detail: "no validate result, so deploy runs a full deploy"}
 	var validated *permit.Validation
-	for _, step := range []string{"plan", "validate"} {
+	var ignored []string
+	defer func() {
+		if len(ignored) > 0 {
+			r.doc.Set("gate.ignored_results", ignored)
+		}
+	}()
+	for _, step := range stepResults {
 		rr, ok, err := readResult(filepath.Join(g.results(), step+".json"))
 		if err != nil {
 			r.evidenceFail("results."+step, err.Error())
@@ -459,7 +514,16 @@ func (r *gateRun) resultFacts(g *globals, t providers.Target, cs providers.Chang
 		}
 		// Only the allowlisted step and provider facts are copied. The result files are not
 		// signed, so a ci., target. or change. fact in one would speak for gate.
-		r.doc.MergeOnly(facts.ResultPrefixes(r.proj.provider.Name()), rr.Facts)
+		prefixes := facts.ResultPrefixes(r.proj.provider.Name())
+		if step != "plan" && step != "validate" {
+			// Coverage measured in another org says nothing about this target.
+			if step == "test" && rr.Target != "" && rr.Target != t.Name {
+				ignored = append(ignored, fmt.Sprintf("test: the result is for target %s, not %s", rr.Target, t.Name))
+				continue
+			}
+			prefixes = []string{step + "."}
+		}
+		r.doc.MergeOnly(prefixes, rr.Facts)
 		if step == "validate" {
 			r.validate = &rr
 			validated, bound = r.validation(rr, t, cs)
@@ -602,6 +666,17 @@ func (r *gateRun) targetFacts(ctx context.Context, t providers.Target, noConnect
 // targetFactsKeep is targetFacts, but it returns the session the guard logged in with, which the
 // caller must close, or nil when the guard did not run or did not pass.
 func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noConnect bool) (permit.Target, policy.Result, providers.Session) {
+	pt, check, sess, _ := r.targetFactsVia(ctx, t, noConnect, func() (providers.Session, providers.TargetInfo, error) {
+		return r.app.connect(ctx, r.proj.provider, t)
+	}, "")
+	return pt, check, sess
+}
+
+// targetFactsVia is targetFactsKeep with the login and guard done by conn, and note added to
+// the guard's detail when it passes. It also returns what the target reported, which is empty
+// unless the guard passed.
+func (r *gateRun) targetFactsVia(ctx context.Context, t providers.Target, noConnect bool, conn func() (providers.Session, providers.TargetInfo, error), note string) (permit.Target, policy.Result, providers.Session, providers.TargetInfo) {
+	var got providers.TargetInfo
 	pt := permit.Target{Name: t.Name, Tier: t.Tier, ID: t.ID, Kind: configuredKind(t)}
 	if pt.Kind != string(providers.KindUnknown) {
 		pt.KindSource = permit.KindDeclared
@@ -609,7 +684,7 @@ func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noCon
 	check := policy.Result{Rule: "guard", Outcome: policy.Skipped, Detail: fmt.Sprintf("--no-connect, so the guard did not run and the configured Id and %s are recorded", declaredKindText(pt.Kind))}
 	var kept providers.Session
 	if !noConnect {
-		s, info, err := r.app.connect(ctx, r.proj.provider, t)
+		s, info, err := conn()
 		var mm *guard.MismatchError
 		switch {
 		case errors.As(err, &mm):
@@ -623,12 +698,12 @@ func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noCon
 			check = policy.Result{Rule: "guard", Outcome: policy.Fail, Detail: "the guard could not run"}
 			r.evidenceFail("target", err.Error())
 		default:
-			kept = s
+			kept, got = s, info
 			r.doc.Merge(r.proj.provider.Name()+".", info.Facts)
 			pt.ID = info.ID
 			pt.Kind = string(info.Kind)
 			pt.KindSource = ""
-			check = policy.Result{Rule: "guard", Outcome: policy.Pass, Detail: fmt.Sprintf("%s %s", info.Kind, info.ID)}
+			check = policy.Result{Rule: "guard", Outcome: policy.Pass, Detail: fmt.Sprintf("%s %s%s", info.Kind, info.ID, note)}
 		}
 	}
 	r.doc.Set(facts.TargetName, pt.Name)
@@ -638,7 +713,7 @@ func (r *gateRun) targetFactsKeep(ctx context.Context, t providers.Target, noCon
 	if pt.KindSource != "" {
 		r.doc.Set(facts.TargetKindSource, pt.KindSource)
 	}
-	return pt, check, kept
+	return pt, check, kept, got
 }
 
 // configuredKind is the kind the guard requires for a target: its tier's rule, or else the

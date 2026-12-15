@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -204,6 +206,14 @@ func checkOperations(c *Config) []string {
 
 	for _, pn := range sortedKeys(c.Pipelines) {
 		for i, s := range c.Pipelines[pn] {
+			if s.Permit != "" {
+				pw := fmt.Sprintf("pipelines.%s[%d].permit", pn, i)
+				if s.Op == "" {
+					add("%s: only an op step takes permit", pw)
+				} else if err := CheckStepPermit(s.Permit); err != nil {
+					add("%s: %v", pw, err)
+				}
+			}
 			if s.Op == "" {
 				continue
 			}
@@ -253,4 +263,16 @@ func knownList(names []string) string {
 		return ", and none are declared"
 	}
 	return ", which has " + strings.Join(names, ", ")
+}
+
+// CheckStepPermit refuses an op step's permit path that is absolute or leaves the project dir.
+// The config check runs it when the config loads, and the pipeline parser again.
+func CheckStepPermit(p string) error {
+	slashed := strings.ReplaceAll(p, "\\", "/")
+	clean := path.Clean(slashed)
+	if filepath.IsAbs(p) || strings.HasPrefix(slashed, "/") || filepath.VolumeName(p) != "" ||
+		(len(slashed) > 1 && slashed[1] == ':') || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("permit %q must be a file path inside the project dir, such as .glassops/ops/<name>.json", p)
+	}
+	return nil
 }

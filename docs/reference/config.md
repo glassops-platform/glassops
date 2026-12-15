@@ -12,6 +12,7 @@ Beyond the schema, these rules are checked:
 - Every policy window names a time zone that exists, and its `from` and `to` differ.
 - Every blackout has valid dates and ends on or after its start date.
 - `policy.permit_ttl` is a duration from 5 minutes to 24 hours.
+- `policy.permit.sign_wait`, when set, is `0` or a duration with a unit up to 2 hours.
 - A separation of duties approval sets `environment` or `label`, and a `label` needs `approvers`.
 - Every `environments.<name>.devhub` names a configured target.
 - No pipeline step is empty.
@@ -110,7 +111,7 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `blackouts` | Date ranges (`from`, `to`, optional `tiers` and `reason`) when no deploy is allowed |
 | `rules` | `coverage_min`, `analyzer_max_severity`, `separation_of_duties`, `destructive_needs_label`, `validate_passed` (default `{ tiers: [prod] }`, `{ tiers: [] }` to switch it off) |
 | `permit_ttl` | How long a PERMIT stays valid, from `5m` to `24h`. The default is `2h` |
-| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. See [Sigstore signing](sigstore-signing.md). Operations PERMITs share its `identity`, `issuer` and `repository` |
+| `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. `sign_wait`, a duration up to `2h`, makes `gate` try again when `cosign sign-blob` fails, see [When signing fails](sigstore-signing.md#when-signing-fails). See [Sigstore signing](sigstore-signing.md). Operations PERMITs share its `identity`, `issuer`, `repository` and `sign_wait` |
 | `operations` | Settings for [operations PERMITs](#policyoperations) |
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
 | `actors` | Accepted by the schema. No command reads it yet |
@@ -137,7 +138,7 @@ These apply only to an operations PERMIT, made by [`gate --ops`](cli.md#glassops
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `window` is on |
+| `ttl` | `15m` | How long an operations PERMIT stays valid, a Go duration from `1m` to `24h`. It is still cut short by a blackout start, and by a window end when `window` is on. When a run signs its operations PERMITs before its deploy, set it to at least `policy.permit_ttl` plus the deploy's length, see [Sign every PERMIT before production changes](../guides/deploy-with-github.md#sign-every-permit-before-production-changes) |
 | `signing` | the value of `policy.permit.signing` | `hmac` or `sigstore`. `sigstore` makes operations require a Sigstore signature, and needs an identity and an issuer, here or under `policy.permit`. An HMAC PERMIT is then refused. Deploys keep using `policy.permit.signing` |
 | `identity` | the value of `policy.permit.identity` | The certificate identity a Sigstore operations PERMIT must carry. Set it when operations are signed in a different workflow from deploys, such as a scheduled workflow, because one identity names one workflow. Refused when operations are signed with HMAC |
 | `issuer` | the value of `policy.permit.issuer` | The OIDC issuer for `identity`. Refused when operations are signed with HMAC |
@@ -162,7 +163,7 @@ Here deploys run in the GlassOps reusable workflow and operations run in the pro
 
 ### `operations`
 
-Named commands for a long lived target that are not part of a deploy, such as a heartbeat query or a cache refresh. Each is declared once, so `config_sha256` binds its command and the change that added it went through the repository's normal review. [`gate --ops`](cli.md#glassops-gate) issues the PERMIT for them, and an exec step names one with `op`. Names follow the same rule as every other name: lowercase letters, digits, `_` and `-`, starting with a letter.
+Named commands for a long lived target that are not part of a deploy, such as a heartbeat query or a cache refresh. Each is declared once, so `config_sha256` binds its command and the change that added it went through the repository's normal review. [`gate --ops`](cli.md#glassops-gate) issues the PERMIT for them, and an exec step names one with `op`. Names follow the same rule as every other name: lowercase letters, digits, `_` and `-`, starting with a letter. An operation runs on a Salesforce target. The exec provider can sign an operations PERMIT, but it cannot hand a session to an operation, so the step and `glassops op` refuse it.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -241,7 +242,7 @@ A param with `data: true` takes a path to a file whose bytes the PERMIT binds by
 
 ### Read operations and read-only logins
 
-A read operation runs under a [read PERMIT](permit-and-rules.md#read-permit). This feature is not released yet.
+A read operation runs under a [read PERMIT](permit-and-rules.md#read-permit).
 
 ```yaml
 targets:
@@ -406,7 +407,7 @@ Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a s
 
 An exec step with `target` runs its command logged in to that target, a name under `targets` or `environments`. See [exec steps with a target](cli.md#glassops-run). On any tier but `ephemeral` it needs a PERMIT from `gate --exec-command` that binds the command.
 
-An exec step may set `op: <name>` instead of `run`, `target` and `login`. It then takes its command, target and login from that [operation](#operations), so the gate binding and the step text cannot drift apart. A list `run` takes its values from the PERMIT. `op` cannot be combined with `run`, `target` or `login`, and the name must be declared under `operations`, which the config check enforces when the config loads. A step with `op` runs with an [operations PERMIT](permit-and-rules.md#operations-permit), from `gate --ops`.
+An exec step may set `op: <name>` instead of `run`, `target` and `login`. It then takes its command, target and login from that [operation](#operations), so the gate binding and the step text cannot drift apart. A list `run` takes its values from the PERMIT. `op` cannot be combined with `run`, `target` or `login`, and the name must be declared under `operations`, which the config check enforces when the config loads. A step with `op` runs with an [operations PERMIT](permit-and-rules.md#operations-permit), from `gate --ops`. It reads `.glassops/permit.json` unless it sets `permit: <path>`, a path inside the project dir such as one `gate --ops --permit` wrote earlier in the pipeline. An absolute path or one that leaves the project dir is refused when the config loads, and `permit` is refused on any step without `op`.
 
 An exec step with `login` logs in with that [named login](#targets) of the target instead of the target's own `auth`. `login` needs `target`, and the name must be one the target defines under `logins`, which the config check enforces when the config loads. A `login` on a step whose target is only under `environments`, or on a step that is not `exec`, is refused. The guard still runs, so the org must be the target's org Id, and the PERMIT check is the same as without `login`.
 

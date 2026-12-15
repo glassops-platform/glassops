@@ -23,7 +23,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `exec_commands_sha256` | Only when `gate` ran with `--exec-command` or `--ops`. The sorted SHA-256 of each exec step command that may run logged in to the target. A run text is hashed as a one element JSON array of strings. An operation whose `run` is a list is hashed as `argv:v1`, a newline, then the argument list its values make as a JSON array, so the two kinds of digest can never be equal. The text is never stored |
 | `operations` | Only for an operations PERMIT. The sorted names of the operations it was issued for. It is evidence, and the signature covers it. The command hashes above are what bind |
 | `operation_params` | Only for an operations PERMIT whose operations take [params](config.md#operation-params). For each operation, the value `gate` bound for each param: `{"publish-site": {"site": "Portfolio"}}`. A `file` param records `{"value": "scripts/apex/x.apex", "blob": "<sha>"}`, the file's git blob at the commit. The run takes its values from here and nowhere else. A `data` param records `{"value": "artifacts/reads.json", "sha256": "<hash of the file's bytes>"}`, and a command that has one is hashed as `argv:v2`, which adds the hash of each data file. A reader older than v1.4 refuses a PERMIT that carries it |
-| `login` | Only for an operations PERMIT whose operations run as a [named login](config.md#targets). The login's name, which `gate --ops` logged in as. An operation runs under the PERMIT only when it runs as this login. Absent for the target's default login. Not released yet, and a reader older than the release that adds it refuses a PERMIT that carries it |
+| `login` | Only for an operations PERMIT whose operations run as a [named login](config.md#targets). The login's name, which `gate --ops` logged in as. An operation runs under the PERMIT only when it runs as this login. Absent for the target's default login. A reader older than v1.6.0-rc.3 refuses a PERMIT that carries it |
 | `pull_request` | Only for a read PERMIT. The pull request `number`, its `head_sha`, whether it is from a `fork`, the fork `label` found, and the `run_id` of the workflow run that started the trusted job. See [Read PERMIT](#read-permit) |
 | `read_only` | Only for a read PERMIT. The proof for the one login: `login`, `writable_objects`, `system_permissions` and `code`, the Apex classes and pages it can run with the SHA-256 of each body |
 | `reserve` | Only for a read PERMIT on a target or login with a reserve. The daily API requests `remaining`, the `max`, and the `floor` that had to stay left |
@@ -134,6 +134,8 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 | `operations` | absent | the operation names |
 | `operation_params` | absent | the value of each param, and the blob of each `file` param |
 | `login` | absent | the operations' named login, absent for the default login |
+| `run` | absent | on GitHub Actions, the run it was made in: `ci` (`github`), `repository` and `id` (`GITHUB_RUN_ID`). Absent anywhere else |
+| `ops_permits` | the operations PERMITs given with `gate --ops-permit`: each one's `id`, `operations` and `sha256`, the SHA-256 of the bytes its signature covers | absent |
 | Lifetime | `policy.permit_ttl` | `policy.operations.ttl`, default 15 minutes |
 | Signing | `policy.permit.signing`, `identity`, `issuer` | `policy.operations.signing`, `identity` and `issuer` where set, else the `policy.permit` values. The repository is shared |
 | Run from | any ref | the default branch only |
@@ -141,7 +143,7 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 
 What `gate --ops` checks, in the PERMIT's `checks`:
 
-- `guard`: the org Id and tier guard on the operations' one target, logged in as the operations' one login, the login `op` runs them as. That is the named login the operations' `login` names, and the target's default login when they name none. A named login's check detail starts with `login <name>:`. Not released yet: up to v1.6.0-rc.2 the guard logs in with the default login.
+- `guard`: the org Id and tier guard on the operations' one target, logged in as the operations' one login, the login `op` runs them as. That is the named login the operations' `login` names, and the target's default login when they name none. A named login's check detail starts with `login <name>:`. Before v1.6.0-rc.3 the guard logged in with the default login.
 - `default_branch`: the run's ref is the repository's default branch. See [`glassops gate`](cli.md#glassops-gate) for where the default branch comes from. A pull request, a tag or any other branch is denied, so a branch cannot add an operation and run it.
 - `tree`: git `HEAD` is the run's commit and no tracked file is modified, the check `deploy` makes. The script a command runs is then the reviewed one.
 - `config_commit`: `glassops.yaml` is committed. The commit that last changed it is recorded.
@@ -152,7 +154,9 @@ What `gate --ops` checks, in the PERMIT's `checks`:
 
 An operations PERMIT can never authorize a deploy. `deploy`, and an exec step that carries its own `run`, refuse it by name before any login. A deploy PERMIT cannot authorize an operation either. The `permit verify` command checks an operations PERMIT without a plan. It checks the signature, expiry, a lifetime of at most `policy.operations.ttl`, the target, the commit and the config hash, and that each operation the PERMIT lists is still declared on this target with the command the PERMIT binds and the login the PERMIT records. Because the commands are bound by hash, a PERMIT for one operation does not serve another operation with a different command, and an edited `run` no longer matches.
 
-A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. Update the verifying side first.
+An operation step and `glassops op` check the run before any login. A PERMIT that records a run is refused in another run and outside a GitHub Actions run, and a PERMIT that records none is refused inside one. The attempt is not part of the run, so a re-run of a failed job uses the PERMIT its run already holds. `permit verify` checks the run too when it runs in a GitHub Actions run, and outside one it reports the run as the `permit.run` fact without checking it. A deploy gate given `--ops-permit` checks each operations PERMIT the same way an operation step would, at the deploy's commit and config. Outside a GitHub Actions run it does not check the run, and says so in the check's detail. It refuses one that expires before the deploy PERMIT, and lists it in `ops_permits` before it signs. A run that could not sign one never reaches the deploy. `ops_permits` is evidence of which operations PERMITs stood behind the deploy. An operation step does not require that its PERMIT is one a deploy PERMIT listed. See [Sign every PERMIT before production changes](../guides/deploy-with-github.md#sign-every-permit-before-production-changes).
+
+A PERMIT with a `kind` field cannot be read by a `glassops` older than v1.3, which refuses fields it does not know. A PERMIT with `run` or `ops_permits` cannot be read by one older than v1.6.0-rc.5. Update the verifying side first.
 
 ### Param values
 
@@ -168,7 +172,7 @@ Rego rules see `permit.kind` in the facts, `deploy` or `operations`, `ops.login`
 
 ## Read PERMIT
 
-A read PERMIT lets a trusted workflow run a read-only command against production for one pull request. The usual case is a pull request check that exports live data from production to compare it with a branch. The check must be able to read production, and the pull request's code must not be able to write to it. `glassops gate --read <name>[,<name>] --pr <n> --pr-head <sha>` issues a PERMIT of kind `read`. The operations are declared with `read: true`, see [Read operations](config.md#read-operations-and-read-only-logins). This feature is not released yet.
+A read PERMIT lets a trusted workflow run a read-only command against production for one pull request. The usual case is a pull request check that exports live data from production to compare it with a branch. The check must be able to read production, and the pull request's code must not be able to write to it. `glassops gate --read <name>[,<name>] --pr <n> --pr-head <sha>` issues a PERMIT of kind `read`. The operations are declared with `read: true`, see [Read operations](config.md#read-operations-and-read-only-logins).
 
 The pattern is a trusted reader. The workflow that holds the credentials runs on `workflow_run`, so it runs the default branch's code and not the pull request's. It checks out the pull request's files as data and never runs them. A fork's pull request is read only after a maintainer puts the label `glassops:read` (or `policy.reads.fork_label`) on it, and the label is read again at gate. The job needs `actions: read`, `issues: read` and `pull-requests: read`. After a maintainer labels a fork's pull request, the maintainer runs the trusted job again.
 
@@ -188,7 +192,7 @@ A read PERMIT differs from an operations PERMIT in these ways:
 
 What `gate --read` checks, in the PERMIT's `checks`:
 
-- `guard` and `guard.inspector`: the org Id and tier guard, for the read login and for its inspector. Both log in as named logins, never the default login.
+- `guard` and `guard.inspector`: the org Id and tier guard, for the read login and for its inspector. Both log in as named logins, never the default login. The inspector passes the full guard first. The read login's org Id comes from its own login and its kind from the inspector, because a least-privilege read login often cannot read the org's own record (see [the guard](cli.md#the-guard)).
 - `default_branch`, `tree` and `config_commit`, as for an operations PERMIT. The default branch is the branch whose code runs, so a pull request cannot change the commands.
 - `pull_request`: `gate --read` runs only in a job that a `workflow_run` event started, and it reads that event's payload, which GitHub wrote. `--pr` and `--pr-head` usually come from an artifact the pull request's own workflow made, so they are checked against the event, and a mismatch is a deny. The event's `event` must be `pull_request`. Its `head_sha` must be `--pr-head`. Its `head_repository` must be the head repository the API gives for pull request `--pr`. When the event lists pull requests, as it does for a pull request from the same repository, `--pr` must be one of them. A fork's event lists none, so the head repository and head commit carry the binding there. The run id goes into the PERMIT's `pull_request` block as `run_id`. Then the pull request, read from the API, must be open with head `--pr-head`. For a fork, the newest `labeled` event for the label must come after the time GitHub first created a `pull_request` workflow run for this head. That time is set by GitHub, not by the commit's author. A label added for an earlier head is therefore not enough, because a push after it makes a later head. A head with no such run, or an answer that cannot be read, is a deny. `op` makes the same check of the pull request again just before it runs the command, and stops with exit 2 and the `pull_request` check when the pull request is closed, has moved, or for a fork has lost its label.
 - `read_only.objects`, `read_only.system` and `read_only.code`: the proof described below.
@@ -200,7 +204,7 @@ What `gate --read` checks, in the PERMIT's `checks`:
 
 A login is read only when it cannot change production by any route. `gate --read` does not take the config's word for it. It asks the target.
 
-A least-privilege read login, such as a user on an integration license, usually cannot read its own permissions, and cannot read the API limits either, because both need View Setup. So each read-only login names a second login, the inspector, with `read_only.inspector`. The inspector holds View Setup. GlassOps uses it only for its own queries about the read login and for the reserve reading. No operation, pipeline step or exec step may use it, and a config that does is refused. Both logins are guarded.
+A least-privilege read login, such as a user on an integration license, usually cannot read its own permissions, and cannot read the API limits either, because both need View Setup. So each read-only login names a second login, the inspector, with `read_only.inspector`. The inspector holds View Setup. GlassOps uses it only for its own queries about the read login and for the reserve reading. No operation, pipeline step or exec step may use it, and a config that does is refused. Both logins are guarded, the inspector first. The read login is never asked to read the org's own record, which needs View Setup too.
 
 The proof has three parts, each a check in the PERMIT:
 
@@ -299,6 +303,7 @@ Configured as `policy.rules.coverage_min`, a whole number from 0 to 100.
 - Otherwise it checks each changed Apex class against the per class coverage facts from the validate result. A class below the minimum fails. A class with no coverage fact fails too, unless it is a test class. Salesforce reports no coverage for test classes. `plan` reads each changed class file and records the ones annotated `@IsTest` (any case, with or without arguments) in the fact `salesforce.apex_test_classes`. Those are treated as test classes whatever their names, and the detail says how many and why. A `@IsTest` method inside a normal class does not make the class a test class. An Apex `interface` or `enum` has no executable lines, so Salesforce lists no coverage for it. `plan` also records the changed classes whose top level type is an `interface` or `enum` in the fact `salesforce.apex_nonexecutable_types`. Those are not measured, and the detail gives their count. An abstract class is a class and is still measured, and so is a class that implements an interface or holds an inner interface. A type in that fact that does have a coverage entry is still held to the minimum. A plan file written before these facts existed has neither, and then a name ending in `Test` or `_Test` marks a test class and an interface with no coverage fails as before.
 - `skipped` when the change set has no Apex class with coverage to measure, such as a change with no Apex or only test classes. A rule that measured nothing never reads as a pass.
 - `pass` when every measured class is at or above the minimum.
+- With `test.coverage.org_min` also set, `gate` adds the check `coverage_min.org` when `results/test.json` holds `test.org_coverage` from tests run against the gate's target. It fails when the org-wide figure is below `org_min`. Up to v1.6.0-rc.6 `gate` did not read `test.json`, so this check never ran.
 
 ### `validate_passed`
 
@@ -349,7 +354,7 @@ The PERMIT's `separation_of_duties` block records the result. Its `mode` is `enf
 Configured as `policy.rules.analyzer_max_severity`, a whole number from 1 to 5, where 1 is the worst.
 
 - `skipped` when it is not set.
-- `skipped` when there are no analyze facts, because the analyzer did not run. This is the one place a missing fact does not fail: a limit with no analysis behind it is not enforced until analysis exists.
+- `skipped` when there are no analyze facts, because `glassops analyze` did not run. `gate` reads them from `results/analyze.json`. Up to v1.6.0-rc.6 it did not read that file, so the rule was always skipped. This is the one place a missing fact does not fail: a limit with no analysis behind it is not enforced until analysis exists.
 - `fail` when the facts show any violations at the configured severity or worse.
 - `pass` otherwise.
 

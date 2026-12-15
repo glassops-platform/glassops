@@ -119,13 +119,7 @@ func TestValidateTestLevelFollowsTierOfTargetUsed(t *testing.T) {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
 	// The fallback's tier counts, not the requested target's.
-	fp.auth = func(tg providers.Target) error {
-		if tg.Name == "qa" {
-			return errors.New("no")
-		}
-		return nil
-	}
-	if code := h.exec("validate", "--target", "qa", "--fallback-target", "scratch"); code != exitcode.OK {
+	if code := h.exec("validate", "--target", "ghost", "--fallback-target", "scratch"); code != exitcode.OK {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
 	if len(levels) != 2 || levels[0] != "NoTestRun" || levels[1] != "NoTestRun" {
@@ -261,12 +255,12 @@ func TestValidateFallbacks(t *testing.T) {
 			exitcode.OK, "scratch", true, []string{"scratch"}},
 		{"not configured, no fallback", []string{"--target", "ghost"}, loginFails(),
 			exitcode.Error, "", false, nil},
-		{"login fails, fallback set", []string{"--target", "qa", "--fallback-target", "scratch"}, loginFails("qa"),
-			exitcode.OK, "scratch", true, []string{"qa", "scratch"}},
+		{"login fails, fallback set, no fallback used", []string{"--target", "qa", "--fallback-target", "scratch"}, loginFails("qa"),
+			exitcode.Error, "", false, []string{"qa"}},
 		{"login fails, no fallback", []string{"--target", "qa"}, loginFails("qa"),
 			exitcode.Error, "", false, []string{"qa"}},
-		{"fallback login fails too", []string{"--target", "qa", "--fallback-target", "scratch"}, loginFails("qa", "scratch"),
-			exitcode.Error, "", false, []string{"qa", "scratch"}},
+		{"fallback login fails too", []string{"--target", "ghost", "--fallback-target", "scratch"}, loginFails("scratch"),
+			exitcode.Error, "", false, []string{"scratch"}},
 		{"fallback not configured", []string{"--target", "ghost", "--fallback-target", "ghost2"}, loginFails(),
 			exitcode.Error, "", false, nil},
 		{"primary works, fallback unused", []string{"--target", "qa", "--fallback-target", "scratch"}, loginFails(),
@@ -343,11 +337,11 @@ func TestValidateTestLevelPrecedence(t *testing.T) {
 		{"default when tier has no entry", "{ default: RunLocalTests, ephemeral: NoTestRun }", []string{"--target", "qa"}, "", "RunLocalTests"},
 		{"empty when neither is set", "{ ephemeral: NoTestRun }", []string{"--target", "qa"}, "", ""},
 		{"after fallback, tier of fallback wins", "{ default: RunLocalTests, ephemeral: NoTestRun }",
-			[]string{"--target", "qa", "--fallback-target", "scratch"}, "qa", "NoTestRun"},
+			[]string{"--target", "ghost", "--fallback-target", "scratch"}, "", "NoTestRun"},
 		{"after fallback, default applies", "{ default: RunLocalTests, qa: RunAllTestsInOrg }",
-			[]string{"--target", "qa", "--fallback-target", "scratch"}, "qa", "RunLocalTests"},
+			[]string{"--target", "ghost", "--fallback-target", "scratch"}, "", "RunLocalTests"},
 		{"after fallback, empty when neither", "{ qa: RunAllTestsInOrg }",
-			[]string{"--target", "qa", "--fallback-target", "scratch"}, "qa", ""},
+			[]string{"--target", "ghost", "--fallback-target", "scratch"}, "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
