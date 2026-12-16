@@ -34,13 +34,14 @@ The CLI lives at the repository root (`cmd/`, `internal/`, `schemas/`). Each ste
 | `verify` | After a deploy, checks that the target holds what the plan says |
 | `report` | Summarises every result as markdown and SARIF |
 | `evidence pack` | Copies the PERMIT and every step result into one folder with an index, for archiving or publishing |
+| `evidence rollup` | Counts what a set of PERMITs decided, per rule, kind and tier, across many runs |
 | `env create`, `env delete`, `env sweep` | Create, delete and sweep ephemeral scratch orgs that later steps use |
 | `test` | Runs Apex tests with coverage on a target and writes JUnit XML |
 | `check` | Runs your own project scripts |
 | `analyze` | Runs the Code Analyzer and records violation counts. Needs `analyze.enabled: true` and the `glassops-analyzer` image |
 | `run` | Runs a named pipeline from `glassops.yaml`, such as the default `pr` and `deploy` |
 
-Commands exit 0 on pass, 1 on a failed check and 2 on a tool error, and every command except `report` and `evidence pack` writes a result file to `.glassops/results/`. See the [CLI reference](docs/reference/cli.md), the [configuration reference](docs/reference/config.md), [PERMIT and rules](docs/reference/permit-and-rules.md), [Run a pipeline](docs/guides/run-a-pipeline.md) and the [GitHub deploy guide](docs/guides/deploy-with-github.md).
+Commands exit 0 on pass, 1 on a failed check and 2 on a tool error, and every command except `report`, `evidence pack` and `evidence rollup` writes a result file to `.glassops/results/`. See the [CLI reference](docs/reference/cli.md), the [configuration reference](docs/reference/config.md), [PERMIT and rules](docs/reference/permit-and-rules.md), [Run a pipeline](docs/guides/run-a-pipeline.md) and the [GitHub deploy guide](docs/guides/deploy-with-github.md).
 
 ---
 
