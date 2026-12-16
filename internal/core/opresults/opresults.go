@@ -16,14 +16,19 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/glassops-platform/glassops/internal/core/permit"
 )
 
 // Schema names the statement format.
 const Schema = "glassops.op-results/v1"
+
+// operationName is the rule for an operation name.
+var operationName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 // MaxFiles is the most files an output folder may hold. More stops signing.
 const MaxFiles = 10000
@@ -140,8 +145,15 @@ func Parse(data []byte) (Statement, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return Statement{}, fmt.Errorf("the statement is not valid JSON: %w", err)
 	}
-	if s.Schema != Schema {
+	switch {
+	case s.Schema != Schema:
 		return Statement{}, fmt.Errorf("the statement's schema is %q, not %s", s.Schema, Schema)
+	case !operationName.MatchString(s.Operation):
+		return Statement{}, fmt.Errorf("the statement's operation %q is not an operation name", s.Operation)
+	case s.Permit.Kind != permit.KindRead:
+		return Statement{}, fmt.Errorf("the statement names a PERMIT of kind %q, and only a read PERMIT has one", s.Permit.Kind)
+	case s.ExitCode != 0:
+		return Statement{}, fmt.Errorf("the statement records exit code %d, and only a command that exited 0 gets one", s.ExitCode)
 	}
 	canon, err := Canonical(s)
 	if err != nil {
@@ -177,6 +189,11 @@ func Walk(dir string) ([]File, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if !utf8.ValidString(rel) {
+			// JSON would write it with replacement characters, and the statement could then
+			// never match the folder.
+			return fmt.Errorf("%q is not a UTF-8 name, so the folder is not signed", rel)
+		}
 		switch {
 		case d.IsDir():
 			return nil

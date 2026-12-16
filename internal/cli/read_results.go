@@ -57,10 +57,14 @@ func makeOutputDir(g *globals, op string) (string, error) {
 		return "", fmt.Errorf("results dir: %v", err)
 	}
 	dir := filepath.Join(results, opresults.OutputName(op))
-	if _, err := os.Lstat(dir); err == nil {
-		return "", fmt.Errorf("the output folder %s already exists. What an earlier run left there would enter the results statement, so remove it or use a fresh results folder", dir)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("the output folder %s: %v", dir, err)
+	// An earlier run's folder, statement or bundle is refused, so nothing it left can pass for
+	// this run's.
+	for _, p := range []string{dir, filepath.Join(results, opresults.StatementName(op)), filepath.Join(results, opresults.BundleName(op))} {
+		if _, err := os.Lstat(p); err == nil {
+			return "", fmt.Errorf("%s already exists. What an earlier run left would pass for this read's results, so remove it or use a fresh results folder", p)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("%s: %v", p, err)
+		}
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return "", fmt.Errorf("the output folder %s: %v", dir, err)
@@ -68,17 +72,29 @@ func makeOutputDir(g *globals, op string) (string, error) {
 	return dir, nil
 }
 
+// removeResults removes the statement and bundle of operation op next to its output folder. They
+// did not exist before the command ran, so any found when no statement is signed were written by
+// the command, or are half of a failed write.
+func removeResults(outDir, op string) {
+	dir := filepath.Dir(outDir)
+	_ = os.Remove(filepath.Join(dir, opresults.StatementName(op)))
+	_ = os.Remove(filepath.Join(dir, opresults.BundleName(op)))
+}
+
 // readResults signs the results statement of a read operation that exited 0, and adds the
 // results check to res. A command that exited with any other code gets no statement. A walk or
-// signing failure is an error, so the step exits 2 and the output is left unsigned.
+// signing failure is an error, so the step exits 2 and the output is left unsigned. When no
+// statement is signed, no statement or bundle is left on disk.
 func (app *App) readResults(ctx context.Context, g *globals, c ci.CI, s pipeline.Step, op *opRun, res *run.Result, started time.Time, code int) {
 	finished := app.Now()
 	if code != 0 {
+		removeResults(op.outDir, s.Op)
 		res.AddCheck(checkResults, run.StatusSkipped, fmt.Sprintf("the command exited %d, so no results statement was signed, and nothing vouches for what is in %s", code, op.outDir))
 		return
 	}
 	detail, err := app.writeReadResults(ctx, g, c, s, op, res, started, finished, code)
 	if err != nil {
+		removeResults(op.outDir, s.Op)
 		res.AddCheck(checkResults, run.StatusError, fmt.Sprintf("%v. The files in %s are not vouched for", err, op.outDir))
 		return
 	}
@@ -188,6 +204,9 @@ func (app *App) signStatement(ctx context.Context, res *run.Result, data []byte,
 type verifyResultsOptions struct {
 	bundle, dir, permit, prHead string
 	pr                          int
+	// The flags given, so a flag given an empty value, such as an unset variable, is refused
+	// and never read as a check left off.
+	permitSet, prSet, prHeadSet bool
 }
 
 func newEvidenceVerifyResultsCommand(app *App, g *globals) *cobra.Command {
@@ -204,6 +223,8 @@ func newEvidenceVerifyResultsCommand(app *App, g *globals) *cobra.Command {
 			"something does not, and 2 when a file cannot be read or the config is not set up for it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f := cmd.Flags()
+			o.permitSet, o.prSet, o.prHeadSet = f.Changed("permit"), f.Changed("pr"), f.Changed("pr-head")
 			return app.verifyResults(g, args[0], o)
 		},
 	}
@@ -218,8 +239,22 @@ func newEvidenceVerifyResultsCommand(app *App, g *globals) *cobra.Command {
 
 // verifyResults is glassops evidence verify-results.
 func (app *App) verifyResults(g *globals, path string, o *verifyResultsOptions) error {
-	stop := func(err error) error { return &exitcode.ExitError{Code: exitcode.Error, Err: err} }
 	var problems []string
+	stop := func(err error) error {
+		// What already failed is printed too, so the output is whole.
+		for _, p := range problems {
+			fmt.Fprintf(app.Stdout, "fail     %s\n", oneLine(p))
+		}
+		return &exitcode.ExitError{Code: exitcode.Error, Err: err}
+	}
+	switch {
+	case o.permitSet && strings.TrimSpace(o.permit) == "":
+		return stop(errors.New("--permit was given an empty path"))
+	case o.prSet && o.pr <= 0:
+		return stop(fmt.Errorf("--pr %d is not a pull request number", o.pr))
+	case o.prHeadSet && strings.TrimSpace(o.prHead) == "":
+		return stop(errors.New("--pr-head was given an empty commit"))
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return stop(fmt.Errorf("read the statement: %w", err))
@@ -269,7 +304,7 @@ func (app *App) verifyResults(g *globals, path string, o *verifyResultsOptions) 
 		fmt.Fprintf(app.Stdout, "pass     files      %d files in %s match the statement\n", len(got), dir)
 	}
 
-	if o.permit != "" {
+	if o.permitSet {
 		p, err := permit.Read(o.permit)
 		if err != nil {
 			return stop(fmt.Errorf("read the PERMIT: %w", err))
@@ -285,15 +320,15 @@ func (app *App) verifyResults(g *globals, path string, o *verifyResultsOptions) 
 		}
 	}
 	prOK := true
-	if o.pr != 0 && st.PullRequest.Number != o.pr {
+	if o.prSet && st.PullRequest.Number != o.pr {
 		prOK = false
 		problems = append(problems, fmt.Sprintf("pull_request: the statement is for pull request %d, not %d", st.PullRequest.Number, o.pr))
 	}
-	if o.prHead != "" && st.PullRequest.HeadSHA != o.prHead {
+	if o.prHeadSet && st.PullRequest.HeadSHA != o.prHead {
 		prOK = false
 		problems = append(problems, fmt.Sprintf("pull_request: the statement is for head %s, not %s", st.PullRequest.HeadSHA, o.prHead))
 	}
-	if (o.pr != 0 || o.prHead != "") && prOK {
+	if (o.prSet || o.prHeadSet) && prOK {
 		fmt.Fprintf(app.Stdout, "pass     pull_request %d at %s\n", st.PullRequest.Number, short(st.PullRequest.HeadSHA))
 	}
 	return app.verifyResultsEnd(problems)

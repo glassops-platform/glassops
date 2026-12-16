@@ -512,6 +512,10 @@ func packResults(dir string, idx *Index) ([]entry, error) {
 			e.started = r.Started
 			out = append(out, e)
 		case opresults.Schema:
+			if _, err := opresults.Parse(data); err != nil {
+				idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: "it is not a results statement glassops op wrote: " + err.Error()})
+				continue
+			}
 			out = append(out, newEntry(name, KindReadResults, data))
 		case engineResultSchema:
 			// The step result that read it carries what it says.

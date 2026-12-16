@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -263,6 +263,10 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 	stop := func(check string, err error) (*sessionStep, error) {
 		if op != nil && op.cleanup != nil {
 			op.cleanup()
+		}
+		if op != nil && op.outDir != "" {
+			// Still empty, since the command never ran. A retry can make it again.
+			_ = os.Remove(op.outDir)
 		}
 		_ = sess.Close()
 		return fail(check, err)

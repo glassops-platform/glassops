@@ -247,3 +247,52 @@ func TestReadOpResultsRefusals(t *testing.T) {
 		}
 	})
 }
+
+func TestVerifyResultsRefusesAnEmptyFlag(t *testing.T) {
+	e := outputReadEnv(t)
+	e.mustGate(t)
+	writingRead(t, 0, map[string]string{"results.json": "{}"})
+	if code := e.runOp("site-export"); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, e.out)
+	}
+	for _, args := range [][]string{{"--pr-head", ""}, {"--pr", "0"}, {"--permit", ""}} {
+		if code := e.verifyResults(args...); code != exitcode.Error || strings.Contains(e.out.String(), "verify-results: pass") {
+			t.Errorf("%v: exit %d, output:\n%s", args, code, e.out)
+		}
+	}
+}
+
+func TestReadOpLeavesNoStatementItDidNotSign(t *testing.T) {
+	t.Run("a statement left from an earlier run", func(t *testing.T) {
+		e := outputReadEnv(t)
+		e.mustGate(t)
+		e.write(t, ".glassops/results/"+opresults.StatementName("site-export"), "{}")
+		calls, _, _ := writingRead(t, 0, nil)
+		if code := e.runOp("site-export"); code != exitcode.Error || *calls != 0 || !strings.Contains(e.out.String(), "already exists") {
+			t.Fatalf("exit %d, ran %d, output:\n%s", code, *calls, e.out)
+		}
+		if _, err := os.Stat(filepath.Join(e.resultsDir(), opresults.OutputName("site-export"))); err == nil {
+			t.Fatal("the output folder was made anyway")
+		}
+	})
+	t.Run("a statement the failed command planted", func(t *testing.T) {
+		e := outputReadEnv(t)
+		e.mustGate(t)
+		saved := sessionArgvRunner
+		t.Cleanup(func() { sessionArgvRunner = saved })
+		sessionArgvRunner = func(_ context.Context, _ string, _ []string, _ []string, _, _ io.Writer) (int, error) {
+			for _, n := range []string{opresults.StatementName("site-export"), opresults.BundleName("site-export")} {
+				_ = os.WriteFile(filepath.Join(e.resultsDir(), n), []byte("{}"), 0o644)
+			}
+			return 1, nil
+		}
+		if code := e.runOp("site-export"); code != exitcode.Fail {
+			t.Fatalf("exit %d, output:\n%s", code, e.out)
+		}
+		for _, n := range []string{opresults.StatementName("site-export"), opresults.BundleName("site-export")} {
+			if _, err := os.Stat(filepath.Join(e.resultsDir(), n)); err == nil {
+				t.Errorf("%s was left behind", n)
+			}
+		}
+	})
+}

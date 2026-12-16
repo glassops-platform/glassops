@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -192,5 +193,36 @@ func TestCompare(t *testing.T) {
 		if !strings.Contains(d, w) {
 			t.Errorf("want %q in %s", w, d)
 		}
+	}
+}
+
+func TestParseRefusesWhatOpNeverSigns(t *testing.T) {
+	for name, edit := range map[string]func(*Statement){
+		"an operation name with a path": func(s *Statement) { s.Operation = "../../x" },
+		"a PERMIT of another kind":      func(s *Statement) { s.Permit.Kind = permit.KindOperations },
+		"a failed command":              func(s *Statement) { s.ExitCode = 1 },
+	} {
+		s := statement()
+		edit(&s)
+		canon, err := Canonical(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Parse(canon); err == nil {
+			t.Errorf("%s was parsed", name)
+		}
+	}
+}
+
+func TestWalkRefusesANameThatIsNotUTF8(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bad\xff.json"), []byte("{}"), 0o644); err != nil {
+		t.Skipf("this file system takes no such name: %v", err)
+	}
+	if des, _ := os.ReadDir(dir); len(des) != 1 || utf8.ValidString(des[0].Name()) {
+		t.Skip("this file system stores the name as valid UTF-8")
+	}
+	if _, err := Walk(dir); err == nil || !strings.Contains(err.Error(), "not a UTF-8 name") {
+		t.Fatalf("err %v", err)
 	}
 }
