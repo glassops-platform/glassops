@@ -396,7 +396,7 @@ tools:
 
 Each entry under `tools.sf.plugins` is an sf plugin's npm package name and one exact version. A range such as `^2.0.1` is refused. sf asks before it installs a plugin that is not digitally signed, and `setup` answers yes only for an entry with `unsigned: true`, so an unsigned plugin is refused unless the config allows it.
 
-An exec step that runs with a target, an op step and `glassops op` refuse before any login when a listed plugin is not installed at its version, with a hint to run `glassops setup`. [`glassops doctor`](cli.md#glassops-doctor) reports each plugin's installed version against the configured one. Plugins need provider `salesforce`.
+An exec step that runs with a target, an op step and `glassops op` refuse before any login when a listed plugin is not installed at its version, with a hint to run `glassops setup`. sf lists a plugin it would install on first use, a just-in-time plugin, before it is installed. GlassOps counts such a plugin only once it is installed, so `setup` installs it and sf never fetches it during a step that holds a login. [`glassops doctor`](cli.md#glassops-doctor) reports each plugin's installed version against the configured one. Plugins need provider `salesforce`.
 
 Every sf command GlassOps runs, and `setup`'s install, starts without `GLASSOPS_PERMIT_KEY`, `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, because a plugin's code can run on any sf command.
 

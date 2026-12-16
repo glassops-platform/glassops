@@ -37,6 +37,29 @@ func TestPluginsReadsTheInstalledVersions(t *testing.T) {
 	}
 }
 
+// sf lists a just-in-time plugin it has not installed with type jit and the version it would
+// install. It is not installed, so setup must install it and a step must not take it as there.
+func TestPluginsLeavesOutJustInTimePlugins(t *testing.T) {
+	for _, out := range []string{
+		`[{"name":"@salesforce/plugin-community","version":"4.0.13","type":"user"},{"name":"@salesforce/plugin-custom-metadata","version":"4.0.11","type":"jit"},{"name":"@oclif/plugin-help","version":"6.2.33","type":"core"}]`,
+		`{"status":0,"result":[{"name":"@salesforce/plugin-community","version":"4.0.13","type":"user"},{"name":"@salesforce/plugin-custom-metadata","version":"4.0.11","type":"jit"},{"name":"@oclif/plugin-help","version":"6.2.33","type":"core"}]}`,
+	} {
+		p := NewWithOptions(Options{Exec: func(_ context.Context, c Cmd) (Output, error) {
+			return Output{Stdout: []byte(out)}, nil
+		}})
+		got, err := p.Plugins()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := got["@salesforce/plugin-custom-metadata"]; ok {
+			t.Fatalf("a jit plugin sf has not installed counted as installed: %v", got)
+		}
+		if got["@salesforce/plugin-community"] != "4.0.13" || got["@oclif/plugin-help"] != "6.2.33" {
+			t.Fatalf("installed plugins %v", got)
+		}
+	}
+}
+
 func TestInstallPlugin(t *testing.T) {
 	var calls []Cmd
 	exit := 0
