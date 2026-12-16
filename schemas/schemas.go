@@ -19,3 +19,8 @@ var EngineResult []byte
 //
 //go:embed evidence-index.json
 var EvidenceIndex []byte
+
+// EvidenceRollup is what glassops evidence rollup --json prints.
+//
+//go:embed evidence-rollup.json
+var EvidenceRollup []byte

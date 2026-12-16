@@ -126,6 +126,19 @@ The second `gh release view` covers two runs that both try to create the release
 
 ---
 
+## Count across runs
+
+`glassops evidence rollup` reads many PERMITs at once and counts what they decided: allow and deny by kind and tier, the signing method, the date range, and each rule's outcomes. Download the release's PERMITs and point it at the folder:
+
+```sh
+gh release download governance-evidence --pattern '*-permit.json' --dir evidence-download
+glassops evidence rollup evidence-download
+```
+
+It shows, for example, how many production deploys `coverage_min` checked, how many it denied, and which built-in rules were skipped on every run because they are not configured. Add `--since` and `--until` for a period, and `--json` for a file another tool reads. It checks no signature, so a count is only as good as the files it read. Check a PERMIT that matters with `cosign`, as shown below. See [`glassops evidence rollup`](../reference/cli.md#glassops-evidence-rollup) for every flag.
+
+---
+
 ## Check a Sigstore PERMIT without GlassOps
 
 With [Sigstore signing](../reference/sigstore-signing.md), anyone can check a published PERMIT with `cosign` alone. The GlassOps images sign with `cosign` v2.5.3, and `cosign` v2 and v3 both check the result. Name the identity, issuer and repository you expect to have signed it:

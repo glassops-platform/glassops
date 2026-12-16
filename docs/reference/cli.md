@@ -19,6 +19,7 @@
 | `glassops verify` | After a deploy, checks that the target holds what the plan says |
 | `glassops report` | Summarises every result for the CI and writes SARIF |
 | `glassops evidence pack` | Copies the PERMIT and every step result into one folder with an index, for archiving or publishing |
+| `glassops evidence rollup` | Counts what a set of PERMITs decided, per rule, kind and tier, across many runs |
 | `glassops env create` | Creates the ephemeral environment (a scratch org) that later steps use |
 | `glassops env delete` | Deletes that environment |
 | `glassops env sweep` | Deletes old environments that a cancelled run left behind |
@@ -289,6 +290,41 @@ For a read PERMIT it also copies each `data` param file as `data.<operation>.<pa
 |---|---|
 | `0` | The folder is written, whatever the run decided |
 | `2` | There is no step result and no readable PERMIT, the folder already holds files, the run name is not allowed, or a file cannot be written |
+
+### `glassops evidence rollup`
+
+Counts what a set of PERMITs decided, so you can see how often each rule ran and denied across many runs. Give it one or more folders or files:
+
+```sh
+glassops evidence rollup .glassops/evidence
+glassops evidence rollup downloaded-release --since 2026-12-01 --json
+```
+
+In a folder it reads every `permit.json`, as `evidence pack` writes, and every file whose name ends in `-permit.json`, as the [release upload recipe](../guides/publish-evidence.md#publish-to-a-github-release) names them. It looks in every folder below, except `.git`. A file you name is read whatever its name. `permit.payload.json` holds the same PERMIT again, so a folder's copy is not read.
+
+It counts:
+
+- the PERMITs and the first and last `issued_at`
+- allow and deny, in all and by kind (`deploy`, `operations`, `read`) and by target tier. A PERMIT with no kind is a deploy PERMIT, and one with no tier counts under `unknown`
+- the signing method, `HMAC-SHA256` or `sigstore-bundle`
+- for each rule in the PERMITs' `checks`, how many PERMITs list it and how many results were `pass`, `fail`, `skipped`, `waived_by_config`, `satisfied_by_approval` or anything else. A rule a PERMIT does not list is not counted for that PERMIT, so a rule added later shows fewer PERMITs
+
+**It checks no signature.** The text says so, and the JSON has `signatures_checked: false`. A changed file is counted as it reads. To check a PERMIT, use [`glassops permit verify`](#glassops-permit-verify), or `cosign` for a [Sigstore PERMIT](../guides/publish-evidence.md#check-a-sigstore-permit-without-glassops).
+
+The same PERMIT id in two files with the same bytes is counted once. With different bytes it is also counted once, from the first file in path order, and listed under `conflicts`. A file that is not a readable PERMIT, or is larger than 16 MiB, is listed under `skipped` with the reason. It reads only, so it needs no config and no key, never logs in and writes no result file.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--since` | | Count only PERMITs issued at or after this time. A date such as `2026-12-01` means midnight UTC. An RFC 3339 time such as `2026-12-01T09:00:00Z` is taken as written |
+| `--until` | | Count only PERMITs issued before this time, in the same forms. `--until 2026-12-10` stops at the end of 9 December UTC |
+| `--json` | `false` | Print JSON instead of text, as described by [`schemas/evidence-rollup.json`](https://github.com/glassops-platform/glassops/blob/main/schemas/evidence-rollup.json) |
+
+A PERMIT outside the range is counted in `outside_range` only.
+
+| Exit | When |
+|---|---|
+| `0` | At least one file held a readable PERMIT, even when none was in the range |
+| `2` | No file held a readable PERMIT, a path does not exist, or `--since` or `--until` cannot be read or `--since` is not before `--until` |
 
 ### `glassops env create`
 

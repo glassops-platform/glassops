@@ -10,6 +10,8 @@ import (
 
 	"github.com/glassops-platform/glassops/internal/core/evidence"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
+	"github.com/glassops-platform/glassops/internal/core/permit"
+	"github.com/glassops-platform/glassops/internal/core/policy"
 	"github.com/glassops-platform/glassops/internal/core/run"
 	"github.com/glassops-platform/glassops/internal/providers"
 )
@@ -196,5 +198,74 @@ func TestEvidencePackUnreadablePermitWarns(t *testing.T) {
 	}
 	if !strings.Contains(h.out.String(), "left out permit.json: it is not a readable PERMIT") {
 		t.Fatalf("no warning:\n%s", h.out)
+	}
+}
+
+func TestEvidenceRollupCountsARealPermit(t *testing.T) {
+	h := permitHarness(t)
+	writePermit(t, h, 1, func(p *permit.Permit) {
+		p.Checks = []policy.Result{
+			{Rule: "plan_not_empty", Outcome: policy.Pass},
+			{Rule: "coverage_min", Outcome: policy.Skipped},
+		}
+	})
+	glassops := filepath.Join(h.dir, ".glassops")
+
+	if code := h.exec("evidence", "rollup", glassops, "--json"); code != exitcode.OK {
+		t.Fatalf("exit %d\n%s", code, h.out)
+	}
+	var r evidence.Rollup
+	if err := json.Unmarshal(h.out.Bytes(), &r); err != nil {
+		t.Fatalf("%v\n%s", err, h.out)
+	}
+	if r.Permits != 1 || r.Decisions.Allow != 1 || r.ByTier["qa"] == nil || r.ByKind["deploy"] == nil ||
+		r.Signing["HMAC-SHA256"] != 1 || len(r.Rules) != 2 || r.Rules[0].Rule != "coverage_min" || r.Rules[0].Skipped != 1 {
+		t.Fatalf("rollup %+v", r)
+	}
+	if r.SignaturesChecked || !r.Created.Equal(h.app.Now()) {
+		t.Fatalf("header %+v", r)
+	}
+
+	h.out.Reset()
+	if code := h.exec("evidence", "rollup", glassops, "--since", "2026-10-26", "--until", "2026-10-27T00:00:00Z"); code != exitcode.OK {
+		t.Fatalf("exit %d\n%s", code, h.out)
+	}
+	for _, s := range []string{"evidence rollup: 1 PERMITs issued", "Signatures were not checked.", "plan_not_empty", "Range: issued from 2026-10-26T00:00:00Z until before 2026-10-27T00:00:00Z"} {
+		if !strings.Contains(h.out.String(), s) {
+			t.Fatalf("text has no %q:\n%s", s, h.out)
+		}
+	}
+	// It writes no result of its own.
+	if entries, _ := os.ReadDir(filepath.Join(glassops, "results")); len(entries) != 0 {
+		t.Fatalf("evidence rollup wrote results: %v", entries)
+	}
+}
+
+func TestEvidenceRollupRefuses(t *testing.T) {
+	h := newHarness(t)
+	empty := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no permit", []string{empty}, "no readable PERMIT"},
+		{"missing path", []string{filepath.Join(empty, "missing")}, "missing"},
+		{"bad since", []string{empty, "--since", "yesterday"}, "--since \"yesterday\" is neither"},
+		{"since after until", []string{empty, "--since", "2026-12-02", "--until", "2026-12-01"}, "is not before --until"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h.out.Reset()
+			if code := h.exec(append([]string{"evidence", "rollup"}, tc.args...)...); code != exitcode.Error {
+				t.Fatalf("exit %d\n%s", code, h.out)
+			}
+			if !strings.Contains(h.out.String(), tc.want) {
+				t.Fatalf("output has no %q:\n%s", tc.want, h.out)
+			}
+		})
+	}
+	h.out.Reset()
+	if code := h.exec("evidence", "rollup"); code == exitcode.OK {
+		t.Fatalf("no path accepted\n%s", h.out)
 	}
 }

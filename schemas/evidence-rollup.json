@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/glassops-platform/glassops/schemas/evidence-rollup.json",
+  "title": "glassops evidence rollup",
+  "description": "What glassops evidence rollup --json prints: counts over a set of PERMITs. No signature is checked.",
+  "type": "object",
+  "required": ["schema", "created", "signatures_checked", "paths", "files_read", "permits", "outside_range", "duplicates", "decisions", "by_kind", "by_tier", "signing", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "glassops.evidence-rollup/v1" },
+    "created": { "type": "string", "format": "date-time" },
+    "signatures_checked": { "const": false },
+    "paths": { "type": "array", "items": { "type": "string" } },
+    "since": { "type": "string", "format": "date-time" },
+    "until": { "type": "string", "format": "date-time" },
+    "files_read": { "type": "integer", "minimum": 0 },
+    "permits": { "type": "integer", "minimum": 0 },
+    "outside_range": { "type": "integer", "minimum": 0 },
+    "duplicates": { "type": "integer", "minimum": 0 },
+    "first_issued_at": { "type": "string", "format": "date-time" },
+    "last_issued_at": { "type": "string", "format": "date-time" },
+    "decisions": { "$ref": "#/$defs/decisions" },
+    "by_kind": { "type": "object", "additionalProperties": { "$ref": "#/$defs/decisions" } },
+    "by_tier": { "type": "object", "additionalProperties": { "$ref": "#/$defs/decisions" } },
+    "signing": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule", "permits", "pass", "fail", "skipped", "waived_by_config", "satisfied_by_approval", "other"],
+        "additionalProperties": false,
+        "properties": {
+          "rule": { "type": "string" },
+          "permits": { "type": "integer", "minimum": 1 },
+          "pass": { "type": "integer", "minimum": 0 },
+          "fail": { "type": "integer", "minimum": 0 },
+          "skipped": { "type": "integer", "minimum": 0 },
+          "waived_by_config": { "type": "integer", "minimum": 0 },
+          "satisfied_by_approval": { "type": "integer", "minimum": 0 },
+          "other": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "counted", "others"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "counted": { "type": "string" },
+          "others": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+        }
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "decisions": {
+      "type": "object",
+      "required": ["allow", "deny"],
+      "additionalProperties": false,
+      "properties": {
+        "allow": { "type": "integer", "minimum": 0 },
+        "deny": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
