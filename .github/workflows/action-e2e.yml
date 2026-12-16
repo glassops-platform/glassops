@@ -86,7 +86,8 @@ jobs:
           # sf prints the list bare or under result, depending on its version.
           jq -e 'if type == "array" then . else .result end | length > 0' plain.json > /dev/null ||
             { echo "::error::could not read the plain container's plugin list"; cat plain.json; exit 1; }
-          if jq -e 'if type == "array" then . else .result end | .[] | select(.name == "@salesforce/plugin-custom-metadata")' plain.json > /dev/null; then
+          # sf lists the plugin as type jit before it is installed, so only another type counts.
+          if jq -e 'if type == "array" then . else .result end | .[] | select(.name == "@salesforce/plugin-custom-metadata" and .type != "jit")' plain.json > /dev/null; then
             echo "::error::a container with no copy mounted already had the plugin, so this run proves nothing"
             exit 1
           fi
