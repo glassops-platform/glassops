@@ -50,6 +50,12 @@ const DataFormatJSON = "json"
 // name in the config.
 var paramNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
+// OutputPlaceholder is the placeholder a read operation's list run uses for its output folder,
+// {output}. It is not a param: glassops op makes the folder and puts its path there, and the
+// PERMIT binds the command with {output} as written. A read operation cannot declare a param
+// with this name.
+const OutputPlaceholder = "output"
+
 // regexp compiles Pattern anchored at both ends. The pattern is compiled on its own first, so
 // one that closes the group early, such as a)|(b, is refused instead of escaping the anchors.
 func (p Param) regexp() (*regexp.Regexp, error) {
@@ -256,6 +262,16 @@ func (o Operation) CommandWithPaths(values, paths map[string]string) ([]string, 
 				b.WriteString(p.lit)
 				continue
 			}
+			if o.UsesOutput() && p.param == OutputPlaceholder {
+				// The folder is known only when glassops op runs. Until then the placeholder
+				// stays as written, which is what the PERMIT's digest binds.
+				if alt, swap := paths[OutputPlaceholder]; swap {
+					b.WriteString(alt)
+				} else {
+					b.WriteString("{" + OutputPlaceholder + "}")
+				}
+				continue
+			}
 			v, ok := values[p.param]
 			if !ok {
 				return nil, fmt.Errorf("run[%d]: {%s} is not declared under params", i, p.param)
@@ -268,6 +284,15 @@ func (o Operation) CommandWithPaths(values, paths map[string]string) ([]string, 
 		argv = append(argv, b.String())
 	}
 	return argv, nil
+}
+
+// UsesOutput reports whether the operation is a read operation whose list run holds {output}.
+func (o Operation) UsesOutput() bool {
+	if !o.Read || !o.IsList() {
+		return false
+	}
+	names, err := o.Placeholders()
+	return err == nil && slices.Contains(names, OutputPlaceholder)
 }
 
 // FileParams returns the names of the params with file: true, sorted.
@@ -314,6 +339,9 @@ func checkParams(where string, op Operation) []string {
 			if p.param == "" {
 				continue
 			}
+			if op.Read && p.param == OutputPlaceholder {
+				continue
+			}
 			if _, ok := op.Params[p.param]; !ok && !used[p.param] {
 				add("%s.run[%d]: {%s} is not declared under %s.params", where, i, p.param, where)
 			}
@@ -325,6 +353,10 @@ func checkParams(where string, op Operation) []string {
 		pw := where + ".params." + name
 		if !paramNamePattern.MatchString(name) {
 			add("%s: a param name is lower case letters, digits, _ and -, starting with a letter", pw)
+		}
+		if op.Read && name == OutputPlaceholder {
+			add("%s: {%s} is the output folder glassops op makes for a read operation, so it cannot be a param", pw, OutputPlaceholder)
+			continue
 		}
 		if !used[name] {
 			add("%s: run never uses {%s}", pw, name)

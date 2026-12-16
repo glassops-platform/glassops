@@ -26,7 +26,7 @@ func newEvidenceCommand(app *App, g *globals) *cobra.Command {
 		Short: "Collect a run's governance evidence and count it across runs",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newEvidencePackCommand(app, g), newEvidenceRollupCommand(app))
+	cmd.AddCommand(newEvidencePackCommand(app, g), newEvidenceRollupCommand(app), newEvidenceVerifyResultsCommand(app, g))
 	return cmd
 }
 

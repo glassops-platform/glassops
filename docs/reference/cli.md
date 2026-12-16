@@ -20,6 +20,7 @@
 | `glassops report` | Summarises every result for the CI and writes SARIF |
 | `glassops evidence pack` | Copies the PERMIT and every step result into one folder with an index, for archiving or publishing |
 | `glassops evidence rollup` | Counts what a set of PERMITs decided, per rule, kind and tier, across many runs |
+| `glassops evidence verify-results` | Checks a read operation's signed results statement and the files in its output folder |
 | `glassops env create` | Creates the ephemeral environment (a scratch org) that later steps use |
 | `glassops env delete` | Deletes that environment |
 | `glassops env sweep` | Deletes old environments that a cancelled run left behind |
@@ -284,7 +285,7 @@ Copies the run's evidence into one folder: the PERMIT byte for byte, every step 
 | `--run` | The CI run id, with `-<attempt>` for a second or later GitHub attempt, or `local-<UTC time>` | Run name in the index and the default folder. It starts with a letter or digit, holds only letters, digits, dot, dash and underscore, and is at most 128 characters |
 | `--permit` | `<dir>/.glassops/permit.json` | PERMIT file. A missing file means the run wrote no PERMIT, and the decision is `none`. Every `gate` writes the default file, so a pipeline with two `gate` steps packs the last one unless each gets its own pack |
 
-For a read PERMIT it also copies each `data` param file as `data.<operation>.<param>` when its SHA-256 still matches the PERMIT, and the index has a `read` block with the pull request, the login and the proof summary. A data file that is missing or differs is left out and listed under `skipped`. It reads only the results directory and the PERMIT. It never logs in and needs no key. A PERMIT that cannot be read, is for another commit, or was issued before the run's first step started is left out and listed under `skipped` in the index, and the step results are still packed. So is any JSON file in the results directory that is not a step result, and each one gets a warning annotation. SARIF and JUnit files are not copied. The folder is written in a working folder beside it and renamed at the end, so it appears whole or not at all. An exec command's own result file is left out without a warning, as `report` does. `evidence pack` writes no result file of its own. On GitHub it sets the step output `evidence` to the folder.
+For a read PERMIT it also copies each `data` param file as `data.<operation>.<param>` when its SHA-256 still matches the PERMIT, and the index has a `read` block with the pull request, the login and the proof summary. A data file that is missing or differs is left out and listed under `skipped`. A read operation's [results statement](permit-and-rules.md#results-statement) `op.<name>.results.json` and its bundle `op.<name>.results.sigstore.json` are copied with the kinds `read-results` and `read-results-bundle`. The output folder itself is not copied, because it holds what was read from production. It reads only the results directory and the PERMIT. It never logs in and needs no key. A PERMIT that cannot be read, is for another commit, or was issued before the run's first step started is left out and listed under `skipped` in the index, and the step results are still packed. So is any JSON file in the results directory that is not a step result, and each one gets a warning annotation. SARIF and JUnit files are not copied. The folder is written in a working folder beside it and renamed at the end, so it appears whole or not at all. An exec command's own result file is left out without a warning, as `report` does. `evidence pack` writes no result file of its own. On GitHub it sets the step output `evidence` to the folder.
 
 | Exit | When |
 |---|---|
@@ -325,6 +326,39 @@ A PERMIT outside the range is counted in `outside_range` only.
 |---|---|
 | `0` | At least one file held a readable PERMIT, even when none was in the range |
 | `2` | No file held a readable PERMIT, a path does not exist, or `--since` or `--until` cannot be read or `--since` is not before `--until` |
+
+### `glassops evidence verify-results`
+
+Checks the [results statement](permit-and-rules.md#results-statement) that `glassops op` signed for a read operation, and the folder of files it describes. Run it in the job that uses what the read returned, from a checkout of the default branch so `glassops.yaml` is the reviewed one:
+
+```sh
+glassops evidence verify-results downloaded/op.site-read.results.json \
+  --permit downloaded/permit.json --pr 290 --pr-head "$HEAD_SHA"
+```
+
+It checks, and prints a line for each:
+
+1. **signature**: the bundle is a Sigstore signature over the statement's exact bytes, by the identity that signs read PERMITs (`policy.reads.identity`, or `policy.permit.identity`), from the configured issuer, in the pinned repository. This is the same check [`permit verify`](#glassops-permit-verify) makes of a read PERMIT
+2. **statement**: the file is a `glassops.op-results/v1` statement in the canonical form `op` writes
+3. **files**: every file in the output folder is in the statement with the same SHA-256 and size, every file in the statement is in the folder, and the folder holds nothing else. A link or a special file in the folder is an error
+4. **permit**, with `--permit`: the statement names that PERMIT, by id and by the SHA-256 of the bytes its signature covers. It does not check the PERMIT's own signature. Use `permit verify` for that
+5. **pull_request**, with `--pr` or `--pr-head`: the statement is for that pull request number and head commit
+
+After it passes, read anything else you need, such as the requesting run's `run_id` and `run_attempt`, from the statement itself. It needs `policy.permit.signing: sigstore` and `cosign` on the PATH. It never logs in and writes no result file.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--bundle` | The statement's name with `.sigstore.json` in place of `.json` | The signature bundle |
+| `--output` | `op.<name>.out` next to the statement | The output folder to compare |
+| `--permit` | | A PERMIT file the statement must name |
+| `--pr` | | The pull request number the statement must be for |
+| `--pr-head` | | The pull request head commit the statement must be for |
+
+| Exit | When |
+|---|---|
+| `0` | Every check passed |
+| `1` | The signature, the statement, the files, the PERMIT or the pull request does not match |
+| `2` | A file or the folder cannot be read, or the config is not set up for Sigstore |
 
 ### `glassops env create`
 
@@ -483,10 +517,12 @@ Besides the global flags `--dir`, `--config`, `--results-dir` and `--ci`, it tak
 |---|---|
 | `0` | The command exited 0 |
 | `1` | The command exited with any other code |
-| `2` | There is no PERMIT, a check refused, or the command could not start, was stopped or was cancelled |
+| `2` | There is no PERMIT, a check refused, or the command could not start, was stopped or was cancelled. For a read operation, also when the command exited 0 and its results statement could not be signed |
 | `3` | A read operation only. The API reserve was reached, so the command did not start. The result file is still written |
 
 A read operation needs a [read PERMIT](permit-and-rules.md#read-permit) made by [`gate --read`](#glassops-gate), and refuses an operations PERMIT by name. Before any login it checks the pull request again. Then it logs in as the inspector and as the read login, runs the guard on both (the read login [through its inspector](#the-guard)), repeats the read-only proof as the inspector and stops with exit 2 when it differs from the PERMIT's, for example when a listed Apex class changed since gate. It then reads the API reserve as the inspector. A data param file is copied to a private directory, and the command gets the copy. Its result holds the checks `read_only` and `reserve`. The inspector never runs the command.
+
+A read operation also gets an output folder and a signed [results statement](permit-and-rules.md#results-statement). Before the command runs, `op` makes the empty folder `op.<name>.out` in the results directory, and stops with exit 2 when it already exists, so nothing an earlier run left there is counted. The command finds the folder in the variable `GLASSOPS_OP_OUTPUT`, or as `{output}` in a list `run`, such as `"{output}/results.json"`. When the command exits 0, `op` lists every file in the folder with its SHA-256 and size and signs the list with the read PERMIT's Sigstore identity. It writes `op.<name>.results.json` and its bundle `op.<name>.results.sigstore.json` in the results directory and adds the check `results` and the facts `op.results_sha256`, `op.results_files` and `op.results_bytes`. A command that exits with any other code gets no statement, and the check is `skipped`. When the folder cannot be listed or signing fails, the check is an error and `op` exits 2 although the command passed, and nothing vouches for the files. [`policy.permit.sign_wait`](sigstore-signing.md#waiting-for-the-log-to-come-back) applies to this signing too. The `op` step needs the OIDC request variables, as `gate --read` does, see [Read PERMITs](sigstore-signing.md#read-permits).
 
 ### `glassops setup`
 

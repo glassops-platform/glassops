@@ -266,7 +266,7 @@ operations:
     target: prod
     login: site-build
     read: true
-    run: [node, web/read.mjs, "{reads}"]
+    run: [node, web/read.mjs, "{reads}", "{output}/results.json"]
     params:
       reads: { data: true, max_bytes: 1048576, format: json }
 ```
@@ -274,6 +274,7 @@ operations:
 | Field | Meaning |
 |---|---|
 | `operations.<name>.read` | `true` makes the operation a read operation. It needs a `login` that has `read_only`, a list `run`, and no `writes`. `gate --ops` refuses it, and only `gate --read` issues a PERMIT for it |
+| `{output}` | In a read operation's list `run`, the output folder `op` makes for the command, whose files go into the signed [results statement](permit-and-rules.md#results-statement). It is not a param, so a read operation cannot declare a param named `output`, and the PERMIT binds the command with `{output}` as written. The command also finds the folder as `GLASSOPS_OP_OUTPUT` |
 | `logins.<name>.read_only.inspector` | Required. Another login of the same target that holds View Setup. GlassOps uses it only for its own queries about this login and for the reserve reading. It cannot be this login, cannot itself be `read_only`, and no operation or pipeline step may use it |
 | `read_only.apex`, `read_only.pages` | The Apex classes and Visualforce pages the login may run, by API name (with the namespace prefix `ns__Name` for a packaged one). The PERMIT records the SHA-256 of each body. Empty by default, so any class the login can run is a deny. A managed class or page whose source is hidden is refused even when listed, because its body is not the code that runs |
 | `read_only.flows` | The flows the login may run, by API name. A flow the login can run that is not listed is a deny. The PERMIT records each flow's active version Id, so a version activated later is a change |

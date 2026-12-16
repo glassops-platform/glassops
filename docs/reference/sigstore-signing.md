@@ -44,6 +44,8 @@ policy:
 
 **`permit verify` and `deploy`** verify. They run `cosign verify-blob` and accept the PERMIT only when the signature, the transparency log entry and a certificate for the configured `identity` from the configured `issuer`, issued to a workflow run in the pinned `repository`, all check out. Verifying needs no OIDC token, so it works in a job without `id-token: write` and on a laptop that has `cosign`. Off GitHub Actions you must set `policy.permit.repository`. Verifying is refused on Bitbucket Pipelines and GitLab CI. `cosign` can refresh the Sigstore trust root, so verifying can need network access.
 
+**`op`** for a read operation signs its results statement, so it needs what `gate` needs, and **`evidence verify-results`** verifies the statement as `permit verify` does a PERMIT. See [Read PERMITs](#read-permits).
+
 ### When signing fails
 
 When `cosign sign-blob` fails, `gate` writes no PERMIT and exits 2. The `permit` check names the last line of `cosign`'s error output. The `gate.sign_output` fact in `gate.json` keeps the end of the whole error output, up to 4 KB, with PEM blocks, JSON Web Tokens, GitHub tokens, Salesforce login material and email addresses masked. A token of another shape is not recognised.
@@ -100,6 +102,8 @@ Keyless signing writes to the public Rekor transparency log. Each signing record
 ## Read PERMITs
 
 A [read PERMIT](permit-and-rules.md#read-permit) is signed with Sigstore only. With `policy.permit.signing` set to anything else, `gate --read` exits 2 and writes no PERMIT, because an HMAC key held by a workflow that runs for pull requests would be a bigger exposure than the read it allows. `policy.reads.identity` and `policy.reads.issuer` name the workflow that signs read PERMITs when it differs from the deploy workflow, and `permit verify` pins that identity.
+
+`glassops op` signs a read operation's [results statement](permit-and-rules.md#results-statement) with the same identity, so the step that runs `op` needs the job's `id-token: write` permission and the variables `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, as the `gate --read` step does. With the GlassOps action, name both in the step's `env` input. The command `op` runs never sees them. `glassops evidence verify-results` checks the statement against the same identity.
 
 ## Doctor checks
 

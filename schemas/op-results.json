@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/glassops-platform/glassops/schemas/op-results.json",
+  "title": "glassops read operation results statement",
+  "description": "The op.<name>.results.json glassops op writes and signs after a read operation exits 0: every file in its output folder, tied to the read PERMIT it ran under. The file holds exactly the signed bytes, in canonical form.",
+  "type": "object",
+  "required": ["schema", "operation", "glassops_version", "permit", "request", "target", "pull_request", "started_at", "finished_at", "exit_code", "files"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "glassops.op-results/v1" },
+    "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "glassops_version": { "type": "string" },
+    "permit": {
+      "type": "object",
+      "required": ["id", "kind", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "const": "read" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["argv_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "argv_sha256": { "type": "string" },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["value"],
+                "additionalProperties": false,
+                "properties": {
+                  "value": { "type": "string" },
+                  "blob": { "type": "string" },
+                  "sha256": { "$ref": "#/$defs/sha256" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["name", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "id": { "type": "string" },
+        "login": { "type": "string" }
+      }
+    },
+    "pull_request": {
+      "type": "object",
+      "required": ["number", "head_sha"],
+      "additionalProperties": false,
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "head_sha": { "type": "string" },
+        "run_id": { "type": "string" },
+        "run_attempt": { "type": "string" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["ci", "repository", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "ci": { "type": "string" },
+        "repository": { "type": "string" },
+        "id": { "type": "string" },
+        "attempt": { "type": "string" }
+      }
+    },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "exit_code": { "const": 0 },
+    "files": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "size"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "$ref": "#/$defs/sha256" },
+          "size": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

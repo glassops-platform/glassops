@@ -101,6 +101,7 @@ type readEnv struct {
 		name, sha, repo string
 		event           string
 		id              int64
+		attempt         int64
 		prs             []int
 		noEvent         bool
 		drop            string
@@ -244,7 +245,7 @@ func (e *readEnv) writeEvent() {
 		}
 		prs = "[" + strings.Join(n, ",") + "]"
 	}
-	body := fmt.Sprintf(`{"workflow_run":{"id":%d,"event":%q,"head_sha":%q,"head_repository":{"full_name":%q},"pull_requests":%s}}`, e.ev.id, e.ev.event, e.ev.sha, e.ev.repo, prs)
+	body := fmt.Sprintf(`{"workflow_run":{"id":%d,"run_attempt":%d,"event":%q,"head_sha":%q,"head_repository":{"full_name":%q},"pull_requests":%s}}`, e.ev.id, e.ev.attempt, e.ev.event, e.ev.sha, e.ev.repo, prs)
 	if e.ev.drop == "head_repository" {
 		body = fmt.Sprintf(`{"workflow_run":{"id":%d,"event":%q,"head_sha":%q}}`, e.ev.id, e.ev.event, e.ev.sha)
 	}

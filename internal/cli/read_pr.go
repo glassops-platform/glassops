@@ -29,6 +29,8 @@ type workflowRun struct {
 	HeadRepo string
 	// PullRequests are the numbers GitHub lists. They are empty for a pull request from a fork.
 	PullRequests []int
+	// RunAttempt is the attempt of the pull request's run, or 0 when the payload has none.
+	RunAttempt int64
 }
 
 // readWorkflowRun reads the workflow_run event of this job. It returns a reason when the job is
@@ -47,6 +49,7 @@ func readWorkflowRun(eventName, path string) (workflowRun, string) {
 	var ev struct {
 		WorkflowRun struct {
 			ID             int64  `json:"id"`
+			RunAttempt     int64  `json:"run_attempt"`
 			Event          string `json:"event"`
 			HeadSHA        string `json:"head_sha"`
 			HeadRepository *struct {
@@ -64,7 +67,7 @@ func readWorkflowRun(eventName, path string) (workflowRun, string) {
 	if w.ID == 0 || w.Event == "" || w.HeadSHA == "" || w.HeadRepository == nil || w.HeadRepository.FullName == "" {
 		return workflowRun{}, "the workflow_run event lacks its id, event, head_sha or head_repository"
 	}
-	out := workflowRun{ID: w.ID, Event: w.Event, HeadSHA: w.HeadSHA, HeadRepo: w.HeadRepository.FullName}
+	out := workflowRun{ID: w.ID, Event: w.Event, HeadSHA: w.HeadSHA, HeadRepo: w.HeadRepository.FullName, RunAttempt: w.RunAttempt}
 	for _, p := range w.PullRequests {
 		out.PullRequests = append(out.PullRequests, p.Number)
 	}

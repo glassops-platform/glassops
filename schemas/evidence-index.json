@@ -115,7 +115,7 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1 },
-          "kind": { "enum": ["permit", "signed-payload", "sigstore-bundle", "result", "data"] },
+          "kind": { "enum": ["permit", "signed-payload", "sigstore-bundle", "result", "data", "read-results", "read-results-bundle"] },
           "step": { "type": "string" },
           "status": { "enum": ["pass", "fail", "error", "skipped", "empty"] },
           "bytes": { "type": "integer", "minimum": 0 },
