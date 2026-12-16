@@ -514,7 +514,10 @@ type TestResult struct {
 	Passed   bool
 	Finished bool
 	RunID    string
-	Ran      int
+	// Ran counts every result the run reported, test setup methods included.
+	Ran int
+	// SetupRan counts the test setup methods among them, such as Apex @TestSetup methods.
+	SetupRan int
 	Failed   int
 	// OrgCoverage is the org-wide coverage percent, -1 when unknown.
 	OrgCoverage int

@@ -66,7 +66,9 @@ func TestTestPassWritesFactsAndJUnit(t *testing.T) {
 	var got providers.TestRequest
 	fp.runTests = func(_ providers.Session, r providers.TestRequest) (providers.TestResult, error) {
 		got = r
-		return goodTestResult(), nil
+		res := goodTestResult()
+		res.SetupRan = 1
+		return res, nil
 	}
 	if code := h.exec("test", "--target", "qa"); code != exitcode.OK {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
@@ -75,7 +77,7 @@ func TestTestPassWritesFactsAndJUnit(t *testing.T) {
 	if r.Status != run.StatusPass || r.Target != "qa" {
 		t.Fatalf("result: %+v", r)
 	}
-	want := map[string]any{"test.ran": float64(4), "test.failed": float64(0), "test.org_coverage": float64(90),
+	want := map[string]any{"test.ran": float64(4), "test.setup_ran": float64(1), "test.methods_ran": float64(3), "test.failed": float64(0), "test.org_coverage": float64(90),
 		"test.coverage.Greeter.percent": float64(90), "test.coverage.Mailer.percent": float64(80)}
 	for k, v := range want {
 		if r.Facts[k] != v {
