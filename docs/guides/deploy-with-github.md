@@ -232,3 +232,35 @@ Signing still needs the transparency log to answer at the start of the run. Set 
     SF_JWT_KEY: ${{ secrets.SF_JWT_KEY }}
     SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
 ```
+
+### Plugins across action steps
+
+Each action step runs a new container. So that plugins from [`tools.sf.plugins`](../reference/config.md#tools) last, a step whose command is `setup` first copies the image's sf data folder to `$RUNNER_TEMP/glassops-sf/<image Id>`, mounts the copy over the data folder and installs into it. Every later step in the same job that runs the same image mounts the copy too, so it finds the plugins. Run `setup` as its own step before the steps that need the plugins:
+
+```yaml
+- uses: glassops-platform/glassops@v1
+  with:
+    command: setup
+- uses: glassops-platform/glassops@v1
+  with:
+    command: op refresh-cache
+    # ...
+```
+
+The runner empties `$RUNNER_TEMP` for every job, so nothing carries over to another job or another repository, also on a self-hosted runner. A job with no `setup` step copies nothing. A `setup` that runs inside `run`, as a pipeline step, keeps its plugins for that pipeline's later steps, because the pipeline runs in one container. It keeps them for later action steps only when an earlier `setup` step made the copy. The copy belongs to root, like the files under `.glassops/`. The image needs `SF_DATA_DIR` set, which the `glassops` image does. Any other image gets a warning and no copy.
+
+The reusable workflows run each pipeline in one container, so they need none of this.
+
+**Across jobs.** Each job installs its plugins again. To reuse them, cache the folder with `actions/cache` before the `setup` step. `setup` then finds every plugin at its version and installs nothing:
+
+```yaml
+- uses: actions/cache@v6
+  with:
+    path: ${{ runner.temp }}/glassops-sf
+    key: glassops-sf-${{ runner.os }}-1.6.1-${{ hashFiles('glassops.yaml') }}
+- uses: glassops-platform/glassops@v1.6.1
+  with:
+    command: setup
+```
+
+Put the image version or digest you pin in the key, so a new image starts a new cache. The folder inside is named after the image Id, so a cache from another image is never mounted, even under a stale key. A restored cache is plugin code that `sf` does not download and check again. GitHub keeps a cache that a pull request made away from other branches, so a pull request cannot change what `main` restores. For a plugin set that changes rarely, a [derived image](../reference/config.md#a-derived-image) carries the plugins under its own digest instead.

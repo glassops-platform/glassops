@@ -95,6 +95,43 @@ runs:
         done <<< "$INPUT_ENV"
 
         read -r -a cmd <<< "$INPUT_COMMAND"
+
+        # sf plugins that glassops setup installs go into sf's data folder in the container, and
+        # every step starts a new container. So a setup step first copies the image's data
+        # folder to a folder under RUNNER_TEMP, which the runner empties for each job, and
+        # installs into that copy. Every later step in the job mounts the copy over the data
+        # folder and finds the plugins. The copy is named after the image Id, so a step that runs
+        # another image never mounts it. A job that never runs setup copies nothing.
+        plugins_base="${RUNNER_TEMP:+$RUNNER_TEMP/glassops-sf}"
+        if [ -n "$plugins_base" ] && { [ "${cmd[0]:-}" = setup ] || [ -d "$plugins_base" ]; }; then
+          docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" > /dev/null
+          image_id="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null)"
+          data_dir="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" 2>/dev/null | sed -n 's/^SF_DATA_DIR=//p' | head -1)"
+          key="${image_id#sha256:}"
+          key="${key//[^A-Za-z0-9]/}"
+          if [ -z "$key" ] || [ -z "$data_dir" ]; then
+            if [ "${cmd[0]:-}" = setup ]; then
+              echo "::warning::The image $image sets no SF_DATA_DIR, so plugins that setup installs are not kept for later steps."
+            fi
+          else
+            folder="$plugins_base/$key"
+            if [ ! -d "$folder" ] && [ "${cmd[0]:-}" = setup ]; then
+              mkdir -p "$plugins_base"
+              rm -rf "$folder.new" 2> /dev/null
+              if mkdir "$folder.new" &&
+                docker run --rm --entrypoint sh -v "$folder.new:/seed" "$image" -c 'cp -a "$SF_DATA_DIR"/. /seed/' &&
+                mv "$folder.new" "$folder"; then
+                echo "Plugins that setup installs are kept for later steps in this job, in $folder."
+              else
+                echo "::warning::Could not copy the image's sf data folder, so plugins that setup installs are not kept for later steps."
+              fi
+            fi
+            if [ -d "$folder" ]; then
+              args+=(-v "$folder:$data_dir")
+            fi
+          fi
+        fi
+
         set +e
         docker "${args[@]}" "$image" "${cmd[@]}"
         code=$?

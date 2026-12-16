@@ -402,6 +402,19 @@ Every sf command GlassOps runs, and `setup`'s install, starts without `GLASSOPS_
 
 `setup` installs into sf's data directory. The `glassops` image sets `SF_DATA_DIR` for that. Outside the image, set `SF_DATA_DIR` too, because a step with a target runs sf with the session's own home directory, and sf would not find plugins installed under the job's home.
 
+A container keeps what `setup` installs only while it runs. `glassops run` runs a whole pipeline in one container, so a `setup` step there serves every later step. The GitHub action runs each step in a new container, and keeps the plugins for the rest of the job itself, see [Plugins across action steps](../guides/deploy-with-github.md#plugins-across-action-steps). In GitLab CI a job's script lines, and in Bitbucket Pipelines a step's, share one container, so a `setup` line serves the lines after it.
+
+#### A derived image
+
+For a plugin set that changes rarely, build your own image on top of a pinned `glassops` image, so its digest covers the plugins and no job installs anything:
+
+```dockerfile
+FROM ghcr.io/glassops-platform/glassops@sha256:<digest of the release you pin>
+RUN sf plugins install @salesforce/plugin-flow@2.0.1
+```
+
+Keep `tools.sf.plugins` at the same versions, so `doctor` and the steps with a target still check them, and `setup` installs nothing. An unsigned plugin asks before it installs, so answer it in the Dockerfile, such as `echo y | sf plugins install sfdx-git-delta@6.1.0`. Build the image again for every GlassOps release you move to, and pin your image by digest where you would pin the `glassops` one.
+
 ### `pipelines`
 
 Named lists of steps for [`glassops run`](cli.md#glassops-run). Each step is a string (a glassops command line without the `glassops` prefix) or a map with `step`, optional `when` (`success`, `failure` or `always`) and, for the step `exec`, a `run` shell command, an optional `target` and, with a `target`, an optional `login`. A pipeline needs at least one step.

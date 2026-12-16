@@ -105,6 +105,8 @@ For a step that does not fit a pipeline, the [GlassOps CLI action](https://githu
 | `github-token` | Passed to the container as `GITHUB_TOKEN`. Empty passes none. `gate` needs it |
 | `working-directory` | The directory `glassops` runs in, relative to the workspace. The default is `.` |
 
+A step whose command is `setup` keeps the sf plugins it installs for the later action steps of the same job. See [Plugins across action steps](docs/guides/deploy-with-github.md#plugins-across-action-steps).
+
 The `exit-code` output is the exit code of `glassops`: 0 on pass, 1 on a failed policy or check, 2 on a tool error and 3 when a read operation was not started because the API reserve was reached. `@v1` follows the latest 1.x release. For a reproducible run, pin a release tag such as `@v1.6.1` or a commit SHA, and set `image` to a version tag such as `1.6.1` or to an image digest.
 
 ### On any other CI, or on your machine
