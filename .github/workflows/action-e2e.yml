@@ -5,7 +5,9 @@ name: Action End-to-End
 # installs a small signed plugin into a copy of the image's sf data folder under RUNNER_TEMP.
 # Step two runs doctor in a new container, which must find the plugin through the mounted copy.
 # A plain container with no copy mounted must not find it, which shows the copy is what keeps
-# it. The job needs no secret and no Salesforce org. The install downloads the plugin from npm.
+# it. Then it saves the folder with actions/cache, removes it and restores it, and setup must
+# find the plugin with no install, as the guide's cache recipe says. The job needs no secret and
+# no Salesforce org. The install downloads the plugin from npm.
 on:
   push:
     branches: [main]
@@ -89,3 +91,39 @@ jobs:
             exit 1
           fi
           echo "ok: setup's plugin was kept for a later step, and a plain container does not have it"
+
+      # The guide's cache recipe: save the folder, remove it, restore it, and setup must find
+      # the plugin already installed. The copy belongs to root, so this also shows the cache
+      # can read and write it. The key is this run's own, so no other run restores it.
+      - name: Save the plugins folder to the cache
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/glassops-sf
+          key: action-e2e-plugins-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Remove the folder
+        run: |
+          sudo rm -rf "$RUNNER_TEMP/glassops-sf"
+          [ ! -e "$RUNNER_TEMP/glassops-sf" ]
+
+      - name: Restore the plugins folder from the cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/glassops-sf
+          key: action-e2e-plugins-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: Run setup again on the restored folder
+        uses: ./
+        with:
+          image: glassops:e2e
+          command: setup
+          working-directory: plugins-e2e
+
+      - name: Check that setup installed nothing
+        run: |
+          name='plugin.@salesforce/plugin-custom-metadata'
+          setup=$(jq -r --arg n "$name" '.checks[] | select(.name == $n) | "\(.status) \(.detail)"' plugins-e2e/.glassops/results/setup.json)
+          echo "setup: $setup"
+          case "$setup" in "pass already at 4.0.11") ;; *) echo "::error::setup did not reuse the restored plugin"; exit 1 ;; esac
+          echo "ok: a restored cache gives setup the plugin with no install"
