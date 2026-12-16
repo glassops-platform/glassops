@@ -1,0 +1,130 @@
+name: Action End-to-End
+
+# Proves that the GlassOps CLI action keeps the sf plugins `glassops setup` installs for later
+# steps in the same job. Each action step runs a new container. Step one runs setup, which
+# installs a small signed plugin into a copy of the image's sf data folder under RUNNER_TEMP.
+# Step two runs doctor in a new container, which must find the plugin through the mounted copy.
+# A plain container with no copy mounted must not find it, which shows the copy is what keeps
+# it. Then it saves the folder with actions/cache, removes it and restores it, and setup must
+# find the plugin with no install, as the guide's cache recipe says. The job needs no secret and
+# no Salesforce org. The install downloads the plugin from npm.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  plugins:
+    name: Action keeps plugins between steps
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: glassops:e2e
+          build-args: VERSION=e2e-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The version is the one the image's sf release names for this plugin, so sf would
+      # install the same one on first use.
+      - name: Write a project that lists one plugin
+        run: |
+          mkdir -p plugins-e2e
+          cat > plugins-e2e/glassops.yaml <<'YAML'
+          version: 1
+          provider: salesforce
+          tools:
+            sf:
+              plugins:
+                "@salesforce/plugin-custom-metadata": 4.0.11
+          YAML
+
+      - name: Install the plugin with setup
+        uses: ./
+        with:
+          image: glassops:e2e
+          command: setup
+          working-directory: plugins-e2e
+
+      # doctor exits 1 here because the project has no targets or git history of its own, so
+      # the check below reads its result instead of its exit code.
+      - name: Run doctor in a new container
+        id: doctor
+        continue-on-error: true
+        uses: ./
+        with:
+          image: glassops:e2e
+          command: doctor
+          working-directory: plugins-e2e
+
+      - name: Check that the plugin was kept
+        run: |
+          name='plugin.@salesforce/plugin-custom-metadata'
+          setup=$(jq -r --arg n "$name" '.checks[] | select(.name == $n) | "\(.status) \(.detail)"' plugins-e2e/.glassops/results/setup.json)
+          doctor=$(jq -r --arg n "$name" '.checks[] | select(.name == $n) | "\(.status) \(.detail)"' plugins-e2e/.glassops/results/doctor.json)
+          echo "setup:  $setup"
+          echo "doctor: $doctor"
+          ls -d "$RUNNER_TEMP"/glassops-sf/*
+          case "$setup" in "pass installed 4.0.11") ;; *) echo "::error::setup did not install the plugin"; exit 1 ;; esac
+          case "$doctor" in pass*) ;; *) echo "::error::doctor in a later step did not find the plugin"; exit 1 ;; esac
+
+          # Without the copy mounted, a new container does not have the plugin.
+          docker run --rm -v "$PWD/plugins-e2e:/work" -w /work --entrypoint sh glassops:e2e \
+            -c 'sf plugins --json' > plain.json
+          # sf prints the list bare or under result, depending on its version.
+          jq -e 'if type == "array" then . else .result end | length > 0' plain.json > /dev/null ||
+            { echo "::error::could not read the plain container's plugin list"; cat plain.json; exit 1; }
+          # sf lists the plugin as type jit before it is installed, so only another type counts.
+          if jq -e 'if type == "array" then . else .result end | .[] | select(.name == "@salesforce/plugin-custom-metadata" and .type != "jit")' plain.json > /dev/null; then
+            echo "::error::a container with no copy mounted already had the plugin, so this run proves nothing"
+            exit 1
+          fi
+          echo "ok: setup's plugin was kept for a later step, and a plain container does not have it"
+
+      # The guide's cache recipe: save the folder, remove it, restore it, and setup must find
+      # the plugin already installed. The copy belongs to root, so this also shows the cache
+      # can read and write it. The key is this run's own, so no other run restores it.
+      - name: Save the plugins folder to the cache
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/glassops-sf
+          key: action-e2e-plugins-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Remove the folder
+        run: |
+          sudo rm -rf "$RUNNER_TEMP/glassops-sf"
+          [ ! -e "$RUNNER_TEMP/glassops-sf" ]
+
+      - name: Restore the plugins folder from the cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/glassops-sf
+          key: action-e2e-plugins-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: Run setup again on the restored folder
+        uses: ./
+        with:
+          image: glassops:e2e
+          command: setup
+          working-directory: plugins-e2e
+
+      - name: Check that setup installed nothing
+        run: |
+          name='plugin.@salesforce/plugin-custom-metadata'
+          setup=$(jq -r --arg n "$name" '.checks[] | select(.name == $n) | "\(.status) \(.detail)"' plugins-e2e/.glassops/results/setup.json)
+          echo "setup: $setup"
+          case "$setup" in "pass already at 4.0.11") ;; *) echo "::error::setup did not reuse the restored plugin"; exit 1 ;; esac
+          echo "ok: a restored cache gives setup the plugin with no install"

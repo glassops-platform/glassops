@@ -15,8 +15,41 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/ws"
 "$py" -X utf8 "$here/extract-run.py" "$root/action.yml" run > "$work/action.sh" || exit 2
 
+# The stub logs every call to calls.log, one line each, and the glassops run's arguments to
+# docker.log, one per line. It answers image inspect and pull, and a seed run (the one with
+# --entrypoint) writes a file into the folder mounted at /seed, as copying the data folder would.
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_DOCKER_CALLS"
+case "${1:-}" in
+  image)
+    if [ -n "${FAKE_NOT_LOCAL:-}" ] && [ ! -f "$FAKE_DOCKER_CALLS.pulled" ]; then exit 1; fi
+    case "$*" in
+      *'.Id'*) echo "sha256:${FAKE_IMAGE_ID:-abc123}" ;;
+      *'.Config.Env'*)
+        echo "PATH=/usr/bin"
+        data="${FAKE_DATA_DIR-/usr/local/share/sf}"
+        if [ -n "$data" ]; then echo "SF_DATA_DIR=$data"; fi ;;
+    esac
+    exit 0 ;;
+  pull)
+    touch "$FAKE_DOCKER_CALLS.pulled"
+    exit 0 ;;
+esac
+seed=""
+prev=""
+for a in "$@"; do
+  if [ "$a" = --entrypoint ]; then seed=1; fi
+  if [ "$prev" = -v ]; then
+    case "$a" in *:/seed) dir="${a%:/seed}" ;; esac
+  fi
+  prev="$a"
+done
+if [ -n "$seed" ]; then
+  if [ -n "${FAKE_SEED_FAIL:-}" ]; then exit 1; fi
+  echo '{}' > "$dir/package.json"
+  exit 0
+fi
 printf '%s\n' "$@" > "$FAKE_DOCKER_LOG"
 exit "${FAKE_DOCKER_EXIT:-0}"
 STUB
@@ -29,10 +62,10 @@ bad() { echo "FAIL $1"; fail=1; }
 # run_action <exit> VAR=value... : runs the script in a clean environment.
 run_action() {
   local want_exit="$1"; shift
-  : > "$work/out"; rm -f "$work/docker.log"
+  : > "$work/out"; rm -f "$work/docker.log" "$work/calls.log" "$work/calls.log.pulled"
   env -i PATH="$work/bin:$PATH" HOME="$work" \
     GITHUB_WORKSPACE="$work/ws" GITHUB_OUTPUT="$work/out" GITHUB_STEP_SUMMARY="$work/summary" \
-    FAKE_DOCKER_LOG="$work/docker.log" FAKE_DOCKER_EXIT="$want_exit" \
+    FAKE_DOCKER_LOG="$work/docker.log" FAKE_DOCKER_EXIT="$want_exit" FAKE_DOCKER_CALLS="$work/calls.log" \
     INPUT_COMMAND="run pr" INPUT_IMAGE="" INPUT_ENV="" INPUT_TOKEN="" INPUT_WORKDIR="." ACTION_REF="v1" \
     "$@" bash "$work/action.sh" > "$work/stdout" 2>&1
   echo $? > "$work/code"
@@ -86,6 +119,48 @@ run_action 2
 [ "$(cat "$work/code")" = 2 ] && grep -qx 'exit-code=2' "$work/out" && ok "exit code 2 propagates" || bad "exit code 2"
 run_action 0 "INPUT_COMMAND=gate --target prod"
 tail -3 "$work/docker.log" | tr '\n' ' ' | grep -q "gate --target prod" && ok "splits the command on spaces" || bad "command split"
+
+# 5. Plugins that setup installs are kept for later steps in the job, under RUNNER_TEMP.
+rt="$work/runner-temp"
+mkdir -p "$rt"
+kept="$rt/glassops-sf/abc123"
+run_action 0 "RUNNER_TEMP=$rt" "INPUT_COMMAND=doctor"
+[ "$(wc -l < "$work/calls.log")" = 1 ] && ok "no setup and nothing kept: only the glassops run" || bad "extra docker calls: $(cat "$work/calls.log")"
+has_pair -v "$kept:/usr/local/share/sf" && bad "mounted a folder that does not exist" || ok "nothing kept, nothing mounted"
+run_action 0 "INPUT_COMMAND=setup"
+[ "$(wc -l < "$work/calls.log")" = 1 ] && ok "no RUNNER_TEMP: setup keeps nothing" || bad "no RUNNER_TEMP: $(cat "$work/calls.log")"
+
+run_action 0 "RUNNER_TEMP=$rt" "INPUT_COMMAND=setup"
+[ -f "$kept/package.json" ] && [ ! -e "$kept.new" ] && ok "setup copies the image's data folder" || bad "setup copy: $(ls -a "$rt/glassops-sf" 2>&1)"
+grep -q -- "--entrypoint sh -v $kept.new:/seed ghcr.io/glassops-platform/glassops:v1 -c" "$work/calls.log" && ok "the copy runs the same image" || bad "copy call: $(cat "$work/calls.log")"
+has_pair -v "$kept:/usr/local/share/sf" && ok "setup mounts the copy over SF_DATA_DIR" || bad "setup mount"
+tail -1 "$work/docker.log" | grep -qx setup && ok "setup still runs as the command" || bad "setup command"
+
+run_action 0 "RUNNER_TEMP=$rt" "INPUT_COMMAND=op heartbeat"
+has_pair -v "$kept:/usr/local/share/sf" && ok "a later step mounts the copy" || bad "later step mount"
+grep -q -- "--entrypoint" "$work/calls.log" && bad "a later step copied again" || ok "a later step does not copy again"
+run_action 0 "RUNNER_TEMP=$rt" "INPUT_COMMAND=setup"
+grep -q -- "--entrypoint" "$work/calls.log" && bad "a second setup copied again" || ok "a second setup reuses the copy"
+has_pair -v "$kept:/usr/local/share/sf" && ok "a second setup mounts the copy" || bad "second setup mount"
+
+run_action 0 "RUNNER_TEMP=$rt" "INPUT_COMMAND=doctor" FAKE_IMAGE_ID=def456
+grep -q ":/usr/local/share/sf" "$work/docker.log" && bad "another image mounted the copy" || ok "another image does not mount the copy"
+[ ! -e "$rt/glassops-sf/def456" ] && ok "a step that is not setup copies nothing" || bad "copied for another image"
+
+run_action 0 "RUNNER_TEMP=$rt" "INPUT_COMMAND=doctor" FAKE_NOT_LOCAL=1
+grep -q "^pull -q ghcr.io/glassops-platform/glassops:v1$" "$work/calls.log" && ok "pulls an image that is not local before reading its Id" || bad "no pull: $(cat "$work/calls.log")"
+has_pair -v "$kept:/usr/local/share/sf" && ok "mounts after the pull" || bad "mount after pull"
+
+rt2="$work/runner-temp-2"; mkdir -p "$rt2"
+run_action 0 "RUNNER_TEMP=$rt2" "INPUT_COMMAND=setup" FAKE_DATA_DIR=
+grep -q "sets no SF_DATA_DIR" "$work/stdout" && ok "warns when the image sets no SF_DATA_DIR" || bad "no data dir warning"
+[ ! -e "$rt2/glassops-sf/abc123" ] && ! grep -q ":/seed" "$work/calls.log" && ok "copies nothing without SF_DATA_DIR" || bad "copied without SF_DATA_DIR"
+
+rt3="$work/runner-temp-3"; mkdir -p "$rt3"
+run_action 0 "RUNNER_TEMP=$rt3" "INPUT_COMMAND=setup" FAKE_SEED_FAIL=1
+grep -q "Could not copy" "$work/stdout" && ok "warns when the copy fails" || bad "no copy failure warning"
+[ ! -e "$rt3/glassops-sf/abc123" ] && ! grep -q ":/usr/local/share/sf" "$work/docker.log" && ok "a failed copy is not kept or mounted" || bad "failed copy kept"
+[ "$(cat "$work/code")" = 0 ] && ok "setup still runs after a failed copy" || bad "failed copy exit $(cat "$work/code")"
 
 [ "$fail" = 0 ] && echo "ok: action.yml script" || echo "FAILED"
 exit "$fail"

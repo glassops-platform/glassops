@@ -123,22 +123,36 @@ func (p *Provider) sfVersion() (string, error) {
 type plugin struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	// Type is "core", "user", "link" or "jit". sf lists a just-in-time plugin it has not
+	// installed yet with type "jit" and the version it would install on first use.
+	Type string `json:"type"`
 }
 
-// parsePlugins reads "sf plugins --json". Current sf versions print a top-level array.
-// The wrapped {"result": [...]} shape is accepted too.
+// jitPlugin is the type sf gives a plugin it would install on first use.
+const jitPlugin = "jit"
+
+// parsePlugins reads "sf plugins --json" and returns the plugins that are installed. Current sf
+// versions print a top-level array. The wrapped {"result": [...]} shape is accepted too. A
+// just-in-time plugin sf has not installed is left out: sf would download it the first time a
+// command of it runs, so it is not installed.
 func parsePlugins(out []byte) ([]plugin, error) {
 	var list []plugin
-	if err := json.Unmarshal(out, &list); err == nil {
-		return list, nil
+	if err := json.Unmarshal(out, &list); err != nil {
+		var wrapped struct {
+			Result []plugin `json:"result"`
+		}
+		if err := json.Unmarshal(out, &wrapped); err != nil {
+			return nil, err
+		}
+		list = wrapped.Result
 	}
-	var wrapped struct {
-		Result []plugin `json:"result"`
+	installed := list[:0]
+	for _, pl := range list {
+		if pl.Type != jitPlugin {
+			installed = append(installed, pl)
+		}
 	}
-	if err := json.Unmarshal(out, &wrapped); err != nil {
-		return nil, err
-	}
-	return wrapped.Result, nil
+	return installed, nil
 }
 
 // sgdVersion finds the sfdx-git-delta plugin in "sf plugins --json".
