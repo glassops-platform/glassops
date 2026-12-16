@@ -17,6 +17,7 @@ import (
 	"github.com/glassops-platform/glassops/internal/ci"
 	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
+	"github.com/glassops-platform/glassops/internal/core/opresults"
 	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/pipeline"
 	"github.com/glassops-platform/glassops/internal/core/redact"
@@ -315,6 +316,7 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 	var stdout, stderr io.Writer = app.Stdout, app.Stderr
 	var afterCommand func()
 	var argv []string
+	var readOp *opRun
 	if s.Target != "" {
 		ss, err := app.execSession(ctx, g, c, s, res)
 		if errors.Is(err, errReserve) {
@@ -337,11 +339,16 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 				label = argvText(argv)
 				res.Facts["exec.argv"] = argv
 				if ss.op.argv != nil {
-					// Only the paths of the data file copies differ, and the digest is the bound one.
+					// Only the paths of the data file copies and of the output folder differ, and
+					// the digest is the bound one.
 					argv = ss.op.argv
 				}
 				res.Facts["exec.argv_sha256"] = ss.op.cmd.Digest
 			}
+		}
+		if ss.op != nil && ss.op.read {
+			readOp = ss.op
+			env = append(env, opresults.OutputEnv+"="+ss.op.outDir)
 		}
 		defer func() { _ = ss.sess.Close() }()
 		// The session's variables come last, so they win over any the job already set.
@@ -358,6 +365,7 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 		runner = sessionShellRunner
 	}
 	var code int
+	started := app.Now()
 	if argv != nil {
 		// A list run goes to the program as an argument list. No shell reads the values.
 		code, err = sessionArgvRunner(ctx, g.dir, env, argv, stdout, stderr)
@@ -373,6 +381,9 @@ func (app *App) runExec(ctx context.Context, g *globals, c ci.CI, s pipeline.Ste
 	}
 	res.Facts["exec.exit_code"] = code
 	res.AddCheck("command", execStatus(code), fmt.Sprintf("%s: exit %d", label, code))
+	if readOp != nil {
+		app.readResults(ctx, g, c, s, readOp, res, started, code)
+	}
 	return app.finishCode(res, c, g)
 }
 

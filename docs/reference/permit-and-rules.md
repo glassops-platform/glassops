@@ -229,6 +229,27 @@ Rego rules see `permit.kind` as `read`, and the facts `ops.names`, `read.login`,
 
 An operation stopped because the API reserve was reached exits with code 3, a refusal to start, and still writes its result file.
 
+### Results statement
+
+A read PERMIT binds what is asked of production, not what comes back. So when a read operation's command exits 0, `glassops op` writes a results statement and signs it with the same Sigstore identity as the read PERMIT, in the same step. A later job can then show that the files it holds are the files the PERMITted read wrote, and check them with [`glassops evidence verify-results`](cli.md#glassops-evidence-verify-results).
+
+The command writes into a fresh folder, `op.<name>.out` in the results directory, that it finds as `GLASSOPS_OP_OUTPUT` or as `{output}` in its `run`. Once the command has exited and its token is revoked, `op` lists every file in the folder, once. On Linux and macOS it first kills the command's process group. A process that escapes the group, or one the command left running on Windows, can still write to the folder later, and `verify-results` then shows the change. The statement, `op.<name>.results.json`, holds:
+
+| Field | Meaning |
+|---|---|
+| `operation`, `glassops_version` | The operation and the GlassOps version that ran it |
+| `permit` | The read PERMIT's `id`, `kind`, and `sha256`, the SHA-256 of the bytes its signature covers. Through it the statement binds everything the PERMIT binds |
+| `request` | `argv_sha256`, the command digest the PERMIT binds, and `params`, each param's value with its `blob` or `sha256` as the PERMIT records it, so a reader can match a request file directly |
+| `target` | The target `name`, its org `id` from the PERMIT, which the guard checked the login against, and the `login` name from `glassops.yaml`. Never the login's username |
+| `pull_request` | The `number` and `head_sha` the PERMIT is for, the `run_id` of the pull request's workflow run that requested the read, which the PERMIT binds, and its `run_attempt`, from the `workflow_run` event GitHub wrote for the job. The PERMIT does not bind the attempt |
+| `run` | The run the read itself ran in: `ci`, `repository`, `id` and `attempt` |
+| `started_at`, `finished_at`, `exit_code` | When the command ran, and its exit code, always 0 |
+| `files` | Every file in the output folder: `path` (with `/`), `sha256` and `size`, sorted by path |
+
+The file holds exactly the signed bytes, as JSON with sorted keys and no spaces, and is described by [`schemas/op-results.json`](https://github.com/glassops-platform/glassops/blob/main/schemas/op-results.json). The bundle is `op.<name>.results.sigstore.json`, and `cosign verify-blob` checks it like a PERMIT's. Only the statement's hash and the signing certificate go to the public log.
+
+The statement does not cover files the command writes outside the folder, and it does not show that what production returned was right. It shows which bytes the PERMITted read left behind. A link, device, pipe or socket in the folder, a file name that is not UTF-8, or more than 10,000 files, stops signing. A command that exits with any other code gets no statement, and a statement or bundle the command wrote itself is removed.
+
 ---
 
 ## Validation binding and quick deploy

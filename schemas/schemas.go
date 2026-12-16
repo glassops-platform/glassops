@@ -24,3 +24,8 @@ var EvidenceIndex []byte
 //
 //go:embed evidence-rollup.json
 var EvidenceRollup []byte
+
+// OpResults is the results statement glassops op signs for a read operation.
+//
+//go:embed op-results.json
+var OpResults []byte

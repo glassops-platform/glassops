@@ -264,3 +264,47 @@ func TestCommandRefusesAPlaceholderInTheProgram(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestOutputPlaceholder(t *testing.T) {
+	read := Operation{Target: "prod", Read: true, Argv: []string{"node", "read.mjs", "{reads}", "{output}/results.json"},
+		Params: map[string]Param{"reads": {Pattern: "[a-z.]+"}}}
+	if p := checkParams("operations.r", read); len(p) != 0 {
+		t.Fatalf("a read op with {output}: %v", p)
+	}
+	if !read.UsesOutput() {
+		t.Fatal("UsesOutput is false")
+	}
+	// Until op runs, {output} stays as written, which is what the PERMIT's digest binds.
+	got, err := read.Command(map[string]string{"reads": "a.json"})
+	if err != nil || !slices.Equal(got, []string{"node", "read.mjs", "a.json", "{output}/results.json"}) {
+		t.Fatalf("argv %q, err %v", got, err)
+	}
+	got, err = read.CommandWithPaths(map[string]string{"reads": "a.json"}, map[string]string{OutputPlaceholder: "/r/op.r.out"})
+	if err != nil || !slices.Equal(got, []string{"node", "read.mjs", "a.json", "/r/op.r.out/results.json"}) {
+		t.Fatalf("argv %q, err %v", got, err)
+	}
+	// A value never fills {output}.
+	if _, err := read.Command(map[string]string{"reads": "a.json", "output": "/tmp"}); err == nil {
+		t.Fatal("a value for output was taken")
+	}
+
+	plain := read
+	plain.Read = false
+	if p := strings.Join(checkParams("operations.w", plain), "; "); !strings.Contains(p, "{output} is not declared") {
+		t.Fatalf("an operation that is not a read used {output}: %s", p)
+	}
+	if plain.UsesOutput() {
+		t.Fatal("UsesOutput is true for an operation that is not a read")
+	}
+
+	declared := read
+	declared.Params = map[string]Param{"reads": {Pattern: "[a-z.]+"}, "output": {Pattern: ".+"}}
+	if p := strings.Join(checkParams("operations.r", declared), "; "); !strings.Contains(p, "operations.r.params.output: {output} is the output folder") {
+		t.Fatalf("a read op declared a param called output: %s", p)
+	}
+
+	none := Operation{Target: "prod", Read: true, Argv: []string{"node", "read.mjs"}}
+	if none.UsesOutput() {
+		t.Fatal("UsesOutput is true with no {output}")
+	}
+}

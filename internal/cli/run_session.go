@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -99,6 +99,11 @@ type opRun struct {
 	// the paths of private copies of the data files. cleanup removes the copies.
 	argv    []string
 	cleanup func()
+	// outDir is the fresh output folder of a read operation, and prRunAttempt the attempt of the
+	// pull request's run that requested the read, from the workflow_run event. Both go into the
+	// results statement.
+	outDir       string
+	prRunAttempt string
 }
 
 // errReserve marks a stop because the API requests left are below the reserve. The command
@@ -241,31 +246,57 @@ func (app *App) execSession(ctx context.Context, g *globals, c ci.CI, s pipeline
 		res.AddCheck("guard", run.StatusPass, fmt.Sprintf("logged in to %s%s, tier %s, kind %s", t.Name, as, t.Tier, info.Kind))
 		sess = ls
 	}
+	var paths map[string]string
 	if op != nil && len(proj.cfg.Operations[s.Op].DataParams()) > 0 {
 		// The last step before the command: the data files are copied, and the copies are
 		// hashed, so what the command reads is what the PERMIT bound.
 		dop := proj.cfg.Operations[s.Op]
-		paths, cleanup, err := stageDataParams(g.dir, s.Op, dop, op.params)
+		var cleanup func()
+		paths, cleanup, err = stageDataParams(g.dir, s.Op, dop, op.params)
 		if err != nil {
 			_ = sess.Close()
 			return fail("data", err)
 		}
-		argv, err := dop.CommandWithPaths(permit.Values(op.params), paths)
-		if err != nil {
-			cleanup()
-			_ = sess.Close()
-			return fail("data", err)
-		}
-		op.argv, op.cleanup = argv, cleanup
+		op.cleanup = cleanup
 		res.AddCheck("data", run.StatusPass, fmt.Sprintf("data params %s were copied and hashed again, and the command gets the copies", strings.Join(dop.DataParams(), ", ")))
 	}
-	env, err := enver.SessionEnv(sess)
-	if err != nil {
+	stop := func(check string, err error) (*sessionStep, error) {
 		if op != nil && op.cleanup != nil {
 			op.cleanup()
 		}
+		if op != nil && op.outDir != "" {
+			// Still empty, since the command never ran. A retry can make it again.
+			_ = os.Remove(op.outDir)
+		}
 		_ = sess.Close()
-		return fail("session", err)
+		return fail(check, err)
+	}
+	env, err := enver.SessionEnv(sess)
+	if err != nil {
+		return stop("session", err)
+	}
+	if op != nil && op.read {
+		// A read gets a fresh output folder, and its results statement names the pull request's
+		// run that asked for it.
+		if op.prRunAttempt, err = app.requestingAttempt(c, op.pm); err != nil {
+			return stop(checkResults, err)
+		}
+		if op.outDir, err = makeOutputDir(g, s.Op); err != nil {
+			return stop(checkResults, err)
+		}
+		if proj.cfg.Operations[s.Op].UsesOutput() {
+			if paths == nil {
+				paths = map[string]string{}
+			}
+			paths[config.OutputPlaceholder] = op.outDir
+		}
+	}
+	if len(paths) > 0 {
+		argv, err := proj.cfg.Operations[s.Op].CommandWithPaths(permit.Values(op.params), paths)
+		if err != nil {
+			return stop("data", err)
+		}
+		op.argv = argv
 	}
 	res.Facts["exec.session"] = true
 	revoker, _ := proj.provider.(providers.SessionRevoker)

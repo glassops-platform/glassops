@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glassops-platform/glassops/internal/core/opresults"
 	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/run"
 )
@@ -46,6 +47,10 @@ const (
 	KindResult  = "result"
 	// KindData is a data param file a read PERMIT bound, such as the list of reads.
 	KindData = "data"
+	// KindReadResults is the results statement glassops op signed for a read operation, and
+	// KindReadResultsBundle its signature bundle. The output folder itself is not copied.
+	KindReadResults       = "read-results"
+	KindReadResultsBundle = "read-results-bundle"
 )
 
 // Decisions the index records.
@@ -458,6 +463,9 @@ func hexSum(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
+// resultsBundleSuffix ends the name of a read operation's results statement bundle.
+const resultsBundleSuffix = ".results.sigstore.json"
+
 // packResults reads every *.json in dir. Step results are copied, oldest first. An exec
 // command's own result file is left out. Anything else is listed as skipped, so the index
 // shows that it was there.
@@ -479,6 +487,11 @@ func packResults(dir string, idx *Index) ([]entry, error) {
 			idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: "it cannot be read"})
 			continue
 		}
+		if strings.HasPrefix(name, "op.") && strings.HasSuffix(name, resultsBundleSuffix) {
+			// A Sigstore bundle has no schema field.
+			out = append(out, newEntry(name, KindReadResultsBundle, data))
+			continue
+		}
 		var head struct {
 			Schema string `json:"schema"`
 		}
@@ -498,6 +511,12 @@ func packResults(dir string, idx *Index) ([]entry, error) {
 			e.file.Status = string(r.Status)
 			e.started = r.Started
 			out = append(out, e)
+		case opresults.Schema:
+			if _, err := opresults.Parse(data); err != nil {
+				idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: "it is not a results statement glassops op wrote: " + err.Error()})
+				continue
+			}
+			out = append(out, newEntry(name, KindReadResults, data))
 		case engineResultSchema:
 			// The step result that read it carries what it says.
 		case permit.Schema:
