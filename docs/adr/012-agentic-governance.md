@@ -110,9 +110,11 @@ Configured as `policy.rules.agent_review` with `tiers` and an `approval`, with t
 
 ### 5. Rollout
 
-1. **Evidence only.** Ship the facts and record them in PERMITs and `evidence rollup`. No rule uses them yet, so teams can see what their projects produce. The workflows `glassops init` generates already grant `pull-requests: read` and fetch the whole history. A hand-written workflow needs both.
-2. **The rule.** Ship `agent_review`, off until configured.
-3. **The `doctor` error.** Turn the credential check from a warning into an error.
+The credential boundary is the primary control, so it ships first. The rule depends on detection, costs the most to build and needs a team to prove it on, so it ships last.
+
+1. **The boundary.** Document the credential contract and the required review of policy files. Turn the `doctor` credential check from a warning into an error, and add `change.policy_touched`.
+2. **Evidence only.** Ship the agent facts and record them in PERMITs and `evidence rollup`. No rule uses them yet, so teams can see what their projects produce. The workflows `glassops init` generates already grant `pull-requests: read` and fetch the whole history. A hand-written workflow needs both.
+3. **The rule.** Ship `agent_review`, off until configured, once a project with more than one person can prove it on real deploys.
 
 ### Out of scope
 
@@ -133,7 +135,7 @@ Configured as `policy.rules.agent_review` with `tiers` and an `approval`, with t
 
 ### Negative
 
-- **False negatives.** An agent that uses a human's token and leaves no trailer looks exactly like that human. Detection cannot fix this. Only the credential boundary limits the harm.
+- **False negatives.** An agent that uses a human's token and leaves no trailer looks exactly like that human. Detection cannot fix this. Only the credential boundary limits the harm. A project that strips AI trailers from its commits as a convention gets `agent_authored: false` for all of its agent work.
 - **False positives.** A person who used an AI tool for a small edit may leave a trailer, which triggers the rule. Teams can tune `policy.agents.trailers`.
 - **Friction.** Agent-heavy teams need an independent human approval on every governed deploy. This is intended. Bot pull requests, such as dependency updates, need one too unless the bot is in `policy.agents.ignore`. A commit made with an email linked to no GitHub account blocks an enforced tier until its author links the email.
 - **Cost.** Reading commits, pull request commits and account types adds git work and GitHub API calls to `gate`, and CI must fetch enough history for the range.
