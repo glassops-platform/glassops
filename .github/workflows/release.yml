@@ -63,12 +63,16 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # goreleaser takes the highest version among the tags on the commit, and v1.2.3-rc.1 sorts
+      # above v1.2.3. A final tagged on the same commit as its last rc would then build as the rc
+      # and update the rc's release. The pushed tag decides instead.
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: '~> v2'
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
 
   # goreleaser creates the release as a draft. A prerelease tag (-rc1) or a 0.x version is marked
   # as a prerelease, so a 1.0 line starts clean.
