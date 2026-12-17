@@ -36,6 +36,7 @@ Architecture Decision Records (ADRs) capture important architectural decisions a
 | [009](adr/009-8-10-vs-10-10-bridge-strategy.md)      | The 8/10 vs 10/10 Bridge Strategy  | Accepted   | 2026-01-24 |
 | [010](adr/010-identity-contract.md)                  | Identity Contract                  | Proposed   | 2026-01-24 |
 | [011](adr/011-monorepo-strategy.md)                  | Monorepo Strategy                  | Accepted   | 2026-01-24 |
+| [012](adr/012-agentic-governance.md)                 | Agentic Governance                 | Proposed   | 2026-12-16 |
 
 ---
 
@@ -132,6 +133,7 @@ After creating an ADR, add it to the appropriate section above.
 - [ADR-002: GitHub Execution Authority](adr/002-github-execution-authority.md)
 - [ADR-003: Additive Governance](adr/003-additive-governance.md)
 - [ADR-007: Protocol Supremacy Enforcement](adr/007-protocol-supremacy-enforcement.md)
+- [ADR-012: Agentic Governance](adr/012-agentic-governance.md)
 
 ### Architecture & Structure
 
