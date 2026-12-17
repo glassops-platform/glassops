@@ -75,9 +75,10 @@ jobs:
 
   # Logs in to the Dev Hub by JWT with the image's sf and calls the API through sf data query
   # and sf api request rest, the two ways an exec step's command does. Images v1.6.1 to v1.7.0
-  # held a newer Salesforce core than their pinned sf, whose JWT logins made sf api request
-  # rest fail. The job only reads and spends no scratch org, so it runs on every push to main
-  # and every pull request that gets the secrets. Started by hand, it can also run the check
+  # held a newer Salesforce core than their pinned sf, whose JWT logins came out DPoP bound,
+  # and exec steps that called sf api request rest after one could fail. The job fails when the
+  # login is DPoP bound or a call fails. It only reads and spends no scratch org, so it runs on
+  # every push to main and every pull request that gets the secrets. Started by hand, it can also run the check
   # on a published GlassOps image named by digest, for comparison, without failing on it.
   sf-jwt:
     name: sf after a JWT login

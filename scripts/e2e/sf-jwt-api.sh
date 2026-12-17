@@ -5,10 +5,10 @@
 # (PEM text), SF_CLIENT_ID and SF_USERNAME. It only reads, and it does not revoke the token,
 # because a JWT login can share its session with other logins of the same user.
 #
-# A newer @salesforce/core than the one an sf release pins makes a JWT login DPoP bound. jsforce
-# then proves each request and works, but sf api request rest sends a plain Bearer token and
-# the org answers "Session expired or invalid". Images v1.6.1 to v1.7.0 had that core, and exec
-# steps that used sf api request rest failed. This script fails on such an image.
+# Images v1.6.1 to v1.7.0 held a newer @salesforce/core than their pinned sf, and with it a JWT
+# login came out DPoP bound. An exec step that called sf api request rest after such a login
+# could fail with "Session expired or invalid", and the revoke of the step's bare token answered
+# HTTP 400. This script fails when the login is DPoP bound or when a call fails.
 #
 # It prints the versions, the login's token type and the outcome of each call, never the key,
 # the token or the username.
@@ -67,7 +67,11 @@ process.stdin.on("data", (d) => (s += d)).on("end", () => {
     return;
   }
   if (o && o.DailyApiRequests) { console.log(`pass ${what}`); return; }
-  console.log(`fail ${what}: an answer without DailyApiRequests`);
+  if (o && o.hasErrors === false && Array.isArray(o.results) && o.results.every((r) => r.statusCode === 200)) {
+    console.log(`pass ${what}`);
+    return;
+  }
+  console.log(`fail ${what}: an answer that is neither the limits nor a batch without errors`);
   process.exit(1);
 });
 ' "$1"
@@ -75,5 +79,19 @@ process.stdin.on("data", (d) => (s += d)).on("end", () => {
 
 failed=0
 sf data query --query "SELECT Id FROM Organization" --target-org hub --json 2> /dev/null | check "sf data query" || failed=1
-sf api request rest /services/data/v62.0/limits --target-org hub 2> /dev/null | check "sf api request rest" || failed=1
+sf api request rest /services/data/v62.0/limits --target-org hub 2> /dev/null | check "sf api request rest GET" || failed=1
+# A POST that only reads: a composite batch with one GET in it.
+sf api request rest /services/data/v62.0/composite/batch --method POST \
+  --body '{"batchRequests":[{"method":"GET","url":"v62.0/limits"}]}' --target-org hub 2> /dev/null \
+  | check "sf api request rest POST" || failed=1
+
+# An exec step hands its session to a command that may send the bare access token, as
+# sf api request rest does, and GlassOps revokes the bare token after the step. Both need a
+# Bearer login, so the image's sf must not make a JWT login DPoP bound.
+if [ "$TYPE" = "DPoP" ]; then
+  echo "fail token type: the JWT login is DPoP bound, and exec steps need a Bearer login"
+  failed=1
+else
+  echo "pass token type"
+fi
 exit "$failed"

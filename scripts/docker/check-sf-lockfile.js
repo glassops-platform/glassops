@@ -1,8 +1,9 @@
 // Fails the image build when the installed Salesforce CLI does not hold the dependencies its
 // npm-shrinkwrap.json pins. npm 12 ignores that file on a global install and resolves every
 // range afresh, so an image built with it held a newer @salesforce/core than the pinned sf was
-// released with. That core makes JWT logins DPoP bound, and sf api request rest then failed in
-// exec steps (v1.6.1 to v1.7.0). This check keeps the image equal to the sf release it names.
+// released with. That core makes JWT logins DPoP bound, and exec steps that called sf api
+// request rest after one could fail (v1.6.1 to v1.7.0). This check keeps the image equal to
+// the sf release it names.
 //
 //   node check-sf-lockfile.js <sf package root>
 "use strict";
