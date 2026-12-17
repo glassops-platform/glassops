@@ -31,12 +31,20 @@ ARG SGD_VERSION=6.45.1
 # (sf community publish) is one. It is installed here at the version this CLI names, so an
 # exec step never downloads code while it holds a login, and the image digest covers it.
 ARG SF_COMMUNITY_VERSION=4.0.13
-RUN npm install -g @salesforce/cli@${SF_CLI_VERSION} \
+# sf is installed with npm 11, because npm 12 ignores the npm-shrinkwrap.json that pins every
+# dependency of an sf release and resolves them afresh. check-sf-lockfile.js then fails the
+# build if any installed dependency differs from that file, so the image holds sf exactly as
+# Salesforce released it.
+ARG SF_INSTALL_NPM_VERSION=11.12.1
+RUN --mount=type=bind,source=scripts/docker/check-sf-lockfile.js,target=/tmp/check-sf-lockfile.js \
+    npx --yes npm@${SF_INSTALL_NPM_VERSION} install -g --prefix /usr/local @salesforce/cli@${SF_CLI_VERSION} \
+    && node /tmp/check-sf-lockfile.js /usr/local/lib/node_modules/@salesforce/cli \
     && echo y | sf plugins install sfdx-git-delta@${SGD_VERSION} \
     && sf plugins install @salesforce/plugin-community@${SF_COMMUNITY_VERSION} \
     && sf community publish --help > /dev/null \
     && sf plugins --json > /dev/null \
-    && npm cache clean --force
+    && npm cache clean --force \
+    && rm -rf /root/.npm
 
 # cosign signs and verifies PERMITs keyless (policy.permit.signing: sigstore), and opa runs
 # opt-in Rego rules (policy.rego). Both are separate Apache-2.0 programs, copied from their

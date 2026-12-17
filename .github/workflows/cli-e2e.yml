@@ -1,7 +1,9 @@
 name: CLI End-to-End
 
-# Six jobs. "exec" runs the exec provider end to end with no outside system and no secrets, so
-# it runs on every push to main and every pull request. "sigstore", "opa" and "otel" prove
+# Seven jobs. "exec" runs the exec provider end to end with no outside system and no secrets, so
+# it runs on every push to main and every pull request. "sf-jwt" logs in to the Dev Hub by JWT
+# and calls the API through the image's sf, with no scratch org, on every push and on pull
+# requests that get the secrets. "sigstore", "opa" and "otel" prove
 # the Phase 6 features on a dummy exec project, also with no Salesforce org and no secret, and
 # run on every push and pull request. "pr-comment" proves the pull request comment and runs on
 # pull requests only. "e2e" runs the CLI against a real
@@ -18,6 +20,10 @@ on:
         type: choice
         options: [all, pipeline]
         default: all
+      compare_image:
+        description: "Optional: a published GlassOps image by digest, on which sf-jwt also runs its check, for comparison"
+        type: string
+        default: ""
   push:
     branches: [main]
   pull_request:
@@ -66,6 +72,64 @@ jobs:
           docker run --rm --network none --entrypoint sh \
             -v "$PWD/scripts/e2e:/scripts:ro" \
             glassops:e2e /scripts/exec-e2e.sh /usr/local/bin/glassops
+
+  # Logs in to the Dev Hub by JWT with the image's sf and calls the API through sf data query
+  # and sf api request rest, the two ways an exec step's command does. Images v1.6.1 to v1.7.0
+  # held a newer Salesforce core than their pinned sf, whose JWT logins came out DPoP bound,
+  # and exec steps that called sf api request rest after one could fail. The job fails when the
+  # login is DPoP bound or a call fails. It only reads and spends no scratch org, so it runs on
+  # every push to main and every pull request that gets the secrets. Started by hand, it can also run the check
+  # on a published GlassOps image named by digest, for comparison, without failing on it.
+  sf-jwt:
+    name: sf after a JWT login
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Note skipped run
+        if: env.HAS_SF_SECRETS != 'true'
+        run: echo "::notice::Salesforce secrets are not available to this run, so the JWT login check was skipped."
+
+      - uses: actions/checkout@v7
+        if: env.HAS_SF_SECRETS == 'true'
+
+      - uses: docker/setup-buildx-action@v4
+        if: env.HAS_SF_SECRETS == 'true'
+
+      - name: Build the image
+        if: env.HAS_SF_SECRETS == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: glassops:e2e
+          build-args: VERSION=e2e-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Call the API through sf after a JWT login
+        if: env.HAS_SF_SECRETS == 'true'
+        run: |
+          docker run --rm -e SF_JWT_KEY -e SF_CLIENT_ID -e SF_USERNAME --entrypoint sh \
+            -v "$PWD/scripts/e2e:/scripts:ro" \
+            glassops:e2e /scripts/sf-jwt-api.sh
+
+      # Only a GlassOps image pinned by digest gets the key.
+      - name: Compare with a published image
+        if: env.HAS_SF_SECRETS == 'true' && inputs.compare_image != ''
+        env:
+          COMPARE_IMAGE: ${{ inputs.compare_image }}
+        run: |
+          if ! printf '%s' "$COMPARE_IMAGE" | grep -Eq '^ghcr\.io/glassops-platform/glassops(-analyzer)?(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$'; then
+            echo "::error::compare_image must be a ghcr.io/glassops-platform/glassops image pinned by digest."
+            exit 1
+          fi
+          set +e
+          docker run --rm -e SF_JWT_KEY -e SF_CLIENT_ID -e SF_USERNAME --entrypoint sh \
+            -v "$PWD/scripts/e2e:/scripts:ro" \
+            "$COMPARE_IMAGE" /scripts/sf-jwt-api.sh
+          code=$?
+          echo "::notice::The check exited $code on $COMPARE_IMAGE. This step reports it and does not fail on it."
 
   # Keyless signing with the job's own OIDC token. Every signing writes a public entry to the
   # Rekor transparency log: the hash of the PERMIT and the signing certificate, which names
