@@ -6,3 +6,4 @@
 !schemas/
 !LICENSE
 !THIRD_PARTY_NOTICES
+!scripts/docker/check-sf-lockfile.js
