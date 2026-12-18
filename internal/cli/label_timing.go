@@ -71,14 +71,11 @@ func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 // "approved" one satisfies the rule. A read that fails is also an evidence failure, so gate
 // denies.
 func (r *gateRun) labelEvidence(ctx context.Context, api *ci.GitHubAPI, repo, prNumber string, labels []string) []facts.Approval {
-	rules := r.cfg.Policy.Rules
-	var sodLabel string
-	if sod := rules.SeparationOfDuties; sod != nil && sod.Approval != nil {
-		sodLabel = sod.Approval.Label
-	}
+	// The labels of the policy at the deployed tag count too, when it is evaluated.
+	sodLabels, destructiveLabels := r.approvalLabels()
 	var check []string
-	for _, l := range []string{sodLabel, destructiveLabel(rules.DestructiveNeedsLabel)} {
-		if l != "" && slices.Contains(labels, l) && !slices.Contains(check, l) {
+	for _, l := range append(slices.Clone(sodLabels), destructiveLabels...) {
+		if slices.Contains(labels, l) && !slices.Contains(check, l) {
 			check = append(check, l)
 		}
 	}
@@ -120,22 +117,26 @@ func (r *gateRun) labelEvidence(ctx context.Context, api *ci.GitHubAPI, repo, pr
 		}
 	}
 
-	if sodLabel == "" || !slices.Contains(check, sodLabel) {
-		return nil
+	var out []facts.Approval
+	for _, sodLabel := range sodLabels {
+		if !slices.Contains(check, sodLabel) {
+			continue
+		}
+		ap := facts.Approval{Mechanism: "label", Label: sodLabel}
+		t, ok := timing[sodLabel]
+		switch {
+		case !ok:
+			ap.State, ap.Comment = "unverified", unread
+		case t.After():
+			ap.State, ap.Approver, ap.At = "approved", t.By, t.AddedAt
+		case !t.Found || !t.Seen:
+			ap.State, ap.Approver, ap.At, ap.Comment = "unverified", t.By, t.AddedAt, t.Why(sodLabel)
+		default:
+			ap.State, ap.Approver, ap.At, ap.Comment = "stale", t.By, t.AddedAt, t.Why(sodLabel)
+		}
+		out = append(out, ap)
 	}
-	ap := facts.Approval{Mechanism: "label", Label: sodLabel}
-	t, ok := timing[sodLabel]
-	switch {
-	case !ok:
-		ap.State, ap.Comment = "unverified", unread
-	case t.After():
-		ap.State, ap.Approver, ap.At = "approved", t.By, t.AddedAt
-	case !t.Found || !t.Seen:
-		ap.State, ap.Approver, ap.At, ap.Comment = "unverified", t.By, t.AddedAt, t.Why(sodLabel)
-	default:
-		ap.State, ap.Approver, ap.At, ap.Comment = "stale", t.By, t.AddedAt, t.Why(sodLabel)
-	}
-	return []facts.Approval{ap}
+	return out
 }
 
 func destructiveLabel(rule *config.DestructiveLabelRule) string {

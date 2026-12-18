@@ -72,7 +72,8 @@ Missing evidence is never a pass.
 
 - A rule that needs a fact that is not there fails, or says so in its detail.
 - A tool or infrastructure problem while gathering evidence adds a failing `evidence.<name>` check. The PERMIT denies, is still signed and written, and `gate` exits 2 instead of 1. Examples: the guard refusing the target, a GitHub API call that fails, a result file that exists but cannot be read, a missing commit or plan hash, and plan files that no longer match the plan hash.
-- `evidence.policy` is added when `gate` cannot read the git history that `policy.protected_paths` needs: a shallow clone, a missing tag commit, a git error, a config at the deployed tag that does not parse, or, on GitHub, a remote that has the deployed tag when the checkout does not. It is added only when `policy.protected_paths` is set. Without it, `gate` adds a `policy.history` check with status `skipped`, and the deploy is not denied for that. In both cases the `change.policy_*` facts are not set. See [`glassops gate`](cli.md#glassops-gate).
+- `evidence.policy` is added when `gate` cannot read the git history that `policy.protected_paths` or `policy.prior_policy` needs: a shallow clone, a missing tag commit, a git error, a config at the deployed tag that does not parse when `policy.prior_policy` does not apply, or, on GitHub, a remote that has the deployed tag when the checkout does not. It is added only when `policy.protected_paths` is set or `policy.prior_policy` is `true`, except that on GitHub a remote that has the deployed tag when the checkout does not always adds it. Without either, `gate` adds a `policy.history` check with status `skipped`, and the deploy is not denied for that. In both cases the `change.policy_*` facts are not set. See [`glassops gate`](cli.md#glassops-gate).
+- `evidence.policy.prior` is added when `policy.prior_policy` applies and the policy at the deployed tag cannot be read or prepared, and when the change moves the config file and the tag holds no config `gate` can find. A config at the tag that does not parse gives this failure, not `evidence.policy`, when `policy.prior_policy` is `true` in the current config or in the config at the tag, or when that config is not readable YAML. See [Policy at the deployed tag](#policy-at-the-deployed-tag).
 - A rule set with no rules is a defect, never a pass. So is a rule source that returns no results.
 - Optional [Rego rules](rego-rules.md) run after the built-in rules and can only add denials. If `opa` or a policy file cannot be used, the PERMIT denies and `gate` exits 2.
 - Only the outcomes `pass`, `skipped`, `waived_by_config` and `satisfied_by_approval` allow. Any other outcome denies, including a misspelled or empty one.
@@ -119,6 +120,56 @@ Checking the signature first means a forged or damaged PERMIT is rejected before
 After the PERMIT verifies and before it logs in, `deploy` checks the working tree. `git rev-parse HEAD` must be the PERMIT's commit, and `git status --porcelain --untracked-files=no` must be empty, so no tracked file is modified or staged. Untracked files, such as `.glassops` itself, are not looked at. The refusal is exit 2 and names the commit and up to 10 modified paths, never file contents. When git is missing or the directory is not a repository, `deploy` refuses too.
 
 `deploy --resume <job>` is accepted only when `.glassops/results/deploy.json` names that job, the same PERMIT Id and target, and records `deploy.timed_out` as true. Anything else is exit 2.
+
+---
+
+## Policy at the deployed tag
+
+By default a change is judged only by the policy it carries, so a pull request can loosen a rule and pass under the loosened rule. With [`policy.prior_policy`](config.md#policyprior_policy) set to `true`, `gate` also judges the deploy by the policy that the target's deployed tag holds.
+
+### When it runs
+
+Only for a deploy PERMIT on a target that is not ephemeral, when `change.policy_touched` is `true`, the target has a `glassops/deployed/<target>` tag, and `policy.prior_policy` is `true` in the current config or in the config at the tag. Operations PERMITs and read PERMITs never run it. Every deploy PERMIT on a target that is not ephemeral records the fact `gate.prior_policy`, see [the facts](rego-rules.md#the-prior-policy-facts).
+
+### What is read at the tag
+
+`gate` reads the SHA the tag points at once, and reads only these files at that SHA:
+
+- the config file, at the same repository path. When the change moved the config file to another path, `gate` reads `glassops.yaml` in the project dir at the tag instead. When the tag holds neither, `gate` cannot tell which policy the last deploy ran under, and denies with `evidence.policy.prior` whatever `policy.prior_policy` says. Keep the config file at its path, or have an admin move the tag.
+- every `policy.rego.files` entry named by the config at the tag. They are written to a fresh temporary directory with the same layout and evaluated there.
+
+Nothing else is read from the tag.
+
+### The prior view
+
+The prior view is the tag's whole `policy` block plus two fields from outside it, `analyze.max_severity` and `test.coverage.org_min`, because `analyzer_max_severity` and `coverage_min` read them. Targets, tools, pipelines and operations come from the change only.
+
+### How results are named
+
+The prior policy runs every built-in rule and every Rego file over the same facts as the current policy, and runs `validate_passed` too. Each denying result becomes a check named `prior.<rule>`, and a Rego result becomes `prior.rego.<name>`. All results that do not deny fold into one check `policy.prior`. It names the short tag SHA, the start of the config's sha256, the Rego digest when Rego ran and how many rules ran. It also notes when the tag's commit is not an ancestor of the deploy commit, which is not an error. Any prior denial denies the PERMIT. Rego can still only add denials.
+
+### Labels and expiry
+
+`gate` reads label approvals for the union of the approval labels that the current config and the config at the tag name. Renaming the label does not fail the old policy only because its label was never read. The PERMIT expiry cap is the earliest of both configs' PERMIT TTLs, window ends and next blackouts.
+
+### Failures
+
+| Case | Result |
+|---|---|
+| History needed and unreadable: a shallow clone, a missing tag commit or a git error | `evidence.policy`, deny, exit 2. `gate.prior_policy` is `unavailable` when `policy.prior_policy` is on in the current config |
+| On GitHub, the remote has the deployed tag and the checkout does not | `evidence.policy`, deny, exit 2, whatever the config sets |
+| The change moves the config file, and the tag holds neither the new path nor `glassops.yaml` | `evidence.policy.prior`, deny, exit 2, whatever `policy.prior_policy` says |
+| History not needed (neither `policy.protected_paths` nor `policy.prior_policy`) and unreadable | The `policy.history` check with status `skipped`, as before |
+| A Rego path at the tag that is absolute or leaves the project dir, a Rego file missing at the tag, two Rego files that differ only in case, or a config at the tag that does not parse while `policy.prior_policy` is `true` in either config or the config is not readable YAML | `evidence.policy.prior`, deny, exit 2, `gate.prior_policy` is `unavailable` |
+| A config at the tag that does not parse, with `policy.prior_policy` off in the current config and not set in that config | `evidence.policy` with `policy.protected_paths` set, otherwise the `policy.history` check with status `skipped`. `gate.prior_policy` is `off` |
+| The evaluator fails, for example `opa` is missing | Deny, `gate` exits 2 |
+| The tag is an annotated tag | Works. `gate` reads the commit it points at |
+| The tag's commit is not an ancestor of the deploy commit | Not an error. It is noted in `policy.prior` |
+| The tag moves during the run | Changes nothing, because the SHA is read once |
+
+### The tag is a trust root
+
+With `policy.prior_policy` on, the tag chooses which policy judges the next deploy. Only the deploy job may write `glassops/deployed/*`. Use a GitHub tag ruleset to enforce it, see [Deploy with GitHub](../guides/deploy-with-github.md).
 
 ---
 

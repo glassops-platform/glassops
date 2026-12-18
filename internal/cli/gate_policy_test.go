@@ -225,14 +225,18 @@ func TestGatePolicyNoTagRemoteHasTheTag(t *testing.T) {
 			t.Fatal("a fact was set although the history could not be trusted")
 		}
 	})
-	t.Run("not needed warns", func(t *testing.T) {
+	t.Run("not needed denies too", func(t *testing.T) {
+		// A tag the remote has and the checkout lacks is always a broken checkout (D17-40).
 		h, _, code := policyGate(t, gateConfig, false, "", extra)
-		if code != exitcode.OK {
-			t.Fatalf("exit %d, output:\n%s", code, h.out)
+		if code != exitcode.Error {
+			t.Fatalf("exit %d, want 2. output:\n%s", code, h.out)
 		}
-		c, ok := findCheck(readPermit(t, h).Checks, historyCheck)
-		if !ok || c.Outcome != policy.Skipped || !strings.HasPrefix(c.Detail, "warning: ") {
-			t.Fatalf("policy.history = %+v (found %v)", c, ok)
+		p := readPermit(t, h)
+		if c, ok := findCheck(p.Checks, "evidence.policy"); p.Allow || !ok || !strings.Contains(c.Detail, "glassops/deployed/qa") {
+			t.Fatalf("allow %v, evidence.policy %+v", p.Allow, c)
+		}
+		if _, ok := findCheck(p.Checks, historyCheck); ok {
+			t.Fatal("a policy.history note was added as well")
 		}
 	})
 }
@@ -391,7 +395,7 @@ func TestGatePolicyIgnoresThePlanFile(t *testing.T) {
 	if v, _ := d.Get(facts.ChangePolicyTouched); v != true {
 		t.Fatalf("change.policy_touched = %v, a forged plan fact won", v)
 	}
-	if v, _ := d.Get("gate.prior_policy"); v != nil {
+	if v, _ := d.Get("gate.prior_policy"); v != "off" {
 		t.Fatalf("a plan file set gate.prior_policy = %v", v)
 	}
 }
@@ -417,7 +421,7 @@ func TestGatePolicyGitCommandsAreReadOnly(t *testing.T) {
 // providersChangeSetForgery is a plan that claims the policy was not touched.
 func providersChangeSetForgery() providers.ChangeSet {
 	return providers.ChangeSet{Destructive: []string{}, Facts: map[string]any{
-		facts.ChangePolicyTouched: false, facts.ChangePolicyTouchedCount: 0, "gate.prior_policy": "off",
+		facts.ChangePolicyTouched: false, facts.ChangePolicyTouchedCount: 0, "gate.prior_policy": "evaluated",
 	}}
 }
 

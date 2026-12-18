@@ -41,7 +41,7 @@ The default `deploy` pipeline runs six steps against one target.
 
 1. **`plan`** works out the change set between two git refs. With no `--from`, it starts from the git tag `glassops/deployed/<target>`, which marks the last commit deployed to that target. With no tag yet, the whole source is planned.
 2. **`validate`** runs a check-only validation of the change set against the target. It never deploys. It records which plan it validated.
-3. **`gate`** evaluates the policy rules over the plan, the CI context and the earlier results, then writes a signed PERMIT. A deny is written and signed too, and the run stops.
+3. **`gate`** evaluates the policy rules over the plan, the CI context and the earlier results, then writes a signed PERMIT. With the opt-in `policy.prior_policy`, a deploy that changes policy files is also judged by the policy at the deployed tag. A deny is written and signed too, and the run stops.
 4. **`deploy`** verifies the PERMIT first, then checks that the working tree is the PERMIT's commit with no modified tracked files, then logs in and deploys. When the PERMIT holds a passed validation of this plan, it quick deploys that validation. It then moves the deployed tag.
 5. **`verify`** reads the target back and checks that it holds what the plan says.
 6. **`report`** summarises every result as markdown and SARIF. It also runs after a failed step.

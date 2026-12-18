@@ -259,3 +259,26 @@ func TestDoctorPolicyHistoryWarnsOnAShallowPush(t *testing.T) {
 func useProviders(h *harness) {
 	h.app.Providers = providers.Registry{&fakeProvider{detect: true}}
 }
+
+func TestDoctorPolicyHistoryWarnsForPriorPolicyToo(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		h := newHarness(t)
+		cfg := doctorPolicyConfig
+		if on {
+			cfg += "policy:\n  prior_policy: true\n"
+		}
+		h.write(t, "glassops.yaml", cfg)
+		h.env["GITHUB_ACTIONS"], h.env["GITHUB_EVENT_NAME"] = "true", "push"
+		h.tools["git rev-parse --is-shallow-repository"] = "true\n"
+		useProviders(h)
+		Execute(h.app, []string{"doctor", "--dir", h.dir, "--ci", "github"})
+		r := h.result(t, "doctor")
+		got := checkStatus(r, "policy.history")
+		if on && (got != run.StatusPass || !strings.Contains(checkDetail(r, "policy.history"), "prior_policy")) {
+			t.Errorf("prior_policy set: policy.history = %q, %+v", got, r.Checks)
+		}
+		if !on && got != "" {
+			t.Errorf("prior_policy unset: policy.history = %q", got)
+		}
+	}
+}

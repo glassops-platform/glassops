@@ -116,6 +116,7 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `operations` | Settings for [operations PERMITs](#policyoperations) |
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
 | `protected_paths` | Files, directories and globs that count as policy, see [`policy.protected_paths`](#policyprotected_paths) |
+| `prior_policy` | Also judge a policy change by the policy at the deployed tag, see [`policy.prior_policy`](#policyprior_policy). Default `false` |
 | `actors` | Accepted by the schema. No command reads it yet |
 
 ```yaml
@@ -164,7 +165,25 @@ policy:
 
 The set is read from the current config. When a change edits the config file, `gate` also reads the config at the target's deployed tag and uses both. Removing a Rego file or a protected path from the config is then a change to a protected path.
 
-`policy.protected_paths` needs the git history. When `gate` cannot read it, it denies with the evidence failure `evidence.policy`. See [`glassops gate`](cli.md#glassops-gate).
+`policy.protected_paths` and `policy.prior_policy` both need the git history. When `gate` cannot read it, it denies with the evidence failure `evidence.policy`. See [`glassops gate`](cli.md#glassops-gate).
+
+#### `policy.prior_policy`
+
+A bool, `false` by default. When `true`, a deploy that changes a policy file is also judged by the policy that the target's deployed tag holds, so a change cannot loosen the rules and pass under its own new rules. The deploy has to satisfy the policy in the change and the policy at `glassops/deployed/<target>`. Any denial from either one denies.
+
+```yaml
+policy:
+  prior_policy: true
+  protected_paths:
+    - scripts/benchmarks
+```
+
+- It is opt in. With the default, `gate` reads nothing from the tag for policy.
+- It runs for a deploy PERMIT on a target that is not ephemeral, when `change.policy_touched` is `true` and the target has a deployed tag. It does not run for operations PERMITs, read PERMITs or ephemeral targets.
+- It runs when the key is `true` in the current config or in the config at the tag. The change that turns it off is therefore judged once by the old policy.
+- It needs the git history, like [`policy.protected_paths`](#policyprotected_paths). When `gate` cannot read the history, it denies with the evidence failure `evidence.policy`.
+
+See [Policy at the deployed tag](permit-and-rules.md#policy-at-the-deployed-tag) for what is read at the tag and how the results are named.
 
 #### `policy.operations`
 

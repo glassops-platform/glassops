@@ -76,6 +76,18 @@ deny contains {"rule": "policy_unknown", "detail": "gate could not tell whether 
 }
 ```
 
+### The prior policy facts
+
+With [`policy.prior_policy`](config.md#policyprior_policy), `gate` also sets these facts for every deploy PERMIT on a target that is not ephemeral.
+
+| Fact | Meaning |
+|---|---|
+| `gate.prior_policy` | `off` when neither config turns it on, `none` when there is no deployed tag, `not_needed` when the tag exists and no protected path changed, `evaluated` when the tag's policy was read and run, `unavailable` when it could not be read or prepared. `unavailable` always comes with a deny |
+| `gate.prior_policy_commit` | The full SHA the tag pointed at. Set with `evaluated` and `unavailable` |
+| `gate.prior_policy_config_sha256` | The sha256 of the config file at the tag, hashed as the PERMIT's `config_sha256` is, so it matches the PERMIT of the deploy that moved the tag. Set when that file was read |
+
+**These facts are absent** for operations PERMITs, read PERMITs and ephemeral targets. The Rego files named by the config at the tag run from a temporary directory that holds only the listed files.
+
 The `policy-reviewed` label is only an example. Use whatever your project accepts as a review. `ci.labels` holds every label on the pull request, including one added before its final commit. `ci.labels_after_head` holds only labels added after it, but only for the labels the built-in label rules count. A label is weak evidence, so pair it with CODEOWNERS and branch protection, see [The credential contract](../guides/deploy-with-github.md#the-credential-contract).
 
 ---
