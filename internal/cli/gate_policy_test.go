@@ -391,7 +391,7 @@ func TestGatePolicyIgnoresThePlanFile(t *testing.T) {
 	if v, _ := d.Get(facts.ChangePolicyTouched); v != true {
 		t.Fatalf("change.policy_touched = %v, a forged plan fact won", v)
 	}
-	if v, _ := d.Get("gate.prior_policy"); v != nil {
+	if v, _ := d.Get("gate.prior_policy"); v != "off" {
 		t.Fatalf("a plan file set gate.prior_policy = %v", v)
 	}
 }
@@ -417,7 +417,7 @@ func TestGatePolicyGitCommandsAreReadOnly(t *testing.T) {
 // providersChangeSetForgery is a plan that claims the policy was not touched.
 func providersChangeSetForgery() providers.ChangeSet {
 	return providers.ChangeSet{Destructive: []string{}, Facts: map[string]any{
-		facts.ChangePolicyTouched: false, facts.ChangePolicyTouchedCount: 0, "gate.prior_policy": "off",
+		facts.ChangePolicyTouched: false, facts.ChangePolicyTouchedCount: 0, "gate.prior_policy": "evaluated",
 	}}
 }
 

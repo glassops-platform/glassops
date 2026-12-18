@@ -408,6 +408,10 @@
           "minItems": 1,
           "items": { "type": "string", "minLength": 1 }
         },
+        "prior_policy": {
+          "description": "When true, a deploy that changes the policy is also judged by the policy at the target's deployed tag, so a change cannot loosen the rules that judge it. Needs the full git history. Default false. A change that turns it off is still judged once by the policy at the tag.",
+          "type": "boolean"
+        },
         "rego": {
           "description": "Rego policy files gate evaluates after the built-in rules.",
           "type": "object",
