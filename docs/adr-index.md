@@ -37,6 +37,7 @@ Architecture Decision Records (ADRs) capture important architectural decisions a
 | [010](adr/010-identity-contract.md)                  | Identity Contract                  | Proposed   | 2026-01-24 |
 | [011](adr/011-monorepo-strategy.md)                  | Monorepo Strategy                  | Accepted   | 2026-01-24 |
 | [012](adr/012-agentic-governance.md)                 | Agentic Governance                 | Proposed   | 2026-12-16 |
+| [013](adr/013-changes-that-pass-review.md)           | Changes That Pass Review           | Proposed   | 2026-12-17 |
 
 ---
 
@@ -134,6 +135,7 @@ After creating an ADR, add it to the appropriate section above.
 - [ADR-003: Additive Governance](adr/003-additive-governance.md)
 - [ADR-007: Protocol Supremacy Enforcement](adr/007-protocol-supremacy-enforcement.md)
 - [ADR-012: Agentic Governance](adr/012-agentic-governance.md)
+- [ADR-013: Changes That Pass Review](adr/013-changes-that-pass-review.md)
 
 ### Architecture & Structure
 
