@@ -302,26 +302,41 @@ GlassOps has no emergency or break-glass deploy, and this addendum does not add 
 
 #### A6. Protected paths, policy review and the policy at the deployed tag
 
-`policy.protected_paths` is a list of git path patterns that `change.policy_touched` covers, in addition to `glassops.yaml`, the configured Rego files, `.github/workflows/`, the CODEOWNERS file wherever GitHub reads it (`CODEOWNERS`, `.github/CODEOWNERS` or `docs/CODEOWNERS`) and every check script's `files` (A1). CODEOWNERS is always covered, because a change that edits it can remove the review section 1 relies on. A project lists its benchmark data and any other file a budget depends on. It should list the same paths in CODEOWNERS, so the required review in section 1 covers them too. The default list is empty.
+`policy.protected_paths` lists the paths that `change.policy_touched` covers, in addition to `glassops.yaml`, the configured Rego files, `.github/workflows/`, the CODEOWNERS file wherever GitHub reads it (`CODEOWNERS`, `.github/CODEOWNERS` or `docs/CODEOWNERS`) and every check script's `files` (A1). CODEOWNERS is always covered, because a change that edits it can remove the review section 1 relies on. A project lists its benchmark data and any other file a budget depends on. It should list the same paths in CODEOWNERS, so the required review in section 1 covers them too. The default list is empty.
 
-A new rule, `policy.rules.policy_review`, with `tiers` and an `approval` that has the same fields as `agent_review`:
+- An entry is a path relative to the project directory, or a glob pattern. A plain path names a file or a directory, and a directory covers everything below it.
+- In a pattern, `*` and `?` match inside one path segment, and `**` as a whole segment matches any number of segments, so `**/*.rego` covers every Rego file in the tree. A pattern matches files, never a directory prefix.
+- `gate` lists the changed files with git and matches them itself. Git never sees a pattern, so no git pathspec syntax applies.
+
+**How `change.policy_touched` is computed.** `gate` compares the commit at the target's deployed tag with the commit the PERMIT is for, and matches the changed files against the protected paths of both the current config and the config at the tag. Removing a protected path is therefore itself a change to a protected path. When the target has no deployed tag, as on a first deploy, the whole policy counts as touched, because nobody has reviewed it against an earlier one. That also means deleting the tag cannot reset the policy for free.
+
+The fact needs the git history from the tag to the commit. A shallow checkout, or a tag missing from the checkout, denies only when a project uses something that depends on it: `policy.protected_paths`, `policy.rules.policy_review` or `policy.prior_policy`. Otherwise the fact is absent and the PERMIT records why, so a project that uses none of them keeps working on a shallow checkout. A Rego rule that relies on the fact must treat it as possibly absent.
+
+A new rule, `policy.rules.policy_review`, with `tiers` and an `approval` that has the same fields as `agent_review`, except `independent`:
 
 - `skipped` when the rule is not set, and on an operations or read PERMIT. `waived_by_config` when the target's tier is not in `tiers`.
 - `pass` when `change.policy_touched` is `false`.
-- Otherwise it requires an approval from an independent human, as `agent_review` defines it, whoever wrote the change.
+- Otherwise it requires an approval from an independent human, as `agent_review` defines it, whoever wrote the change. There is no `approval.independent: false` for this rule, because a policy review by the change's own author is no review.
 
 Section 1 asks for this review through CODEOWNERS, which GlassOps cannot see. This rule records it in the PERMIT.
 
-This addendum also answers the open question above about the policy at the deployed tag. When `change.policy_touched` is `true` and the target has a deployed tag, `gate` evaluates the rules of the config and Rego files at that tag, as well as those of the change, and denies when either denies. At the tag, `gate` reads the `policy` block of `glassops.yaml`, the two settings outside it that rules read (`analyze.max_severity`, the default for `analyzer_max_severity`, and `test.coverage.org_min`, which `coverage_min` uses), and the configured Rego files. Targets, tools and every other setting come from the change. When the target has no deployed tag there is no earlier policy, and the fact `gate.prior_policy` is `none`.
+This addendum also answers the open question above about the policy at the deployed tag. A project turns it on with `policy.prior_policy: true`. Then, when `change.policy_touched` is `true` and the target has a deployed tag, `gate` evaluates the rules of the config and Rego files at that tag, as well as those of the change, and denies when either denies.
 
-The two parts work together. The evaluation at the tag means a change can tighten the policy that judges it but cannot loosen it in the same deploy. It does not stop loosening across deploys: a change that only loosens the policy passes the old policy, because it holds nothing the old policy denies, and the next deploy runs under the looser policy. `policy_review` puts an independent human on that first deploy.
+- At the tag, `gate` reads the `policy` block of `glassops.yaml`, the two settings outside it that rules read (`analyze.max_severity`, the default for `analyzer_max_severity`, and `test.coverage.org_min`, which `coverage_min` uses), and the configured Rego files. Targets, tools and every other setting come from the change.
+- The evaluation runs when either the current config or the config at the tag turns it on. A change that turns it off is therefore still judged by the policy at the tag, once.
+- When the config at the tag cannot be read by the running version, `gate` denies. A person with the right to move the tag decides what happens next.
+- The fact `gate.prior_policy` records the outcome: `off`, `none` when the target has no deployed tag and so no earlier policy, `not_needed` when no protected path changed, `evaluated`, or `unavailable` when the policy at the tag could not be read.
+
+It is opt-in because it changes how a policy change takes effect: the old policy decides one more deploy. A project that wants a change to loosen its policy immediately leaves it off.
+
+The two parts work together. With the evaluation at the tag on, a change can tighten the policy that judges it but cannot loosen it in the same deploy. It does not stop loosening across deploys: a change that only loosens the policy passes the old policy, because it holds nothing the old policy denies, and the next deploy runs under the looser policy. `policy_review` puts an independent human on that first deploy.
 
 ### Rollout
 
 These steps fit into the rollout of the decision above:
 
-- **With the boundary (step 1):** A6 in full, and A3 for `policy_review`.
-- **With evidence only (step 2):** A1's metrics facts and script `files`, A2's fact and A4's fact. None of them denies yet.
+- **With the boundary (step 1):** from A6, `policy.protected_paths`, the wider `change.policy_touched` and the opt-in evaluation at the deployed tag.
+- **With evidence only (step 2):** `policy_review` and A3 for it, because its independence check needs the commit and pull request reads that step 2 builds for the agent facts. A1's metrics facts and script `files`, A2's fact and A4's fact, none of which denies yet.
 - **With the rule (step 3):** the `budgets` and `sensitive_metadata` rules, and A3 for every rule that counts an approval.
 
 A5 is a constraint on later work and ships as documentation.
@@ -333,7 +348,7 @@ A5 is a constraint on later work and ships as documentation.
 - A change that sets a number can be judged by a number. A reviewer's opinion of "reasonable tuning" is no longer the only control.
 - Salesforce changes that move access or data through metadata get a rule of their own.
 - An approval can no longer cover a change pushed after it.
-- A change cannot weaken the policy, or the measurement, that judges it, and loosening the policy across two deploys needs a human approval.
+- With the evaluation at the deployed tag on, a change cannot weaken the policy, or the measurement, that judges it. With `policy_review` on, loosening the policy across two deploys needs a human approval.
 
 #### Negative
 
@@ -345,7 +360,8 @@ A5 is a constraint on later work and ships as documentation.
 
 #### Neutral
 
-- A label approval made before a later push now fails where it passed before. Teams that rely on labels must add the label again after the last push.
+- A label approval made before a later push now fails where it passed before. Teams that rely on labels must add the label again after the last push. `separation_of_duties` and `destructive_needs_label` already work this way for the deploy's own pull request.
+- The first deploy of a target counts as a policy change, so a tier covered by `policy_review` asks for one approval there.
 
 ### Alternatives
 
@@ -370,5 +386,8 @@ A5 is a constraint on later work and ships as documentation.
 - Which metadata types belong in the default sensitive list, and whether the opt-in types should join it once a project shows how often they change.
 - Whether `budgets` should allow a limit relative to the value at the deployed tag, such as "no more than 10% worse", which needs the metrics recorded at the last deploy.
 - Whether the example limits probe can be generic enough to ship, or only as a template.
-- Whether `separation_of_duties` should apply A3's timing to its label approval. Today it counts a label whenever it was added. That changes an existing rule's meaning, so it is a separate change.
-- What `gate` does when the running version cannot read the config at the deployed tag.
+
+Answered since this addendum was written:
+
+- `separation_of_duties` and `destructive_needs_label` now count a label only when it was added after GitHub first saw the pull request's final head, the same timing as A3, for the deploy's own pull request.
+- When the running version cannot read the config at the deployed tag, `gate` denies (A6).
