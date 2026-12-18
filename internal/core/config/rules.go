@@ -128,6 +128,8 @@ func Check(c *Config) []string {
 		}
 	}
 
+	problems = append(problems, checkProtectedPaths(c.Policy.ProtectedPaths)...)
+
 	if c.Provider == ExecProvider && len(c.Exec.Paths) == 0 {
 		add("exec.paths: provider exec needs at least one path to plan from")
 	}
@@ -227,4 +229,45 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// checkProtectedPaths checks policy.protected_paths. An entry is a clean relative path that may
+// hold the glob characters * and ?, and ** as a whole segment. The characters that other tools
+// read as glob, negation or pathspec syntax are refused, so every entry has one reading.
+func checkProtectedPaths(entries []string) []string {
+	var problems []string
+	seen := map[string]bool{}
+	for i, v := range entries {
+		add := func(format string, args ...any) {
+			problems = append(problems, fmt.Sprintf("policy.protected_paths[%d]: ", i)+fmt.Sprintf(format, args...))
+		}
+		if err := CheckFilePath(v); err != nil {
+			add("%v", err)
+			continue
+		}
+		if strings.HasPrefix(v, "!") {
+			add("%q starts with !, which is not supported. An entry only adds paths", v)
+			continue
+		}
+		if strings.ContainsAny(v, "[]{}") {
+			add("%q holds [ ] { or }, which are not supported. Use * and ? inside a segment, or ** as a whole segment", v)
+			continue
+		}
+		bad := false
+		for _, seg := range strings.Split(v, "/") {
+			if strings.Contains(seg, "**") && seg != "**" {
+				add("%q uses ** inside a segment. Write ** as a whole segment, such as a/**/b", v)
+				bad = true
+				break
+			}
+		}
+		if bad {
+			continue
+		}
+		if seen[v] {
+			add("%q is listed twice", v)
+		}
+		seen[v] = true
+	}
+	return problems
 }

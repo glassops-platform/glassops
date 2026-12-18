@@ -176,12 +176,14 @@ func (app *App) doctor(ctx context.Context, g *globals, o *doctorOptions) error 
 		}
 	}
 
-	// 6b. The PERMIT key does not belong in a pull request run. A warning, never a failure,
-	// and presence only.
+	// 6b. The PERMIT key does not belong in a pull request run. A failure, and presence only.
 	if msg, bad := app.permitKeyWarning(c.Context().Event); bad {
-		res.AddCheck("permit.key", run.StatusPass, "warning: "+msg)
-		c.Annotate(ci.Warning, "doctor permit.key: "+msg)
+		res.AddCheck("permit.key", run.StatusFail, msg)
+		c.Annotate(ci.Errors, "doctor permit.key: "+msg)
 	}
+
+	// 6c. Credentials in a pull request run, and the policy files and paths.
+	app.doctorPolicyChecks(res, c, cfg, g.dir)
 
 	// 7. Logins and the guard, only when asked.
 	if o.auth {

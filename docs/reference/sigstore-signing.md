@@ -99,6 +99,10 @@ Keyless signing writes to the public Rekor transparency log. Each signing record
 
 ---
 
+## `pull_request_target`
+
+A `pull_request_target` job runs the workflow from the base branch and can hold the base branch's secrets. If it also holds an OIDC token request, a certificate it gets can carry the base ref that `policy.permit.identity` pins, and that is the identity you trust. Give such a job no `id-token: write` permission, and sign only in a push job. `glassops doctor` fails with `permit.oidc` when a `pull_request_target` run signs with Sigstore and both `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` are set.
+
 ## Read PERMITs
 
 A [read PERMIT](permit-and-rules.md#read-permit) is signed with Sigstore only. With `policy.permit.signing` set to anything else, `gate --read` exits 2 and writes no PERMIT, because an HMAC key held by a workflow that runs for pull requests would be a bigger exposure than the read it allows. `policy.reads.identity` and `policy.reads.issuer` name the workflow that signs read PERMITs when it differs from the deploy workflow, and `permit verify` pins that identity.
@@ -117,6 +121,7 @@ With `policy.permit.signing: sigstore`, or with declared operations signed with 
 | `operations.identity` | The same as `permit.identity`, for the identity operations PERMITs are checked against, when operations are signed with Sigstore. It does not look for the reusable workflow, which deploys only |
 | `reads.identity` | The same as `permit.identity`, for the identity read PERMITs are checked against, when read operations are declared |
 | `reads.signing` | Fails when read operations are declared and `policy.permit.signing` is not `sigstore` |
+| `permit.oidc` | Fails in a `pull_request_target` run that signs with Sigstore and has both OIDC request variables set, see [`pull_request_target`](#pull_request_target) |
 | `permit.repository` | Reports the repository that will be pinned and where it came from. It warns when none is known, or when the configured one differs from the running repository |
 
 ---

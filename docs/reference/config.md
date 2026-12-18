@@ -115,6 +115,7 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `permit` | How PERMITs are signed: `signing` (`hmac`, the default, or `sigstore`), and for `sigstore` the `identity`, `issuer` and `repository`. `sign_wait`, a duration up to `2h`, makes `gate` try again when `cosign sign-blob` fails, see [When signing fails](sigstore-signing.md#when-signing-fails). See [Sigstore signing](sigstore-signing.md). Operations PERMITs share its `identity`, `issuer`, `repository` and `sign_wait` |
 | `operations` | Settings for [operations PERMITs](#policyoperations) |
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
+| `protected_paths` | Files, directories and globs that count as policy, see [`policy.protected_paths`](#policyprotected_paths) |
 | `actors` | Accepted by the schema. No command reads it yet |
 
 ```yaml
@@ -132,6 +133,38 @@ policy:
       tiers: [prod]
       approval: { environment: glassops-deploy }
 ```
+
+#### `policy.protected_paths`
+
+Paths that count as policy files. `gate` sets `change.policy_touched` to `true` when a deploy changes one of them, and a [Rego rule](rego-rules.md#the-policy-touched-facts) can then ask for more. The default is empty.
+
+These are always protected, whatever you list:
+
+- the config file
+- every file in `policy.rego.files`
+- `.github/workflows/` and everything under it
+- `CODEOWNERS`, `.github/CODEOWNERS` and `docs/CODEOWNERS`
+
+`policy.protected_paths` adds your own. Entries are relative to the project dir.
+
+```yaml
+policy:
+  protected_paths:
+    - scripts/benchmarks
+    - config/sharing-defaults.json
+    - "force-app/**/sharingRules/*.xml"
+    - "**/*.rego"
+```
+
+- A plain entry is a file or a directory. A directory matches itself and everything under it, on a path boundary. `scripts/bench` does not match `scripts/benchmarks/run.sh`.
+- A glob entry holds `*`, `?` or `**`. `*` matches any run of characters inside one path segment. `?` matches one character inside a segment. `**` is allowed only as a whole segment and matches zero or more segments.
+- A glob matches files only, never a directory prefix. `scripts/*` covers `scripts/run.sh` and not `scripts/sub/run.sh`. Write `scripts/**` for the whole tree.
+- Matching is case sensitive.
+- Refused: an empty entry, an absolute path, `.` or `..`, a backslash, a colon, a leading `-`, a path that is not clean (so no trailing slash), a leading `!`, any of `[`, `]`, `{` and `}`, `**` inside a segment such as `a**b`, and an entry listed twice. `config.Check` and `glassops doctor` report each one as `policy.protected_paths[i]: <reason>`.
+
+The set is read from the current config. When a change edits the config file, `gate` also reads the config at the target's deployed tag and uses both. Removing a Rego file or a protected path from the config is then a change to a protected path.
+
+`policy.protected_paths` needs the git history. When `gate` cannot read it, it denies with the evidence failure `evidence.policy`. See [`glassops gate`](cli.md#glassops-gate).
 
 #### `policy.operations`
 

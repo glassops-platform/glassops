@@ -41,7 +41,42 @@ The input is the facts document that `gate` builds and also writes to `.glassops
 
 These are the same facts the built-in rules read, such as `target.tier`, `target.kind` (with `target.kind_source` set to `declared` when `gate --no-connect` took the kind from the config), `ci.event`, `ci.actor`, `ci.labels`, `ci.labels_after_head`, `change.destructive_count` and the component lists the provider records, such as `salesforce.apex_classes`, `salesforce.permission_sets` and `salesforce.profiles`. Run `gate` once and read `.glassops/facts.json` to see what your project produces.
 
-The facts come from `gate` alone. A result file or a change set file cannot add a `ci.`, `target.` or `change.` fact, so a policy can trust them.
+The facts come from `gate` alone. A result file or a change set file cannot add a `ci.`, `target.`, `change.` or `gate.` fact, so a policy can trust them.
+
+### The policy touched facts
+
+For a deploy PERMIT on a target that is not ephemeral, `gate` reads git and sets these facts. They say whether the deploy changes a policy file, see [`policy.protected_paths`](config.md#policyprotected_paths).
+
+| Fact | Meaning |
+|---|---|
+| `change.policy_touched` | `true` when the deploy changes a protected path, or when the target has no deployed tag |
+| `change.policy_touched_files` | The files that matched, sorted, at most 100 |
+| `change.policy_touched_count` | The true number of files that matched |
+| `change.policy_base` | The commit the target's deployed tag pointed at. Absent when there is no tag |
+
+**These facts may be absent.** Operations PERMITs, read PERMITs and ephemeral targets never get them. A deploy does not get them when `gate` cannot read the git history. A rule that reads `input.facts["change.policy_touched"]` is then undefined, and an undefined condition does not deny. Write the rule so that absence is handled. This one denies a prod deploy that touches policy files unless the project's own label is on the pull request, and denies when the fact is missing:
+
+```rego
+package glassops
+
+import rego.v1
+
+policy_reviewed if "policy-reviewed" in input.facts["ci.labels"]
+
+deny contains {"rule": "policy_change", "detail": "the deploy changes policy files and has no policy-reviewed label"} if {
+	input.facts["target.tier"] == "prod"
+	input.facts["change.policy_touched"] == true
+	not policy_reviewed
+}
+
+deny contains {"rule": "policy_unknown", "detail": "gate could not tell whether the deploy changes policy files"} if {
+	input.facts["target.tier"] == "prod"
+	not input.facts["change.policy_touched"] == true
+	not input.facts["change.policy_touched"] == false
+}
+```
+
+The `policy-reviewed` label is only an example. Use whatever your project accepts as a review. `ci.labels` holds every label on the pull request, including one added before its final commit. `ci.labels_after_head` holds only labels added after it, but only for the labels the built-in label rules count. A label is weak evidence, so pair it with CODEOWNERS and branch protection, see [The credential contract](../guides/deploy-with-github.md#the-credential-contract).
 
 ---
 

@@ -52,7 +52,7 @@ The `key_id` in the signature is the first eight hex characters of the SHA-256 o
 
 The signature covers the whole PERMIT, with the signature value left out: keys sorted, no extra whitespace, times in UTC. The signature value must be standard padded base64, exactly as `gate` writes it. A PERMIT file with a field the format does not know, or with trailing data, is refused as unreadable, because such a field would not be covered by the signature.
 
-**The key must never be available to pull request jobs.** Anyone who can run a job with the key can sign an allow. Put it in a protected CI environment that only the deploy job uses. `glassops doctor` adds a warning when `GLASSOPS_PERMIT_KEY` is set on a `pull_request` or `pull_request_target` run. See [Deploy with GitHub](../guides/deploy-with-github.md).
+**The key must never be available to pull request jobs.** Anyone who can run a job with the key can sign an allow. Put it in a protected CI environment that only the deploy job uses. `glassops doctor` fails, and exits 1, when `GLASSOPS_PERMIT_KEY` is set on a `pull_request` or `pull_request_target` run. See [Deploy with GitHub](../guides/deploy-with-github.md).
 
 ---
 
@@ -72,10 +72,11 @@ Missing evidence is never a pass.
 
 - A rule that needs a fact that is not there fails, or says so in its detail.
 - A tool or infrastructure problem while gathering evidence adds a failing `evidence.<name>` check. The PERMIT denies, is still signed and written, and `gate` exits 2 instead of 1. Examples: the guard refusing the target, a GitHub API call that fails, a result file that exists but cannot be read, a missing commit or plan hash, and plan files that no longer match the plan hash.
+- `evidence.policy` is added when `gate` cannot read the git history that `policy.protected_paths` needs: a shallow clone, a missing tag commit, a git error, a config at the deployed tag that does not parse, or, on GitHub, a remote that has the deployed tag when the checkout does not. It is added only when `policy.protected_paths` is set. Without it, `gate` adds a `policy.history` check with status `skipped`, and the deploy is not denied for that. In both cases the `change.policy_*` facts are not set. See [`glassops gate`](cli.md#glassops-gate).
 - A rule set with no rules is a defect, never a pass. So is a rule source that returns no results.
 - Optional [Rego rules](rego-rules.md) run after the built-in rules and can only add denials. If `opa` or a policy file cannot be used, the PERMIT denies and `gate` exits 2.
 - Only the outcomes `pass`, `skipped`, `waived_by_config` and `satisfied_by_approval` allow. Any other outcome denies, including a misspelled or empty one.
-- `gate` owns the facts under `change.`, `ci.` and `target.`. The change set file and earlier result files can never set them. From the earlier results in the results directory, `gate` reads only facts under `validate.`, `plan.`, `analyze.`, `test.`, `check.` and the provider's own prefix, such as `salesforce.`. `change.destructive_count` is the larger of the provider's count and the number of destructive manifests.
+- `gate` owns the facts under `change.`, `ci.`, `target.` and `gate.`. The change set file and earlier result files can never set them. From the earlier results in the results directory, `gate` reads only facts under `validate.`, `plan.`, `analyze.`, `test.`, `check.` and the provider's own prefix, such as `salesforce.`. `change.destructive_count` is the larger of the provider's count and the number of destructive manifests.
 
 ### The ephemeral automatic PERMIT
 
