@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +18,7 @@ import (
 	"github.com/glassops-platform/glassops/internal/core/policy"
 	"github.com/glassops-platform/glassops/internal/core/run"
 	"github.com/glassops-platform/glassops/internal/providers"
+	"gopkg.in/yaml.v3"
 )
 
 // The values of the gate.prior_policy fact.
@@ -121,8 +120,10 @@ func (r *gateRun) preparePrior(in policyInput, hist policyHistory) *priorState {
 	}
 	// The change touches the policy. The tag's config only differs from the current one when
 	// the config file is among the changed files, so it is read only then or when the current
-	// config turns prior_policy on.
-	if !cur && !(hist.configChanged && hist.tagRead && hist.tag != nil && hist.tag.Policy.PriorPolicy) {
+	// config turns prior_policy on. A tag config that does not parse and may turn it on counts
+	// as on, so it is read again below and denies.
+	tagOn := hist.configChanged && (hist.tagUnparsed || (hist.tagRead && hist.tag != nil && hist.tag.Policy.PriorPolicy))
+	if !cur && !tagOn {
 		return st
 	}
 	st.mode = priorUnavailable
@@ -139,14 +140,15 @@ func (r *gateRun) preparePrior(in policyInput, hist policyHistory) *priorState {
 		out, err := r.app.Run(dir, "git", args...)
 		return string(out), err
 	}
-	data, found, err := gitref.ReadAt(git, in.dir, hist.base, path.Join(hist.prefix, in.configRel))
+	data, _, found, err := readTagConfig(git, in.dir, hist.base, hist.prefix, in.configRel)
 	if err != nil {
 		return fail("cannot read the config at the deployed tag %s: %v", short(hist.base), err)
 	}
 	var tag *config.Config
 	if found {
-		sum := sha256.Sum256([]byte(data))
-		st.configSHA = hex.EncodeToString(sum[:])
+		// Hashed as the PERMIT's config_sha256 is, so the value matches the PERMIT of the deploy
+		// that moved the tag.
+		st.configSHA = (&config.Loaded{Raw: []byte(data)}).SHA256()
 		tag, err = config.Parse([]byte(data))
 		if err != nil {
 			return fail("the config at the deployed tag %s does not parse, so its policy cannot judge this deploy: %v", short(hist.base), err)
@@ -169,11 +171,18 @@ func (r *gateRun) preparePrior(in policyInput, hist policyHistory) *priorState {
 			return fail("cannot make a directory for the Rego files of the deployed tag: %v", err)
 		}
 		st.dir = dir
+		// On a runner whose file system ignores case, two entries that differ only in case
+		// would be written to one file, and one file's rules would be lost.
+		written := map[string]string{}
 		for _, f := range files {
 			clean := path.Clean(filepath.ToSlash(f))
 			if filepath.IsAbs(f) || path.IsAbs(clean) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
 				return failCleanup(st, fail, "policy.rego.files %q at the deployed tag is absolute or leaves the project dir, so it cannot be read from git", f)
 			}
+			if other, ok := written[strings.ToLower(clean)]; ok && other != clean {
+				return failCleanup(st, fail, "policy.rego.files %q and %q at the deployed tag differ only in case, so they cannot both be written on every runner", other, f)
+			}
+			written[strings.ToLower(clean)] = clean
 			body, ok, err := gitref.ReadAt(git, in.dir, hist.base, path.Join(hist.prefix, clean))
 			if err != nil {
 				return failCleanup(st, fail, "cannot read policy.rego file %q at the deployed tag %s: %v", f, short(hist.base), err)
@@ -280,14 +289,17 @@ func (r *gateRun) tagIsAncestor(dir, base, commit string) (bool, string) {
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ee.ExitCode() == 1 {
-		return false, ". The tag's commit is not an ancestor of this commit, so this deploy is not built on the policy it was judged by"
+		return false, ". The tag's commit is not an ancestor of this commit"
 	}
 	return false, fmt.Sprintf(". git could not tell whether the tag's commit is an ancestor of this commit: %v", err)
 }
 
-// priorExpiry caps expires at the prior view's window end and next blackout, as the current
-// config's are. capped and blackout say which cap is in force after the call.
+// priorExpiry caps expires at the prior view's PERMIT TTL, window end and next blackout, as the
+// current config's are. capped and blackout say which cap is in force after the call.
 func priorExpiry(view *config.Config, tier string, now, expires time.Time, capped, blackout bool) (time.Time, bool, bool) {
+	if ttl := now.Add(view.Policy.TTL()); ttl.Before(expires) {
+		expires, capped, blackout = ttl, false, false
+	}
 	if end, inside, err := policy.WindowEnd(view, tier, now); err == nil && inside && end.Before(expires) {
 		expires, capped, blackout = end.UTC(), true, false
 	}
@@ -295,6 +307,36 @@ func priorExpiry(view *config.Config, tier string, now, expires time.Time, cappe
 		expires, capped, blackout = start.UTC(), false, true
 	}
 	return expires, capped, blackout
+}
+
+// readTagConfig reads the config file at the deployed tag's commit. It reads it at the current
+// config's path and, when that file is missing there, the default glassops.yaml of the project
+// dir, so a change that moves the config to another path is still judged by the config the tag
+// was deployed with. found is false when neither exists. readPath is the file read.
+func readTagConfig(git func(string, ...string) (string, error), dir, base, prefix, configRel string) (data, readPath string, found bool, err error) {
+	readPath = path.Join(prefix, configRel)
+	data, found, err = gitref.ReadAt(git, dir, base, readPath)
+	if err != nil || found || configRel == config.FileName {
+		return data, readPath, found, err
+	}
+	readPath = path.Join(prefix, config.FileName)
+	data, found, err = gitref.ReadAt(git, dir, base, readPath)
+	return data, readPath, found, err
+}
+
+// tagTurnsPriorOn reads only policy.prior_policy from a config that does not parse under this
+// binary, for example because it holds a key this binary does not know. It is true when the
+// key is true, and also when not even that can be read, so an unreadable config fails closed.
+func tagTurnsPriorOn(data string) bool {
+	var v struct {
+		Policy struct {
+			PriorPolicy *bool `yaml:"prior_policy"`
+		} `yaml:"policy"`
+	}
+	if err := yaml.Unmarshal([]byte(data), &v); err != nil {
+		return true
+	}
+	return v.Policy.PriorPolicy != nil && *v.Policy.PriorPolicy
 }
 
 // approvalLabels returns the separation of duties approval labels and the destructive change

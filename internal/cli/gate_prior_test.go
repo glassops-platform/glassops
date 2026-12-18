@@ -332,6 +332,21 @@ func TestGatePriorRegoAtTheTag(t *testing.T) {
 			if code != exitcode.Error || priorFact(t, h) != priorUnavailable {
 				t.Fatalf("%s: exit %d, output:\n%s", bad, code, h.out)
 			}
+			if c, ok := findCheck(readPermit(t, h).Checks, "evidence.policy.prior"); !ok || !strings.Contains(c.Detail, "leaves the project dir") {
+				t.Fatalf("%s: evidence.policy.prior = %+v", bad, c)
+			}
+		}
+	})
+
+	t.Run("two Rego files that differ only in case are unavailable", func(t *testing.T) {
+		fakeGateOPA(t, syntheticOPAEmptyOut, nil)
+		tag := strings.Replace(regoTagConfig(""), "[policy/deploy.rego]", "[policy/deploy.rego, Policy/deploy.rego]", 1)
+		h, code := setup(t, map[string]string{tagShowKey: tag, regoKey: "policy/deploy.rego\n", regoShow: "package glassops\n"})
+		if code != exitcode.Error || priorFact(t, h) != priorUnavailable {
+			t.Fatalf("exit %d, output:\n%s", code, h.out)
+		}
+		if c, ok := findCheck(readPermit(t, h).Checks, "evidence.policy.prior"); !ok || !strings.Contains(c.Detail, "differ only in case") {
+			t.Fatalf("evidence.policy.prior = %+v", c)
 		}
 	})
 
@@ -401,7 +416,9 @@ func TestGatePriorReadsTheLabelsOfBothPolicies(t *testing.T) {
 	}
 }
 
-func TestGatePriorEphemeralOperationsAndReadGetNoFact(t *testing.T) {
+// Operations and read PERMITs return from gate before the policy facts, so they never reach
+// preparePrior. This test covers the ephemeral target, which does reach that point.
+func TestGatePriorEphemeralGetsNoFact(t *testing.T) {
 	cur := policyConfig(priorOn)
 	installGateFakes(t, fixedRule("plan_not_empty", policy.Pass))
 	h, _ := gateHarness(t, cur)
@@ -448,4 +465,127 @@ func mustParse(t *testing.T, y string) *config.Config {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestGatePriorTagConfigThatDoesNotParseWithTheKeyOff(t *testing.T) {
+	// The current config turns it off. The tag's config holds a key this binary refuses and
+	// turns it on, so gate cannot judge by it and denies.
+	tag := "version: 1\nbogus: true\npolicy:\n  prior_policy: true\n"
+	h, _, code := priorGate(t, blackoutRules, gateConfig, tag, nul("glassops.yaml"), nil)
+	if code != exitcode.Error {
+		t.Fatalf("exit %d, want 2. output:\n%s", code, h.out)
+	}
+	if got := priorFact(t, h); got != priorUnavailable {
+		t.Fatalf("gate.prior_policy = %q", got)
+	}
+	p := readPermit(t, h)
+	if c, ok := findCheck(p.Checks, "evidence.policy.prior"); p.Allow || !ok || !strings.Contains(c.Detail, "does not parse") {
+		t.Fatalf("allow %v, check %+v", p.Allow, c)
+	}
+	if _, ok := findCheck(p.Checks, "evidence.policy"); ok {
+		t.Fatal("evidence.policy was added as well")
+	}
+
+	// A tag config that is not even YAML fails closed too.
+	h, _, code = priorGate(t, blackoutRules, gateConfig, "policy: [\n", nul("glassops.yaml"), nil)
+	if code != exitcode.Error || priorFact(t, h) != priorUnavailable {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+
+	// One that does not parse and does not turn it on keeps the policy.history note.
+	h, _, code = priorGate(t, blackoutRules, gateConfig, "version: 1\nbogus: true\n", nul("glassops.yaml"), nil)
+	if code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	if got := priorFact(t, h); got != priorOff {
+		t.Fatalf("gate.prior_policy = %q", got)
+	}
+	if c, ok := findCheck(readPermit(t, h).Checks, historyCheck); !ok || c.Outcome != policy.Skipped {
+		t.Fatalf("policy.history = %+v", c)
+	}
+}
+
+func TestGatePriorTagConfigThatDoesNotParseWithProtectedPaths(t *testing.T) {
+	cur := policyConfig(priorOn + "  protected_paths: [scripts]\n")
+	h, _, code := priorGate(t, blackoutRules, cur, "version: 1\nbogus: true\n", nul("glassops.yaml"), nil)
+	if code != exitcode.Error {
+		t.Fatalf("exit %d, want 2. output:\n%s", code, h.out)
+	}
+	p := readPermit(t, h)
+	if _, ok := findCheck(p.Checks, "evidence.policy.prior"); p.Allow || !ok {
+		t.Fatalf("allow %v, checks %+v", p.Allow, p.Checks)
+	}
+	if _, ok := findCheck(p.Checks, "evidence.policy"); ok {
+		t.Fatal("evidence.policy was added as well")
+	}
+}
+
+func TestGatePriorExpiryUsesTheTagsTTL(t *testing.T) {
+	tag := strings.Replace(policyConfig(priorOn), "permit_ttl: 90m", "permit_ttl: 30m", 1)
+	h, _, code := priorGate(t, blackoutRules, policyConfig(priorOn), tag, nul("glassops.yaml"), nil)
+	if code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	p := readPermit(t, h)
+	if got := p.ExpiresAt.Sub(p.IssuedAt); got != 30*time.Minute {
+		t.Fatalf("the PERMIT lives %s, want the tag's 30m", got)
+	}
+}
+
+func TestGatePriorConfigHashMatchesThePermitHash(t *testing.T) {
+	lf := policyConfig(priorOn)
+	h, _, code := priorGate(t, blackoutRules, lf, strings.ReplaceAll(lf, "\n", "\r\n"), nul("glassops.yaml"), nil)
+	if code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	want := (&config.Loaded{Raw: []byte(lf)}).SHA256()
+	if v, _ := readFacts(t, h).String(factPriorConfigSHA256); v != want {
+		t.Fatalf("gate.prior_policy_config_sha256 = %q, want the PERMIT style hash %q", v, want)
+	}
+}
+
+func TestReadTagConfigFallsBackToTheDefaultName(t *testing.T) {
+	files := map[string]string{"sub/glassops.yaml": "version: 1\n"}
+	git := func(_ string, args ...string) (string, error) {
+		k := strings.Join(args, " ")
+		for p, body := range files {
+			if k == "ls-tree --full-tree --name-only "+policyTagSHA+" -- "+p {
+				return p + "\n", nil
+			}
+			if k == "show "+policyTagSHA+":"+p {
+				return body, nil
+			}
+		}
+		if strings.HasPrefix(k, "ls-tree ") {
+			return "", nil
+		}
+		return "", errors.New("unexpected git " + k)
+	}
+	data, read, found, err := readTagConfig(git, ".", policyTagSHA, "sub/", "ci/other.yaml")
+	if err != nil || !found || read != "sub/glassops.yaml" || data != "version: 1\n" {
+		t.Fatalf("moved config: %q %q %v %v", data, read, found, err)
+	}
+	files["sub/ci/other.yaml"] = "version: 1\nprovider: exec\n"
+	if _, read, found, err = readTagConfig(git, ".", policyTagSHA, "sub/", "ci/other.yaml"); err != nil || !found || read != "sub/ci/other.yaml" {
+		t.Fatalf("same path: %q %v %v", read, found, err)
+	}
+	files = map[string]string{}
+	if _, _, found, err = readTagConfig(git, ".", policyTagSHA, "sub/", "ci/other.yaml"); err != nil || found {
+		t.Fatalf("no config at the tag: %v %v", found, err)
+	}
+}
+
+func TestTagTurnsPriorOn(t *testing.T) {
+	cases := map[string]bool{
+		"version: 1\nbogus: true\n":                                 false,
+		"version: 1\nbogus: true\npolicy:\n  prior_policy: false\n": false,
+		"version: 1\nbogus: true\npolicy:\n  prior_policy: true\n":  true,
+		"policy: [\n":                      true,
+		"policy:\n  prior_policy: maybe\n": true,
+	}
+	for in, want := range cases {
+		if got := tagTurnsPriorOn(in); got != want {
+			t.Errorf("tagTurnsPriorOn(%q) = %v, want %v", in, got, want)
+		}
+	}
 }

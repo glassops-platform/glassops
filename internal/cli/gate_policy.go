@@ -54,6 +54,9 @@ type policyHistory struct {
 	tag     *config.Config
 	tagData string
 	tagRead bool
+	// tagUnparsed is true when the config at the tag does not parse and policy.prior_policy may
+	// be on, so the prior evaluation reports it as evidence.policy.prior.
+	tagUnparsed bool
 }
 
 // errTagConfigParse marks a config at the deployed tag that does not parse.
@@ -77,7 +80,7 @@ func (r *gateRun) policyFacts(in policyInput) (hist policyHistory) {
 	needed := policyNeedsHistory(r.cfg)
 	cannot := func(err error) {
 		if needed {
-			r.evidenceFail("policy", fmt.Sprintf("cannot tell whether the deploy changes policy files: %v. policy.protected_paths needs the git history, so gate denies. On GitHub fetch it with actions/checkout fetch-depth: 0 and fetch-tags: true", err))
+			r.evidenceFail("policy", fmt.Sprintf("cannot tell whether the deploy changes policy files: %v. policy.protected_paths or policy.prior_policy needs the git history, so gate denies. On GitHub fetch it with actions/checkout fetch-depth: 0 and fetch-tags: true", err))
 			return
 		}
 		r.notes = append(r.notes, policy.Result{Rule: historyCheck, Outcome: policy.Skipped,
@@ -144,11 +147,13 @@ func (r *gateRun) policyFacts(in policyInput) (hist policyHistory) {
 		// config at the tag counts too. It only differs when the config file changed.
 		if in.configRel != "" && slices.Contains(changed, path.Join(prefix, in.configRel)) {
 			hist.configChanged = true
-			prior, data, err := r.tagConfig(git, in.dir, base, path.Join(prefix, in.configRel))
+			prior, data, err := r.tagConfig(git, in.dir, base, prefix, in.configRel)
 			switch {
-			case errors.Is(err, errTagConfigParse) && len(r.cfg.Policy.ProtectedPaths) == 0 && r.cfg.Policy.PriorPolicy:
-				// Only prior_policy needs the history. The prior evaluation reports the
-				// config it cannot read, and the touched files come from the current config.
+			case errors.Is(err, errTagConfigParse) && (r.cfg.Policy.PriorPolicy || tagTurnsPriorOn(data)):
+				// The policy at the tag may judge this deploy, so the prior evaluation reports
+				// the config it cannot read and denies. The touched files come from the
+				// current config.
+				hist.tagUnparsed = true
 			case err != nil:
 				cannot(err)
 				return
@@ -178,10 +183,10 @@ func (r *gateRun) policyFacts(in policyInput) (hist policyHistory) {
 	return hist
 }
 
-// tagConfig reads and parses the config file at the commit the deployed tag points at. It is
-// nil when the tag has no such file.
-func (r *gateRun) tagConfig(git func(string, ...string) (string, error), dir, base, repoPath string) (*config.Config, string, error) {
-	data, found, err := gitref.ReadAt(git, dir, base, repoPath)
+// tagConfig reads and parses the config file at the commit the deployed tag points at, see
+// readTagConfig. It is nil when the tag has no such file.
+func (r *gateRun) tagConfig(git func(string, ...string) (string, error), dir, base, prefix, configRel string) (*config.Config, string, error) {
+	data, _, found, err := readTagConfig(git, dir, base, prefix, configRel)
 	if err != nil {
 		return nil, "", err
 	}
