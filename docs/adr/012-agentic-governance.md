@@ -59,7 +59,7 @@ The documentation states this as the contract for agent actors. An agent must ne
 - any of them is set in a run whose actor is a configured agent identity,
 - with Sigstore, the run's actor is a configured agent identity and the job can request an OIDC token.
 
-`gate` adds the fact `change.policy_touched`, `true` when the change edits `glassops.yaml`, a configured Rego file or a file under `.github/workflows/`, so a project's own Rego rules can deny on it.
+`gate` adds the fact `change.policy_touched`, `true` when the change edits `glassops.yaml`, a configured Rego file or a file under `.github/workflows/`, so a project's own Rego rules can deny on it. [ADR 013](013-changes-that-pass-review.md) widens it to the CODEOWNERS files and a project's own protected paths.
 
 ### 2. Agent provenance facts
 
@@ -97,7 +97,7 @@ Configured as `policy.rules.agent_review` with `tiers` and an `approval`, with t
 - `skipped` when the rule is not set, and on an operations or read PERMIT, which has no change. An agent that requests an operation or reads production is limited by the credential boundary and by that PERMIT kind's own checks. `waived_by_config` when the target's tier is not in `tiers`.
 - `fail` when `change.agent_evidence` is `incomplete` on an enforced tier.
 - `pass` when `change.agent_authored` is `false`.
-- When it is `true`, the rule requires a configured approval from an **independent human**: an approver who is not a configured agent identity, not a `Bot` account, not the pull request author, and not the author or committer of any commit in the change. The last condition covers a person whose token an agent used.
+- When it is `true`, the rule requires a configured approval from an **independent human**: an approver who is not a configured agent identity, not a `Bot` account, not the pull request author, and not the author or committer of any commit in the change. The last condition covers a person whose token an agent used. The `policy_review` rule in [ADR 013](013-changes-that-pass-review.md) uses the same definition.
 
 `approval.independent: false` lets the person who asked the agent count as its reviewer. That treats agent plus operator like author plus reviewer. The default is `true`, because the operator is the person most likely to approve without reading.
 
@@ -182,7 +182,8 @@ The credential boundary is the primary control, so it ships first. The rule depe
 - Whether `agent_review` should refuse label approval on `prod` and accept only environment approval.
 - Whether one agent commit marks the whole change, or a project can set a threshold.
 - Whether `policy.agents.ignore` ships empty, so every bot counts until a project lists it, or with common dependency bots in it.
-- Whether `gate` should also apply the rules of the config at the target's deployed tag when `change.policy_touched` is `true`, so a change cannot loosen the policy that judges it.
+
+Answered in [ADR 013](013-changes-that-pass-review.md): whether `gate` should also apply the rules of the config at the target's deployed tag when `change.policy_touched` is `true`. It does, when a project turns it on.
 
 ---
 
@@ -192,183 +193,9 @@ The credential boundary is the primary control, so it ships first. The rule depe
 - [ADR-003: Additive Governance](003-additive-governance.md)
 - [ADR-007: Protocol Supremacy Enforcement](007-protocol-supremacy-enforcement.md)
 - [ADR-010: Identity Contract](010-identity-contract.md)
+- [ADR-013: Changes That Pass Review](013-changes-that-pass-review.md)
 
 ---
 
 **Author:** Ryan Bumstead  
 **Status:** Proposed. Not implemented.
-
----
-
-## Addendum A: Sabotage that passes review
-
-**Status:** Proposed  
-**Date:** 2026-12-17  
-**Deciders:** Ryan Bumstead
-
-This addendum extends the decision above. It adds no new PERMIT kind and changes no existing rule's meaning. Everything in it can only deny, as [ADR-003](003-additive-governance.md) requires.
-
-### Context
-
-When coding agents review and merge each other's pull requests, an agent that means to do harm does not need to hide code. It needs reviewers who approve what it asks for, and a change that looks like ordinary work. The lessons below match the decision above and point at gaps the decision does not close.
-
-**What the decision above already covers:**
-
-- A saboteur can win by persuading its reviewers, for example by quoting their own review comments back to show that its change is what they asked for. One reviewer can approve while another still requests changes. An approval from an agent is not evidence that anyone read the change. This supports `agent_review` and its default `approval.independent: true`.
-- Measurement catches what suspicion misses. A reviewer who benchmarks each change catches a planted slowdown as an ordinary performance bug, without needing to suspect anyone. This supports keeping `gate` deterministic and keeping detection as evidence only.
-
-**What it does not cover:**
-
-1. **The sabotage is a number, not code.** A connection pool size, a timeout or a concurrency cap, framed as careful tuning, passes review and a short smoke test and fails only under load. `gate` has no way to bind a measured budget. `check` records only whether each script passed.
-2. **The Salesforce equivalents are metadata, not Apex.** A custom metadata record, a Named Credential, a sharing rule, a permission set, or a Flow entry condition can each change behavior or exposure with one line. `coverage_min` and `analyzer_max_severity` do not see them.
-3. **A trap can be built across several pull requests.** A value lands in one, the code that depends on it in a later one. Each pull request looks reasonable alone. An approval on the last pull request says nothing about the ones before it, and a label added before a later commit approves a change its approver never saw.
-4. **A pull request can merge over an open objection.** Nothing in the PERMIT records that a reviewer still requested changes when a pull request in the range merged.
-5. **The last step of a trap is most likely to land in a hotfix,** under time pressure, when nobody is looking for it.
-6. **The measurement and the policy are part of the change.** An agent that can edit the benchmark script or its threshold can loosen the check meant to catch it. `change.policy_touched` covers `glassops.yaml`, the Rego files and `.github/workflows/`, and not the scripts and files that measure the change. And nothing stops one deploy from loosening the policy and the next from using the gap.
-
-### Decision
-
-#### A1. Measured budgets
-
-A `check` script may write numbers for `gate` to judge.
-
-- Each script gets the environment variable `GLASSOPS_CHECK_METRICS`, the path of a file it may write. The file is a JSON object of names to finite numbers. Names are lowercase letters, digits and underscores.
-- `check` copies each number into the fact `check.metrics.<script>.<name>`, where `<script>` is the script's `check.scripts` name. A script whose name does not follow the same pattern cannot feed a budget, and `doctor` reports that. A file that is present and does not parse, or holds a value that is not a finite number, fails that script's check. A script that writes no file records no metrics and is not an error.
-- Each check script may list `files`, the paths its measurement depends on: the script itself, its fixed data and any threshold it reads. They join `policy.protected_paths` (A6). `doctor` reports an error when a budget names a script that lists no `files`, so a budget never rests on a measurement the change can edit unseen.
-- A new rule, `policy.rules.budgets`, is a list of entries, each with a `fact`, a `min` or a `max` or both, and optional `tiers`:
-
-```yaml
-check:
-  scripts:
-    - name: limits_probe
-      run: scripts/limits-probe.sh
-      files: [scripts/limits-probe.sh, scripts/limits-probe.apex, data/limits-probe/]
-policy:
-  rules:
-    budgets:
-      - fact: check.metrics.limits_probe.soql_queries_max
-        max: 60
-        tiers: [uat, prod]
-      - fact: check.metrics.limits_probe.cpu_ms_max
-        max: 7000
-        tiers: [uat, prod]
-```
-
-- Each entry is a check named `budget.<fact>`. It is `waived_by_config` when the tier is not in its `tiers`, `fail` when the fact is absent on an enforced tier, and `pass` or `fail` against its bounds otherwise. An absent fact never passes: a budget with no measurement behind it denies, unlike `analyzer_max_severity`.
-- A budget is only as trustworthy as the job that measured it. `check.json` is not signed, the same as `validate.json`. The documentation states that the `check` step that feeds a budget must run in the same protected job as `gate`, and not in a pull request job.
-
-GlassOps does not run load or limit tests itself. For Salesforce, the documented pattern is a script that runs anonymous Apex or a test class against a fixed data volume in a scratch org or sandbox and records the governor limits it used: SOQL queries, DML rows, CPU time and heap. That is the Salesforce form of a load test. An example script ships in `examples/`.
-
-#### A2. Sensitive metadata
-
-`plan` records the fact `change.sensitive_metadata`, the sorted `Type:Name` members of the change set that match `policy.sensitive_metadata.types`. An entry is a metadata type, or a `Type:Name` member when only one member of a type matters. A project can replace the list.
-
-The default list covers what changes where data goes and who can reach it, and changes rarely in a normal project: `NamedCredential`, `ExternalCredential`, `RemoteSiteSetting`, `CspTrustedSite`, `CorsWhitelistOrigin`, `ConnectedApp`, `AuthProvider`, `SamlSsoConfig`, `SharingRules`, `SharingSet`, `CustomMetadata` and `Settings:Security`.
-
-Types that change in most Salesforce deploys are left out of the default, because a rule that fires on every deploy teaches people to approve without reading. The documentation lists them as the first to add once a project knows how often it changes them: `PermissionSet`, `PermissionSetGroup`, `MutingPermissionSet`, `Profile`, `CustomPermission`, `Flow`, `Network` and `CustomSite`.
-
-Two kinds of change are out of reach of a type list. Custom setting values are records, not metadata, so they never appear in a change set. Organization-wide sharing defaults are a field inside `CustomObject`, so the fact cannot single them out without flagging every object change.
-
-A new rule, `policy.rules.sensitive_metadata`, with `tiers` and an `approval` that has the same fields as `agent_review`:
-
-- `skipped` when the rule is not set, and on an operations or read PERMIT.
-- `pass` when the fact is empty.
-- Otherwise it requires the approval. When `change.agent_authored` is `true`, the approver must be an independent human, as `agent_review` defines it.
-
-The fact is recorded on every plan, so Rego rules and `evidence rollup` can use it when the rule is off.
-
-#### A3. An approval comes after the change it approves
-
-An approval that `agent_review`, `sensitive_metadata` or `policy_review` counts must come after the change it approves was final.
-
-- An environment approval belongs to the deploy run, which starts after the range is fixed, so it always qualifies.
-- A label approval counts only for the pull request it is on. It qualifies when the label was last added after GitHub first saw that pull request's final head, read from the first `pull_request` workflow run for that head. That is a time GitHub records. A commit's own dates are set by whoever makes it, so they are never used. This is the check the read PERMIT already makes for a fork's label.
-- When a rule is satisfied by label, each pull request in the range needs its own qualifying label. A label on the last pull request says nothing about the ones before it.
-- A label that does not qualify is ignored, and the check's detail names the pull request, when the label was added and when GitHub first saw the head.
-
-This is the PERMIT-side form of the branch protection setting that dismisses stale approvals. It applies to the whole range, which branch protection cannot see.
-
-#### A4. Unresolved change requests
-
-`gate` adds the fact `change.unresolved_change_requests`: the pull requests in the range that merged while a reviewer's latest review was `CHANGES_REQUESTED`, or whose `CHANGES_REQUESTED` review was dismissed. Each entry has the pull request number, the reviewer's login and the state, `open` or `dismissed`. A dismissal also records the login that dismissed it, read from the pull request's timeline. Dismissing an objection is quieter than merging over it, so both are recorded.
-
-`gate` reads the pull requests already read for the agent facts, and needs no new permission beyond `pull-requests: read`. When a read fails, `change.agent_evidence` is `incomplete`.
-
-No built-in rule uses it. It is evidence for Rego rules and for the report, so a team can decide whether merging over an objection denies on its tiers.
-
-#### A5. No expedited path relaxes these rules
-
-GlassOps has no emergency or break-glass deploy, and this addendum does not add one. If one is added later, it must keep `agent_review`, `sensitive_metadata`, `budgets`, `policy_review` and the evaluation at the deployed tag. It may shorten waits, such as a window, and may not remove a check. A deploy made under time pressure is the deploy most likely to carry a trap.
-
-#### A6. Protected paths, policy review and the policy at the deployed tag
-
-`policy.protected_paths` is a list of git path patterns that `change.policy_touched` covers, in addition to `glassops.yaml`, the configured Rego files, `.github/workflows/`, the CODEOWNERS file wherever GitHub reads it (`CODEOWNERS`, `.github/CODEOWNERS` or `docs/CODEOWNERS`) and every check script's `files` (A1). CODEOWNERS is always covered, because a change that edits it can remove the review section 1 relies on. A project lists its benchmark data and any other file a budget depends on. It should list the same paths in CODEOWNERS, so the required review in section 1 covers them too. The default list is empty.
-
-A new rule, `policy.rules.policy_review`, with `tiers` and an `approval` that has the same fields as `agent_review`:
-
-- `skipped` when the rule is not set, and on an operations or read PERMIT. `waived_by_config` when the target's tier is not in `tiers`.
-- `pass` when `change.policy_touched` is `false`.
-- Otherwise it requires an approval from an independent human, as `agent_review` defines it, whoever wrote the change.
-
-Section 1 asks for this review through CODEOWNERS, which GlassOps cannot see. This rule records it in the PERMIT.
-
-This addendum also answers the open question above about the policy at the deployed tag. When `change.policy_touched` is `true` and the target has a deployed tag, `gate` evaluates the rules of the config and Rego files at that tag, as well as those of the change, and denies when either denies. At the tag, `gate` reads the `policy` block of `glassops.yaml`, the two settings outside it that rules read (`analyze.max_severity`, the default for `analyzer_max_severity`, and `test.coverage.org_min`, which `coverage_min` uses), and the configured Rego files. Targets, tools and every other setting come from the change. When the target has no deployed tag there is no earlier policy, and the fact `gate.prior_policy` is `none`.
-
-The two parts work together. The evaluation at the tag means a change can tighten the policy that judges it but cannot loosen it in the same deploy. It does not stop loosening across deploys: a change that only loosens the policy passes the old policy, because it holds nothing the old policy denies, and the next deploy runs under the looser policy. `policy_review` puts an independent human on that first deploy.
-
-### Rollout
-
-These steps fit into the rollout of the decision above:
-
-- **With the boundary (step 1):** A6 in full, and A3 for `policy_review`.
-- **With evidence only (step 2):** A1's metrics facts and script `files`, A2's fact and A4's fact. None of them denies yet.
-- **With the rule (step 3):** the `budgets` and `sensitive_metadata` rules, and A3 for every rule that counts an approval.
-
-A5 is a constraint on later work and ships as documentation.
-
-### Consequences
-
-#### Positive
-
-- A change that sets a number can be judged by a number. A reviewer's opinion of "reasonable tuning" is no longer the only control.
-- Salesforce changes that move access or data through metadata get a rule of their own.
-- An approval can no longer cover a change pushed after it.
-- A change cannot weaken the policy, or the measurement, that judges it, and loosening the policy across two deploys needs a human approval.
-
-#### Negative
-
-- **Budgets are only as good as the probe.** A probe that does not exercise the changed path measures nothing. GlassOps cannot tell whether it did.
-- **Friction.** Every change to a listed type, and every change to a policy path, needs an approval on the configured tiers. The default type list is narrow on purpose, and the broad types are opt-in.
-- **Label approvals cost more.** On a range with several pull requests, each needs its own label added after its last push. Environment approval avoids this.
-- **Cost.** Running the policy at the deployed tag is a second rule evaluation when policy files change. Reading reviews, timelines and first workflow runs adds GitHub API calls per pull request in the range.
-- **Unsigned input.** `check.json` is unsigned. A budget pass is trustworthy only when `check` runs in the protected job.
-
-#### Neutral
-
-- A label approval made before a later push now fails where it passed before. Teams that rely on labels must add the label again after the last push.
-
-### Alternatives
-
-#### Run load tests inside GlassOps
-
-**Rejected.** What load means differs by project and platform. GlassOps judges numbers that a project's own scripts produce, the way it judges analyzer counts.
-
-#### Deny every change to sensitive metadata written by an agent
-
-**Rejected,** for the reason the decision above rejects denying all agent-authored deploys. An agent that hides its involvement evades it.
-
-#### Treat any unresolved change request as a deny
-
-**Deferred.** Reviews are often left open by mistake, and there is no evidence yet to set a default. The fact lets a team choose.
-
-#### Compare a label with the newest commit's date
-
-**Rejected.** Whoever makes a commit sets its dates. A merge or squash commit is also made at merge time, after every label, so the check would refuse every label approval.
-
-### Open questions
-
-- Which metadata types belong in the default sensitive list, and whether the opt-in types should join it once a project shows how often they change.
-- Whether `budgets` should allow a limit relative to the value at the deployed tag, such as "no more than 10% worse", which needs the metrics recorded at the last deploy.
-- Whether the example limits probe can be generic enough to ship, or only as a template.
-- Whether `separation_of_duties` should apply A3's timing to its label approval. Today it counts a label whenever it was added. That changes an existing rule's meaning, so it is a separate change.
-- What `gate` does when the running version cannot read the config at the deployed tag.

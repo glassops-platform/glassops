@@ -14,3 +14,4 @@ Index of Architectural Decision Records for the GlassOps Platform:
 - [010-identity-contract](010-identity-contract.md)
 - [011-monorepo-strategy](011-monorepo-strategy.md)
 - [012-agentic-governance](012-agentic-governance.md)
+- [013-changes-that-pass-review](013-changes-that-pass-review.md)
