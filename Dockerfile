@@ -12,7 +12,7 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/glassops ./cmd/glassops
 
 FROM alpine:3.25
-# Alpine 3.25 ships Node 26, the active LTS. The pinned Salesforce CLI needs Node 22 or newer.
+# Alpine 3.25 ships Node 26, the active LTS. The pinned Salesforce CLI needs Node 22.20 or newer.
 RUN apk add --no-cache nodejs npm git coreutils ca-certificates \
     && git config --system --add safe.directory '*'
 # safe.directory: CI systems mount the checkout owned by a different user than the
@@ -25,21 +25,33 @@ ENV SF_DATA_DIR=/usr/local/share/sf \
     SF_AUTOUPDATE_DISABLE=true \
     SF_DISABLE_TELEMETRY=true
 
-ARG SF_CLI_VERSION=2.155.7
+ARG SF_CLI_VERSION=2.162.7
+# The registry's integrity value for that sf version. Bump both together, reading the new value
+# with: npm view @salesforce/cli@<version> dist.integrity
+ARG SF_CLI_INTEGRITY=sha512-Z6G2jPziJ2EE8eU6j0sdBRcJGxxHSeIZFLZYsh3vfes7oK0q9HItmnrAdaiKHggAFlYZen+LftpIv8uvJE5ljA==
 ARG SGD_VERSION=6.45.1
 # The Salesforce CLI installs some plugins from npm on first use. plugin-community
 # (sf community publish) is one. It is installed here at the version this CLI names, so an
 # exec step never downloads code while it holds a login, and the image digest covers it.
-ARG SF_COMMUNITY_VERSION=4.0.13
+ARG SF_COMMUNITY_VERSION=4.0.31
 # sf is installed with npm 11, because npm 12 ignores the npm-shrinkwrap.json that pins every
-# dependency of an sf release and resolves them afresh. check-sf-lockfile.js then fails the
-# build if any installed dependency differs from that file, so the image holds sf exactly as
-# Salesforce released it.
+# dependency of some sf releases and resolves them afresh. Other releases, 2.162.7 among them,
+# carry their dependency tree inside the package instead. Either way the package is downloaded
+# first, checked against SF_CLI_INTEGRITY and installed from that file. check-sf-lockfile.js
+# then fails the build if the installed tree differs from the release, from its
+# npm-shrinkwrap.json when it has one and from the tree inside the package otherwise, so the
+# image holds sf exactly as Salesforce released it.
 ARG SF_INSTALL_NPM_VERSION=11.12.1
 RUN --mount=type=bind,source=scripts/docker/check-sf-lockfile.js,target=/tmp/check-sf-lockfile.js \
     --mount=type=bind,source=docker/sf-plugins/glassops,target=/tmp/sf-plugins \
-    npx --yes npm@${SF_INSTALL_NPM_VERSION} install -g --prefix /usr/local @salesforce/cli@${SF_CLI_VERSION} \
-    && node /tmp/check-sf-lockfile.js /usr/local/lib/node_modules/@salesforce/cli \
+    npx --yes npm@${SF_INSTALL_NPM_VERSION} pack --silent --pack-destination /tmp @salesforce/cli@${SF_CLI_VERSION} \
+    && node /tmp/check-sf-lockfile.js --integrity /tmp/salesforce-cli-${SF_CLI_VERSION}.tgz "${SF_CLI_INTEGRITY}" \
+    && mkdir /tmp/sf-release && tar -xzf /tmp/salesforce-cli-${SF_CLI_VERSION}.tgz -C /tmp/sf-release \
+    && npx --yes npm@${SF_INSTALL_NPM_VERSION} install -g --prefix /usr/local /tmp/salesforce-cli-${SF_CLI_VERSION}.tgz \
+    && if [ -f /tmp/sf-release/package/npm-shrinkwrap.json ]; \
+       then node /tmp/check-sf-lockfile.js /usr/local/lib/node_modules/@salesforce/cli; \
+       else node /tmp/check-sf-lockfile.js /usr/local/lib/node_modules/@salesforce/cli --bundled /tmp/sf-release/package; fi \
+    && rm -rf /tmp/sf-release /tmp/salesforce-cli-${SF_CLI_VERSION}.tgz \
     && mkdir -p "$SF_DATA_DIR" \
     && cp /tmp/sf-plugins/package.json /tmp/sf-plugins/package-lock.json "$SF_DATA_DIR"/ \
     && echo y | sf plugins install sfdx-git-delta@${SGD_VERSION} \

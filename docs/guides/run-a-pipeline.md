@@ -143,7 +143,7 @@ The pipeline has no `plan` step, and it runs from a schedule on the default bran
 tools:
   sf:
     plugins:
-      "@salesforce/plugin-community": 4.0.13
+      "@salesforce/plugin-community": 4.0.31
 operations:
   publish-site:
     target: prod

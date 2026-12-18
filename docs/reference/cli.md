@@ -675,8 +675,8 @@ Every command writes `.glassops/results/<step>.json` in one envelope, described 
   "started": "2026-10-26T12:00:00Z",
   "ended": "2026-10-26T12:00:02Z",
   "provider": "salesforce",
-  "checks": [{ "name": "tool.sf", "status": "pass", "detail": "2.155.7" }],
-  "facts": { "tools.sf": "2.155.7" },
+  "checks": [{ "name": "tool.sf", "status": "pass", "detail": "2.162.7" }],
+  "facts": { "tools.sf": "2.162.7" },
   "artifacts": [],
   "errors": []
 }
