@@ -824,25 +824,9 @@ func (r *gateRun) ciFacts(ctx context.Context, c ci.Context, useAPI bool) {
 	set(facts.CIPRAuthor, author)
 	if labelsKnown {
 		r.doc.Set(facts.CILabels, labels)
-		// The configured approval label on the pull request is label approval evidence. The
-		// approver is whoever added the label, read from the issue events. Without the API it
-		// stays empty, and the separation of duties rule fails it.
-		if sod := r.cfg.Policy.Rules.SeparationOfDuties; sod != nil && sod.Approval != nil && sod.Approval.Label != "" {
-			for _, l := range labels {
-				if l != sod.Approval.Label {
-					continue
-				}
-				ap := facts.Approval{Mechanism: "label", Label: l}
-				if n, err := strconv.Atoi(prNumber); api != nil && err == nil {
-					login, err := api.LabelAdder(ctx, c.Repo, n, l)
-					if err != nil {
-						r.evidenceFail("ci.label_approver", err.Error())
-					}
-					ap.Approver = login
-				}
-				approvals = append(approvals, ap)
-				approvalsKnown = true
-			}
+		if got := r.labelEvidence(ctx, api, c.Repo, prNumber, labels); len(got) > 0 {
+			approvals = append(approvals, got...)
+			approvalsKnown = true
 		}
 	}
 	if approvalsKnown {

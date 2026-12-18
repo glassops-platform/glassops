@@ -121,9 +121,9 @@ jobs:
 | Permission | Why |
 |---|---|
 | `contents: write` | The runner pushes the `glassops/deployed/prod` tag |
-| `actions: read` | `gate` reads this run's environment approvals |
+| `actions: read` | `gate` reads this run's environment approvals, and when GitHub first saw a pull request's final head for a label rule |
 | `pull-requests: read` | `gate` reads the pull request behind the commit, its author and labels |
-| `issues: read` | `gate` reads who added an approval label |
+| `issues: read` | `gate` reads who added an approval label and when |
 | `id-token: write` | Sigstore keyless signing of the PERMIT, when `policy.permit.signing` is `sigstore`. The reusable workflow grants it to its job, so the caller must grant it too or GitHub refuses to start the run. HMAC signing does not use it |
 
 ### What the deploy job does

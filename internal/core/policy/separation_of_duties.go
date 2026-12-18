@@ -52,8 +52,20 @@ func (SeparationOfDuties) Evaluate(in Input) []Result {
 			a.Environment == ap.Environment && a.State == "approved":
 			return approved(rule, tier, a.Mechanism, a.Approver)
 		case a.Mechanism == "label" && ap.Label != "" && a.Label == ap.Label &&
-			inFold(ap.Approvers, a.Approver):
+			a.State == "approved" && inFold(ap.Approvers, a.Approver):
+			// gate marks a label approval "approved" only when the label was added after
+			// GitHub first saw the pull request's final head.
 			return approved(rule, tier, a.Mechanism, a.Approver)
+		}
+	}
+	for _, a := range in.Facts.Approvals() {
+		if a.Mechanism == "label" && ap.Label != "" && a.Label == ap.Label && a.State != "approved" &&
+			(a.Approver == "" || inFold(ap.Approvers, a.Approver)) {
+			why := a.Comment
+			if why == "" {
+				why = "it was not shown to be added after the pull request's final head"
+			}
+			return one(rule, Fail, "tier %s: author and deployer are the same or unknown, and the %q label approval does not count: %s. Add the label again after the last push", tier, ap.Label, why)
 		}
 	}
 	return one(rule, Fail, "tier %s: author and deployer are the same or unknown, and no configured approval was found", tier)

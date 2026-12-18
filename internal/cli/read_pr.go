@@ -107,22 +107,16 @@ func pullRequestState(ctx context.Context, api *ci.GitHubAPI, repo string, n int
 	if !info.Fork {
 		return pr, "", nil
 	}
-	labelAt, found, err := api.LabelAddedAt(ctx, repo, n, label)
-	if err != nil {
+	t, err := readLabelTiming(ctx, api, repo, n, info.HeadSHA, label)
+	switch {
+	case err != nil:
 		return pr, "", err
-	}
-	if !found {
+	case !t.Found:
 		return pr, fmt.Sprintf("pull request %d comes from a fork and has no %q label. A maintainer reads the change and adds it, then runs the job again", n, label), nil
-	}
-	headAt, seen, err := api.FirstPullRequestRun(ctx, repo, info.HeadSHA)
-	if err != nil {
-		return pr, "", err
-	}
-	if !seen {
-		return pr, fmt.Sprintf("no pull_request workflow run of this repository is known for head %s, so the %q label cannot be shown to come after it", short(info.HeadSHA), label), nil
-	}
-	if !labelAt.After(headAt) {
-		return pr, fmt.Sprintf("the %q label was added at %s, and GitHub first saw head %s at %s. The label was for an earlier head. A maintainer reads this head and adds the label again", label, labelAt.UTC().Format("2006-01-02T15:04:05Z"), short(info.HeadSHA), headAt.UTC().Format("2006-01-02T15:04:05Z")), nil
+	case !t.Seen:
+		return pr, t.Why(label), nil
+	case !t.After():
+		return pr, t.Why(label) + ". A maintainer reads this head and adds the label again", nil
 	}
 	pr.Label = label
 	return pr, "", nil

@@ -56,8 +56,17 @@ func TestSeparationOfDuties(t *testing.T) {
 		), Fail, "", ""},
 		{"label approval satisfies", sodCfg(labelApproval, "prod"), prod(map[string]any{
 			"ci.pr_author": "alice", "ci.actor": "alice",
-			"ci.approvals": []facts.Approval{{Mechanism: "label", Label: "second-pair-of-eyes", Approver: "reviewer1"}}},
+			"ci.approvals": []facts.Approval{{Mechanism: "label", Label: "second-pair-of-eyes", State: "approved", Approver: "reviewer1"}}},
 		), SatisfiedByApproval, "label", "reviewer1"},
+		{"label added for an earlier head does not count", sodCfg(labelApproval, "prod"), prod(map[string]any{
+			"ci.pr_author": "alice", "ci.actor": "alice",
+			"ci.approvals": []facts.Approval{{Mechanism: "label", Label: "second-pair-of-eyes", State: "stale", Approver: "reviewer1",
+				Comment: "the label was for an earlier head"}}},
+		), Fail, "", ""},
+		{"label with no state does not count", sodCfg(labelApproval, "prod"), prod(map[string]any{
+			"ci.pr_author": "alice", "ci.actor": "alice",
+			"ci.approvals": []facts.Approval{{Mechanism: "label", Label: "second-pair-of-eyes", Approver: "reviewer1"}}},
+		), Fail, "", ""},
 		{"label by someone not in approvers", sodCfg(labelApproval, "prod"), prod(map[string]any{
 			"ci.pr_author": "alice", "ci.actor": "alice",
 			"ci.approvals": []facts.Approval{{Mechanism: "label", Label: "second-pair-of-eyes", Approver: "mallory"}}},

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -106,6 +107,9 @@ const (
 	gateRepo   = "glassops-platform/glassops"
 	gateSHA    = "20459158b4f16da4cddc816ac7c1d695177af196" // the merge commit in commit-pulls.json
 	labelSHA   = "24cb560cd6f9d354f4d2a592e36e4a66db8fe55b" // the commit in commit-pulls-labelled.json
+	labelHead  = "af59d0e73fba1dc7bf6f2a932cd90b964fe5c2c0" // its pull request's final head, pushed after the labels
+	afterSHA   = "a9ae0707d151476a2a098560ef87b109d55fb35b" // the merge commit in commit-pulls-label-after-head.json
+	afterHead  = "d78a36cf7ec8ef386fff018d76e83a0b0a6e2aa9" // its pull request's final head, labelled after it
 	unknownSHA = "0000000000000000000000000000000000000000"
 	gateRunID  = "41165934934"
 	// syntheticToken is a made-up token. Tests check it never reaches output.
@@ -233,7 +237,14 @@ func newGitHubServer(t *testing.T, routes map[string]string) *githubServer {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		spec, ok := routes[r.URL.Path]
+		// A route may also name the head_sha query, as the workflow runs read uses it.
+		key := r.URL.Path
+		if h := r.URL.Query().Get("head_sha"); h != "" {
+			if _, ok := routes[key+"?head_sha="+h]; ok {
+				key += "?head_sha=" + h
+			}
+		}
+		spec, ok := routes[key]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"message":"Not Found"}`))
@@ -267,6 +278,12 @@ func defaultRoutes() map[string]string {
 		"/repos/" + gateRepo + "/commits/" + unknownSHA + "/pulls":         "422 commit-pulls-unknown.json",
 		"/repos/" + gateRepo + "/actions/runs/" + gateRunID + "/approvals": "run-approvals.json",
 		"/repos/" + gateRepo + "/issues/45/events":                         "issue-events-labelled.json",
+		"/repos/" + gateRepo + "/pulls/45":                                 "pull-labelled.json",
+		"/repos/" + gateRepo + "/actions/runs?head_sha=" + labelHead:       "runs-pull-request-labelled.json",
+		"/repos/" + gateRepo + "/commits/" + afterSHA + "/pulls":           "commit-pulls-label-after-head.json",
+		"/repos/" + gateRepo + "/pulls/75":                                 "pull-label-after-head.json",
+		"/repos/" + gateRepo + "/issues/75/events":                         "issue-events-label-after-head.json",
+		"/repos/" + gateRepo + "/actions/runs?head_sha=" + afterHead:       "runs-pull-request-label-after-head.json",
 	}
 }
 
@@ -550,7 +567,12 @@ func TestGateLabelApprovalApproverFromIssueEvents(t *testing.T) {
 	if code := h.gate("--target", "prod"); code != exitcode.Fail {
 		t.Fatalf("exit %d, want 1. output:\n%s", code, h.out)
 	}
-	if len(seen) != 1 || seen[0] != (facts.Approval{Mechanism: "label", Label: "dependencies", Approver: "dependabot[bot]"}) {
+	// The real pull request was labelled on 2026-10-27 and its final head was first seen on
+	// 2026-11-08, so the label approval is recorded as stale.
+	if len(seen) != 1 || seen[0].Mechanism != "label" || seen[0].Label != "dependencies" ||
+		seen[0].Approver != "dependabot[bot]" || seen[0].State != "stale" ||
+		!seen[0].At.Equal(time.Date(2026, 10, 27, 19, 50, 1, 0, time.UTC)) ||
+		!strings.Contains(seen[0].Comment, "GitHub first saw head af59d0e") {
 		t.Fatalf("approvals: %+v", seen)
 	}
 	d := readFacts(t, h)
@@ -938,18 +960,103 @@ func TestGateRealRulesSoDByEnvironmentApproval(t *testing.T) {
 }
 
 func TestGateRealRulesSoDByLabelApproval(t *testing.T) {
-	cfg := strings.Replace(sodConfig, "{ environment: glassops-deploy }", `{ label: dependencies, approvers: ["dependabot[bot]"] }`, 1)
+	// A real pull request labelled by its author 17 seconds after GitHub first ran a
+	// pull_request workflow for its final head.
+	cfg := strings.Replace(sodConfig, "{ environment: glassops-deploy }", `{ label: scratch-e2e, approvers: [rdbumstead] }`, 1)
 	h, fp := gateHarness(t, cfg)
-	h.env["GITHUB_SHA"] = labelSHA
-	h.env["GITHUB_ACTOR"] = "dependabot[bot]"
+	h.env["GITHUB_SHA"] = afterSHA
+	h.env["GITHUB_ACTOR"] = "rdbumstead"
 	delete(h.env, "GITHUB_RUN_ID")
 	h.useAPI(newGitHubServer(t, defaultRoutes()))
 	if code := h.gate("--target", "prod"); code != exitcode.OK {
 		t.Fatalf("exit %d, output:\n%s", code, h.out)
 	}
 	p := realVerify(t, h, fp, "prod", "00D000000000001AAA")
-	if s := p.SeparationOfDuties; s == nil || s.Mode != "satisfied_by_approval" || s.Mechanism != "label" || s.Approver != "dependabot[bot]" {
+	if s := p.SeparationOfDuties; s == nil || s.Mode != "satisfied_by_approval" || s.Mechanism != "label" || s.Approver != "rdbumstead" {
 		t.Fatalf("sod %+v", s)
+	}
+	d := readFacts(t, h)
+	if l, _ := d.Strings(facts.CILabelsAfterHead); !slices.Equal(l, []string{"scratch-e2e"}) {
+		t.Fatalf("labels after head %v", l)
+	}
+	if a := d.Approvals(); len(a) != 1 || a[0].State != "approved" || !a[0].At.Equal(time.Date(2026, 11, 21, 17, 14, 7, 0, time.UTC)) {
+		t.Fatalf("approvals %+v", a)
+	}
+}
+
+func TestGateRealRulesSoDLabelBeforeLastPushFails(t *testing.T) {
+	// The label is from a listed approver, but a push after it made the final head.
+	cfg := strings.Replace(sodConfig, "{ environment: glassops-deploy }", `{ label: dependencies, approvers: ["dependabot[bot]"] }`, 1)
+	h, _ := gateHarness(t, cfg)
+	h.env["GITHUB_SHA"] = labelSHA
+	h.env["GITHUB_ACTOR"] = "dependabot[bot]"
+	delete(h.env, "GITHUB_RUN_ID")
+	h.useAPI(newGitHubServer(t, defaultRoutes()))
+	if code := h.gate("--target", "prod"); code != exitcode.Fail {
+		t.Fatalf("exit %d, want 1. output:\n%s", code, h.out)
+	}
+	if p := readPermit(t, h); p.Allow {
+		t.Fatal("allowed with a label added before the last push")
+	}
+	for _, want := range []string{`the "dependencies" label approval does not count`, "2026-10-27T19:50:01Z", "2026-11-08T21:12:39Z", "Add the label again after the last push"} {
+		if !strings.Contains(h.out.String(), want) {
+			t.Fatalf("output lacks %q:\n%s", want, h.out)
+		}
+	}
+	if l, ok := readFacts(t, h).Strings(facts.CILabelsAfterHead); !ok || len(l) != 0 {
+		t.Fatalf("labels after head %v %v", l, ok)
+	}
+}
+
+func TestGateDestructiveLabelTiming(t *testing.T) {
+	// Only the configured labels are checked, and each is recorded only when it came after the
+	// final head.
+	for _, tc := range []struct {
+		name, sha, label string
+		want             []string
+	}{
+		{"label after the final head", afterSHA, "scratch-e2e", []string{"scratch-e2e"}},
+		{"label before the final head", labelSHA, "dependencies", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			installGateFakes(t, fixedRule("plan_not_empty", policy.Pass))
+			h, _ := gateHarness(t, strings.Replace(gateConfig, "  permit_ttl: 90m\n",
+				"  permit_ttl: 90m\n  rules:\n    destructive_needs_label: { label: "+tc.label+" }\n", 1))
+			h.env["GITHUB_SHA"] = tc.sha
+			delete(h.env, "GITHUB_RUN_ID")
+			h.useAPI(newGitHubServer(t, defaultRoutes()))
+			if code := h.gate("--target", "prod"); code != exitcode.OK {
+				t.Fatalf("exit %d, output:\n%s", code, h.out)
+			}
+			if l, ok := readFacts(t, h).Strings(facts.CILabelsAfterHead); !ok || !slices.Equal(l, tc.want) {
+				t.Fatalf("labels after head %v %v, want %v", l, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestGateLabelTimingUnreadableDenies(t *testing.T) {
+	// Without actions: read the runs cannot be listed, so the label cannot be shown to come
+	// after the head, and gate denies with an evidence failure.
+	cfg := strings.Replace(sodConfig, "{ environment: glassops-deploy }", `{ label: scratch-e2e, approvers: [rdbumstead] }`, 1)
+	h, _ := gateHarness(t, cfg)
+	h.env["GITHUB_SHA"] = afterSHA
+	h.env["GITHUB_ACTOR"] = "rdbumstead"
+	delete(h.env, "GITHUB_RUN_ID")
+	routes := defaultRoutes()
+	routes["/repos/"+gateRepo+"/actions/runs?head_sha="+afterHead] = "500 issue-labels.json"
+	h.useAPI(newGitHubServer(t, routes))
+	if code := h.gate("--target", "prod"); code != exitcode.Error {
+		t.Fatalf("exit %d, want 2. output:\n%s", code, h.out)
+	}
+	if p := readPermit(t, h); p.Allow {
+		t.Fatal("allowed when the label timing could not be read")
+	}
+	if !strings.Contains(h.out.String(), "evidence.ci.label_timing") {
+		t.Fatalf("no evidence failure:\n%s", h.out)
+	}
+	if a := readFacts(t, h).Approvals(); len(a) != 1 || a[0].State != "unverified" {
+		t.Fatalf("approvals %+v", a)
 	}
 }
 
