@@ -1,7 +1,7 @@
 {
   "name": "@salesforce/cli",
   "dependencies": {
-    "@salesforce/plugin-community": "^4.0.13",
+    "@salesforce/plugin-community": "^4.0.31",
     "sfdx-git-delta": "^6.45.1"
   },
   "oclif": {
@@ -13,7 +13,7 @@
       },
       {
         "name": "@salesforce/plugin-community",
-        "tag": "4.0.13",
+        "tag": "4.0.31",
         "type": "user"
       }
     ],
