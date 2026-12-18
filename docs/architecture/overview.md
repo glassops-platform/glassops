@@ -69,7 +69,7 @@ The deploy target never holds deployment secrets. CI holds them and passes them 
 
 ### The signing key stays out of pull request jobs
 
-Anyone who can run a job with `GLASSOPS_PERMIT_KEY` can sign an allow. Keep the key in a protected CI environment that only the deploy job uses. `glassops doctor` warns when the key is set on a pull request run. Sigstore signing removes the shared key.
+Anyone who can run a job with `GLASSOPS_PERMIT_KEY` can sign an allow. Keep the key in a protected CI environment that only the deploy job uses. `glassops doctor` fails when the key is set on a pull request run. Sigstore signing removes the shared key.
 
 ### The org Id guard
 

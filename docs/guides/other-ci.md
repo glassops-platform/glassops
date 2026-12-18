@@ -72,6 +72,10 @@ The file sets `GIT_DEPTH: "0"` for the full history and `entrypoint: [""]` on th
 
 ---
 
+## Keeping credentials out of merge request pipelines
+
+The same contract as in [Deploy with GitHub](deploy-with-github.md#the-credential-contract) applies. Put `GLASSOPS_PERMIT_KEY` and deploy credentials in variables that only the deploy job can read. On GitLab that means protected variables, limited to the protected default branch and the `production` environment. On Bitbucket it means secured variables of the `production` deployment environment, restricted to `main`. A merge request or pull request pipeline then never sees them. `glassops doctor` fails when the permit key is set in such a run, and reports a deploy credential it finds there. Protect the `glassops.yaml`, the Rego files and the CI file with code owner or required approvals on the default branch, and give the full history and tags to the job that runs `gate`.
+
 ## Moving the deployed tag
 
 After a successful deploy, GlassOps moves the git tag `glassops/deployed/<target>` in the checkout, and tries to push it. The next `plan --target` starts from that tag.
