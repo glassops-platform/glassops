@@ -28,6 +28,17 @@ const (
 	ChangeEmpty            = "change.empty"
 	ChangeDestructiveCount = "change.destructive_count"
 
+	// ChangePolicyTouched is true when the deploy changes a protected path: the config file, a
+	// Rego file, a workflow, a CODEOWNERS file or a policy.protected_paths entry. gate sets it
+	// from git for a deploy PERMIT on a non ephemeral target, and leaves it out when it could
+	// not read the history. ChangePolicyTouchedFiles lists the files, sorted and cut at
+	// PolicyTouchedCap, ChangePolicyTouchedCount is the true number, and ChangePolicyBase is the
+	// commit the target's deployed tag pointed at, absent when it has no tag.
+	ChangePolicyTouched      = "change.policy_touched"
+	ChangePolicyTouchedFiles = "change.policy_touched_files"
+	ChangePolicyTouchedCount = "change.policy_touched_count"
+	ChangePolicyBase         = "change.policy_base"
+
 	CIRepo      = "ci.repo"
 	CICommit    = "ci.commit"
 	CIRef       = "ci.ref"
@@ -38,6 +49,9 @@ const (
 	CILabels    = "ci.labels"    // []string
 	CIApprovals = "ci.approvals" // []Approval
 )
+
+// PolicyTouchedCap is the most files change.policy_touched_files lists.
+const PolicyTouchedCap = 100
 
 // CILabelsAfterHead lists the labels a label rule counts that were last added after GitHub first
 // saw the pull request's final head. Labels that no rule counts are not checked.

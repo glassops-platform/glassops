@@ -273,11 +273,11 @@ func TestPermitVerifyNeverPrintsTheKey(t *testing.T) {
 	}
 }
 
-func TestDoctorWarnsWhenPermitKeyIsInAPullRequestRun(t *testing.T) {
+func TestDoctorFailsWhenPermitKeyIsInAPullRequestRun(t *testing.T) {
 	for _, tc := range []struct {
-		event   string
-		keySet  bool
-		warning bool
+		event  string
+		keySet bool
+		fails  bool
 	}{
 		{"pull_request", true, true},
 		{"pull_request_target", true, true},
@@ -291,16 +291,22 @@ func TestDoctorWarnsWhenPermitKeyIsInAPullRequestRun(t *testing.T) {
 			if !tc.keySet {
 				delete(h.env, permit.KeyEnv)
 			}
-			if code := h.execGitHub("doctor"); code != exitcode.OK {
-				t.Fatalf("a warning must not fail doctor: exit %d, output:\n%s", code, h.out)
+			// The target credential is set too, so a pull request run also fails credentials.qa.
+			// This test reads only the key's own check.
+			code := h.execGitHub("doctor")
+			if tc.fails && code != exitcode.Fail {
+				t.Fatalf("exit %d, want 1. output:\n%s", code, h.out)
+			}
+			if !tc.fails && !strings.HasPrefix(tc.event, "pull_request") && code != exitcode.OK {
+				t.Fatalf("exit %d, want 0. output:\n%s", code, h.out)
 			}
 			r := h.result(t, "doctor")
 			d := detail(r, "permit.key")
-			if tc.warning != strings.HasPrefix(d, "warning:") {
-				t.Fatalf("detail %q, want warning %v", d, tc.warning)
+			if tc.fails != (checkStatus(r, "permit.key") == run.StatusFail) || tc.fails != strings.Contains(d, permit.KeyEnv) {
+				t.Fatalf("status %q detail %q, want fail %v", checkStatus(r, "permit.key"), d, tc.fails)
 			}
-			if tc.warning && !strings.Contains(h.out.String(), "::warning::") {
-				t.Fatalf("no CI warning annotation in:\n%s", h.out)
+			if tc.fails && !strings.Contains(h.out.String(), "::error::doctor permit.key") {
+				t.Fatalf("no CI error annotation in:\n%s", h.out)
 			}
 			if strings.Contains(h.out.String(), testPermitKey(1)) {
 				t.Fatal("doctor printed the key")

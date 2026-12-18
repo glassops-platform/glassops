@@ -146,6 +146,8 @@ type gateRun struct {
 	evidence []policy.Result
 	// validate is the validate result resultFacts read, or nil when there is none.
 	validate *run.Result
+	// notes are checks gate adds that never deny, such as policy.history.
+	notes []policy.Result
 }
 
 func (r *gateRun) evidenceFail(name, detail string) {
@@ -277,6 +279,12 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	// too, so the PERMIT is issued only when the guard really ran and passed.
 	ephemeral := connected && tgt.Tier == guard.TierEphemeral && tgt.Kind == string(providers.KindScratch)
 	gr.ciFacts(ctx, cictx, !ephemeral)
+	if !ephemeral {
+		gr.policyFacts(policyInput{
+			dir: g.dir, target: o.target, commit: cictx.SHA, ci: c,
+			configRel: configRelPath(g.dir, loaded.Path),
+		})
+	}
 
 	factsPath := filepath.Join(g.dir, ".glassops", "facts.json")
 	if err := facts.Write(factsPath, gr.doc); err != nil {
@@ -341,6 +349,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 			opsRefs = refs
 		}
 	}
+	checks = append(checks, gr.notes...)
 	if len(gr.evidence) > 0 {
 		allow = false
 		checks = append(checks, gr.evidence...)

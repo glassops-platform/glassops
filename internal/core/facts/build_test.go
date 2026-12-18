@@ -96,6 +96,7 @@ func TestFromChangeSetDropsGateOwnedFacts(t *testing.T) {
 		Facts: map[string]any{
 			"salesforce.destructive_count": 0, "change.destructive_count": 0, "change.plan_sha256": "forged",
 			"ci.pr_author": "someone-else", "target.tier": "dev", "salesforce.apex_classes": []string{"A"},
+			"gate.prior_policy": "off", "change.policy_touched": false,
 		}}
 	d := FromChangeSet(cs)
 	if n, _ := d.Int(ChangeDestructiveCount); n != 2 {
@@ -104,7 +105,7 @@ func TestFromChangeSetDropsGateOwnedFacts(t *testing.T) {
 	if s, _ := d.String(ChangePlanSHA256); s != "abc" {
 		t.Fatalf("plan_sha256 = %q", s)
 	}
-	for _, k := range []string{"ci.pr_author", "target.tier"} {
+	for _, k := range []string{"ci.pr_author", "target.tier", "gate.prior_policy", "change.policy_touched"} {
 		if _, ok := d.Get(k); ok {
 			t.Fatalf("%s was copied from the plan", k)
 		}
@@ -118,7 +119,7 @@ func TestMergeOnly(t *testing.T) {
 	m := map[string]any{
 		"validate.plan_sha256": "a", "test.org_coverage": 80, "salesforce.deploy_id": "0Af",
 		"ci.pr_author": "x", "ci.approvals": []any{}, "target.id": "y", "change.empty": true,
-		"other.key": 1, "exec.thing": 2,
+		"other.key": 1, "exec.thing": 2, "gate.prior_policy": "off", "gate.allow": true,
 	}
 	d := New()
 	d.MergeOnly(ResultPrefixes("salesforce"), m)
@@ -127,7 +128,7 @@ func TestMergeOnly(t *testing.T) {
 			t.Errorf("%s was not copied", k)
 		}
 	}
-	for _, k := range []string{"ci.pr_author", "ci.approvals", "target.id", "change.empty", "other.key", "exec.thing"} {
+	for _, k := range []string{"ci.pr_author", "ci.approvals", "target.id", "change.empty", "other.key", "exec.thing", "gate.prior_policy", "gate.allow"} {
 		if _, ok := d.Get(k); ok {
 			t.Errorf("%s was copied", k)
 		}

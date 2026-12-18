@@ -7,11 +7,11 @@ import (
 	"github.com/glassops-platform/glassops/internal/providers"
 )
 
-// GateOwnedPrefixes are the fact prefixes only gate derives: the change set, the target and
-// the CI context. A value under them from a plan file or an earlier result is never copied,
+// GateOwnedPrefixes are the fact prefixes only gate derives: the change set, the target, the
+// CI context and gate's own findings. A value under them from a plan file or an earlier result is never copied,
 // because those files are not signed and gate would otherwise read an attacker's value where
 // it has none of its own.
-var GateOwnedPrefixes = []string{"change.", "ci.", "target."}
+var GateOwnedPrefixes = []string{"change.", "ci.", "target.", "gate."}
 
 // resultPrefixes are the step prefixes gate copies from an earlier step's result, the ones the
 // rules read. ResultPrefixes adds the provider's own prefix.

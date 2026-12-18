@@ -330,6 +330,9 @@ type Policy struct {
 	Reads ReadsPolicy `yaml:"reads,omitempty" json:"reads,omitempty"`
 	// Rego adds Rego rules that run after the built-in rules.
 	Rego Rego `yaml:"rego,omitempty" json:"rego,omitempty"`
+	// ProtectedPaths are files and directories, relative to the project dir, whose change gate
+	// reports in change.policy_touched. An entry may be a glob. See policy.MatchProtected.
+	ProtectedPaths []string `yaml:"protected_paths,omitempty" json:"protected_paths,omitempty"`
 }
 
 // PERMIT signing methods for policy.permit.signing.
