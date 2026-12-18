@@ -82,7 +82,7 @@ func TestDoctorPermitKeyNotCheckedOnAPushOrWhenUnset(t *testing.T) {
 }
 
 func TestDoctorCredentialsFailForGovernedTargets(t *testing.T) {
-	h, code := doctorEvent(t, doctorPolicyConfig, "pull_request", map[string]string{
+	h, code := doctorEvent(t, doctorPolicyConfig, "pull_request_target", map[string]string{
 		"SF_PROD_AUTH_URL": doctorSecretValue, "READER_KEY": doctorSecretValue, "SF_SCRATCH_AUTH_URL": doctorSecretValue,
 		// Not secrets, so never reported.
 		"READER_CLIENT": "client-id-value",
@@ -105,6 +105,17 @@ func TestDoctorCredentialsFailForGovernedTargets(t *testing.T) {
 	if strings.Contains(h.out.String(), "client-id-value") {
 		t.Fatalf("doctor printed a variable value:\n%s", h.out)
 	}
+}
+
+func TestDoctorCredentialsWarnInAPullRequestRun(t *testing.T) {
+	// Only the credentials check is asserted. The env check fails here for the unset variables.
+	h, _ := doctorEvent(t, doctorPolicyConfig, "pull_request", map[string]string{"SF_PROD_AUTH_URL": doctorSecretValue})
+	r := h.result(t, "doctor")
+	if checkStatus(r, "credentials.prod") != run.StatusPass || !strings.HasPrefix(checkDetail(r, "credentials.prod"), "warning: ") ||
+		!strings.Contains(checkDetail(r, "credentials.prod"), "SF_PROD_AUTH_URL") {
+		t.Fatalf("credentials.prod: %+v", r.Checks)
+	}
+	noSecretPrinted(t, h)
 }
 
 func TestDoctorCredentialsQuietOnPushAndWhenUnset(t *testing.T) {

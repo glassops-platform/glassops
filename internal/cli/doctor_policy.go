@@ -53,9 +53,12 @@ func (app *App) signsWithSigstore(cfg *config.Config) bool {
 	return len(cfg.Operations) > 0 && cfg.Policy.OperationsSigningMethod() == config.SigningSigstore
 }
 
-// doctorCredentials fails, for each target that is not ephemeral, when a secret its config
-// names is set in a pull request run. A pull request can run any code, so it must not hold a
-// credential for a governed org. Only variable names are reported.
+// doctorCredentials reports, for each target that is not ephemeral, a secret its config names
+// that is set in a pull request run. In a pull_request_target run it fails: that job runs with
+// the base branch's secrets and may check out code nobody has reviewed. In a pull_request run it
+// warns, because a fork gets no secrets and an author on the repository already has write
+// access, and the default pr pipeline validates against production from that job. Only variable
+// names are reported.
 func (app *App) doctorCredentials(res *run.Result, c ci.CI, cfg *config.Config) {
 	names := make([]string, 0, len(cfg.Targets))
 	for name := range cfg.Targets {
@@ -76,7 +79,14 @@ func (app *App) doctorCredentials(res *run.Result, c ci.CI, cfg *config.Config) 
 		if len(set) == 0 {
 			continue
 		}
-		msg := fmt.Sprintf("%s is set in a %s run, and target %s is not ephemeral. A pull request run must not hold a credential for a governed org. Keep it in the protected deploy job only", strings.Join(set, ", "), c.Context().Event, name)
+		event := c.Context().Event
+		if event != "pull_request_target" {
+			msg := fmt.Sprintf("%s is set in a %s run, and target %s is not ephemeral. Code in the pull request can read it. Keep it out of pull request jobs where you can", strings.Join(set, ", "), event, name)
+			res.AddCheck("credentials."+name, run.StatusPass, "warning: "+msg)
+			c.Annotate(ci.Warning, "doctor credentials."+name+": "+msg)
+			continue
+		}
+		msg := fmt.Sprintf("%s is set in a %s run, and target %s is not ephemeral. That job runs with the base branch's secrets and can check out code nobody has reviewed, so it must not hold a credential for a governed org. Keep it in the protected deploy job only", strings.Join(set, ", "), event, name)
 		res.AddCheck("credentials."+name, run.StatusFail, msg)
 		c.Annotate(ci.Errors, "doctor credentials."+name+": "+msg)
 	}
