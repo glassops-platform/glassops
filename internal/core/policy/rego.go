@@ -321,3 +321,7 @@ func firstLine(s string) string {
 	}
 	return ""
 }
+
+// RegoDigest is the short sha256 gate records for the Rego files, read from dir. It is the
+// digest the Rego evaluator names in its passing check.
+func RegoDigest(dir string, files []string) (string, error) { return regoDigest(dir, files) }

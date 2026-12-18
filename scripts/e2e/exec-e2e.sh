@@ -7,7 +7,8 @@
 # with a throwaway PERMIT key and --deploy-command, permit verify, a tampered PERMIT, a target
 # whose describe Id is wrong, a deploy command the PERMIT does not bind, a modified tracked
 # file, and deploy -- sh scripts/e2e/exec-deploy.sh. It exits 0 only when every refusal
-# refused, the deploy changed the target as the plan says, and the result records it. Needs
+# refused, the deploy changed the target as the plan says, the result records it, and
+# scripts/e2e/prior-policy-e2e.sh passes. Needs
 # sh, git, base64, head and node on the PATH, which the glassops image has.
 set -eu
 
@@ -193,6 +194,17 @@ check_fact "$DEPLOY" exec.result_file true
 check_fact "$DEPLOY" exec.deploy_override true
 check_fact "$DEPLOY" exec.e2e_target '"prod"'
 check_fact "$DEPLOY" deploy.id '"exec-e2e-exec-e2e-prod"'
+
+# The prior policy run builds its own repositories and deploys nothing.
+set +e
+sh "$SCRIPTS/prior-policy-e2e.sh" "$GLASSOPS"
+prior_got=$?
+set -e
+if [ "$prior_got" -eq 0 ]; then
+  pass "prior policy e2e"
+else
+  fail "prior policy e2e: exit $prior_got"
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "exec e2e: $failures failed" >&2

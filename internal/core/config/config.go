@@ -333,6 +333,9 @@ type Policy struct {
 	// ProtectedPaths are files and directories, relative to the project dir, whose change gate
 	// reports in change.policy_touched. An entry may be a glob. See policy.MatchProtected.
 	ProtectedPaths []string `yaml:"protected_paths,omitempty" json:"protected_paths,omitempty"`
+	// PriorPolicy, when true, makes gate also judge a deploy that changes the policy by the
+	// policy at the deployed tag. Turning it off is judged once by the old policy too.
+	PriorPolicy bool `yaml:"prior_policy,omitempty" json:"prior_policy,omitempty"`
 }
 
 // PERMIT signing methods for policy.permit.signing.

@@ -250,3 +250,57 @@ func TestGatePolicyWithRealShallowClone(t *testing.T) {
 		t.Fatalf("evidence.policy = %+v", c)
 	}
 }
+
+// With prior_policy on at the deployed tag, a commit that removes the blackout is judged by the
+// blackout the tag had, and the PERMIT denies with prior.blackout. A commit that does not touch
+// the policy is not.
+func TestGatePriorPolicyWithRealGit(t *testing.T) {
+	root := initRepo(t)
+	tagCfg := policyConfig(priorOn + blackoutQA)
+	writeRepoFile(t, root, "glassops.yaml", tagCfg)
+	writeRepoFile(t, root, "src/a.txt", "a\n")
+	base := commitAll(t, root, "base")
+	realGit(t, root, "tag", "-a", "-m", "deployed", "glassops/deployed/qa", base)
+
+	gate := func(t *testing.T, cfg string, want int) *harness {
+		t.Helper()
+		h := policyGitHarness(t, root, ".", cfg)
+		gateRules = func() []policy.Rule { return []policy.Rule{policy.Blackout{}} }
+		writeGatePlan(t, h, providersChangeSetForgery())
+		if code := h.gate("--target", "qa"); code != want {
+			t.Fatalf("exit %d, want %d. output:\n%s", code, want, h.out)
+		}
+		return h
+	}
+
+	// The blackout is in force for the tag's config, so a change that leaves the policy alone is
+	// refused by the current rule too, and prior_policy needs no second look.
+	writeRepoFile(t, root, "src/a.txt", "b\n")
+	commitAll(t, root, "app change")
+	h := gate(t, tagCfg, exitcode.Fail)
+	if got, _ := readFacts(t, h).String(factPriorPolicy); got != priorNotNeeded {
+		t.Fatalf("an untouched policy gave gate.prior_policy %q", got)
+	}
+
+	loosened := policyConfig(priorOn)
+	writeRepoFile(t, root, "glassops.yaml", loosened)
+	commitAll(t, root, "remove the blackout")
+	h = gate(t, loosened, exitcode.Fail)
+	d := readFacts(t, h)
+	if got, _ := d.String(factPriorPolicy); got != priorEvaluated {
+		t.Fatalf("gate.prior_policy = %q", got)
+	}
+	if got, _ := d.String(factPriorCommit); got != base {
+		t.Fatalf("gate.prior_policy_commit = %q, want %q", got, base)
+	}
+	p := readPermit(t, h)
+	if c, ok := findCheck(p.Checks, "prior.blackout"); !ok || c.Outcome != policy.Fail {
+		t.Fatalf("checks %+v", p.Checks)
+	}
+	if c, ok := findCheck(p.Checks, "blackout"); !ok || c.Outcome.Denies() {
+		t.Fatalf("the current blackout rule denied: %+v", c)
+	}
+	if c, ok := findCheck(p.Checks, priorCheck); !ok || strings.Contains(c.Detail, "not an ancestor") {
+		t.Fatalf("policy.prior = %+v", c)
+	}
+}

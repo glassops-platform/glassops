@@ -148,6 +148,8 @@ type gateRun struct {
 	validate *run.Result
 	// notes are checks gate adds that never deny, such as policy.history.
 	notes []policy.Result
+	// priorView is the prior policy view when the policy at the deployed tag is evaluated.
+	priorView *config.Config
 }
 
 func (r *gateRun) evidenceFail(name, detail string) {
@@ -278,13 +280,19 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	// refuses a tier ephemeral target that is not a scratch org, and the kind is checked here
 	// too, so the PERMIT is issued only when the guard really ran and passed.
 	ephemeral := connected && tgt.Tier == guard.TierEphemeral && tgt.Kind == string(providers.KindScratch)
-	gr.ciFacts(ctx, cictx, !ephemeral)
+	// The policy facts and the prior policy come before the ci facts, because the label
+	// evidence covers the labels of both policies. policyFacts reads no ci fact.
+	var prior *priorState
 	if !ephemeral {
-		gr.policyFacts(policyInput{
+		hist := gr.policyFacts(policyInput{
 			dir: g.dir, target: o.target, commit: cictx.SHA, ci: c,
 			configRel: configRelPath(g.dir, loaded.Path),
 		})
+		prior = gr.preparePrior(policyInput{dir: g.dir, configRel: configRelPath(g.dir, loaded.Path)}, hist)
+		defer prior.cleanup()
+		prior.record(res)
 	}
+	gr.ciFacts(ctx, cictx, !ephemeral)
 
 	factsPath := filepath.Join(g.dir, ".glassops", "facts.json")
 	if err := facts.Write(factsPath, gr.doc); err != nil {
@@ -300,6 +308,9 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		// The blackout rule does not run for an ephemeral target, so it does not shorten its PERMIT.
 		if start, ok := policy.BlackoutStart(cfg, tgt.Tier, now); ok && start.Before(expires) {
 			expires, capped, blackoutCapped = start.UTC(), false, true
+		}
+		if prior != nil && prior.mode == priorEvaluated {
+			expires, capped, blackoutCapped = priorExpiry(prior.view, tgt.Tier, now, expires, capped, blackoutCapped)
 		}
 	}
 	var policyErr error
@@ -329,6 +340,12 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		checks = append(checks, vp)
 		if vp.Outcome.Denies() {
 			allow = false
+		}
+		if prior != nil && prior.mode == priorEvaluated {
+			pallow, pchecks, perr := gr.evalPrior(ctx, prior, g.dir, cictx.SHA, t, cs, now)
+			allow = allow && pallow
+			checks = append(checks, pchecks...)
+			policyErr = errors.Join(policyErr, perr)
 		}
 	}
 	// The agent checks bind the plan's agent releases to the target. They run on every tier,
@@ -560,9 +577,15 @@ func (r *gateRun) resultFacts(g *globals, t providers.Target, cs providers.Chang
 // plan, says nothing about this deploy, so the rule is skipped. It reads the unsigned result
 // file only to deny, never to allow.
 func (r *gateRun) validatePassed(t providers.Target, cs providers.ChangeSet) policy.Result {
+	return r.validatePassedFor(r.cfg, t, cs)
+}
+
+// validatePassedFor is validatePassed with the tiers of cfg, which is the prior view when the
+// policy at the deployed tag is evaluated.
+func (r *gateRun) validatePassedFor(cfg *config.Config, t providers.Target, cs providers.ChangeSet) policy.Result {
 	const rule = "validate_passed"
 	skip := func(why string) policy.Result { return policy.Result{Rule: rule, Outcome: policy.Skipped, Detail: why} }
-	if !slices.Contains(r.cfg.Policy.Rules.ValidatePassedTiers(), t.Tier) {
+	if !slices.Contains(cfg.Policy.Rules.ValidatePassedTiers(), t.Tier) {
 		return skip(fmt.Sprintf("policy.rules.validate_passed does not cover tier %s", t.Tier))
 	}
 	rr := r.validate

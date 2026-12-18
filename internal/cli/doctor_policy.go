@@ -37,10 +37,10 @@ func (app *App) doctorPolicyChecks(res *run.Result, c ci.CI, cfg *config.Config,
 		}
 	}
 	app.doctorPolicyPaths(res, cfg, dir)
-	if event == "push" && len(cfg.Policy.ProtectedPaths) > 0 {
+	if event == "push" && (len(cfg.Policy.ProtectedPaths) > 0 || cfg.Policy.PriorPolicy) {
 		out, err := app.Run(dir, "git", "rev-parse", "--is-shallow-repository")
 		if err == nil && strings.TrimSpace(string(out)) == "true" {
-			res.AddCheck("policy.history", run.StatusPass, "warning: this is a shallow clone and policy.protected_paths is set, so a deploy gate here cannot read the history and denies with evidence.policy. Fetch full history, with actions/checkout fetch-depth: 0 and fetch-tags: true")
+			res.AddCheck("policy.history", run.StatusPass, "warning: this is a shallow clone and policy.protected_paths or policy.prior_policy is set, so a deploy gate here cannot read the history and denies with evidence.policy. Fetch full history, with actions/checkout fetch-depth: 0 and fetch-tags: true")
 		}
 	}
 }
