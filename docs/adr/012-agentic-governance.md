@@ -302,7 +302,7 @@ GlassOps has no emergency or break-glass deploy, and this addendum does not add 
 
 #### A6. Protected paths, policy review and the policy at the deployed tag
 
-`policy.protected_paths` is a list of git path patterns that `change.policy_touched` covers, in addition to `glassops.yaml`, the configured Rego files, `.github/workflows/` and every check script's `files` (A1). A project lists its benchmark data and any other file a budget depends on. It should list the same paths in CODEOWNERS, so the required review in section 1 covers them too. The default list is empty.
+`policy.protected_paths` is a list of git path patterns that `change.policy_touched` covers, in addition to `glassops.yaml`, the configured Rego files, `.github/workflows/`, the CODEOWNERS file wherever GitHub reads it (`CODEOWNERS`, `.github/CODEOWNERS` or `docs/CODEOWNERS`) and every check script's `files` (A1). CODEOWNERS is always covered, because a change that edits it can remove the review section 1 relies on. A project lists its benchmark data and any other file a budget depends on. It should list the same paths in CODEOWNERS, so the required review in section 1 covers them too. The default list is empty.
 
 A new rule, `policy.rules.policy_review`, with `tiers` and an `approval` that has the same fields as `agent_review`:
 
@@ -312,7 +312,7 @@ A new rule, `policy.rules.policy_review`, with `tiers` and an `approval` that ha
 
 Section 1 asks for this review through CODEOWNERS, which GlassOps cannot see. This rule records it in the PERMIT.
 
-This addendum also answers the open question above about the policy at the deployed tag. When `change.policy_touched` is `true` and the target has a deployed tag, `gate` evaluates the rules of the config and Rego files at that tag, as well as those of the change, and denies when either denies. Only the `policy` block of `glassops.yaml` and the configured Rego files are read at the tag. Targets, tools and every other setting come from the change. When the target has no deployed tag there is no earlier policy, and the fact `gate.prior_policy` is `none`.
+This addendum also answers the open question above about the policy at the deployed tag. When `change.policy_touched` is `true` and the target has a deployed tag, `gate` evaluates the rules of the config and Rego files at that tag, as well as those of the change, and denies when either denies. At the tag, `gate` reads the `policy` block of `glassops.yaml`, the two settings outside it that rules read (`analyze.max_severity`, the default for `analyzer_max_severity`, and `test.coverage.org_min`, which `coverage_min` uses), and the configured Rego files. Targets, tools and every other setting come from the change. When the target has no deployed tag there is no earlier policy, and the fact `gate.prior_policy` is `none`.
 
 The two parts work together. The evaluation at the tag means a change can tighten the policy that judges it but cannot loosen it in the same deploy. It does not stop loosening across deploys: a change that only loosens the policy passes the old policy, because it holds nothing the old policy denies, and the next deploy runs under the looser policy. `policy_review` puts an independent human on that first deploy.
 
