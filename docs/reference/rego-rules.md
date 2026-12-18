@@ -76,7 +76,7 @@ deny contains {"rule": "policy_unknown", "detail": "gate could not tell whether 
 }
 ```
 
-The `policy-reviewed` label is only an example. Use whatever your project accepts as a review. A label is weak evidence, so pair it with CODEOWNERS and branch protection, see [The credential contract](../guides/deploy-with-github.md#the-credential-contract).
+The `policy-reviewed` label is only an example. Use whatever your project accepts as a review. `ci.labels` holds every label on the pull request, including one added before its final commit. `ci.labels_after_head` holds only labels added after it, but only for the labels the built-in label rules count. A label is weak evidence, so pair it with CODEOWNERS and branch protection, see [The credential contract](../guides/deploy-with-github.md#the-credential-contract).
 
 ---
 
