@@ -115,17 +115,11 @@ func (r *gateRun) policyFacts(in policyInput) (hist policyHistory) {
 					Detail: fmt.Sprintf("warning: could not ask the remote for the deployed tag of %s: %v", in.target, err)})
 			case has:
 				tag, _ := gitref.DeployedTag(in.target)
-				err := fmt.Errorf("the remote has the tag %s and this checkout does not. Fetch tags, with actions/checkout fetch-tags: true", tag)
-				if needed {
-					cannot(err)
-				} else {
-					msg := "warning: " + err.Error() + ", so gate read this as a first deploy"
-					in.ci.Annotate(ci.Warning, "gate: "+msg)
-					r.notes = append(r.notes, policy.Result{Rule: historyCheck, Outcome: policy.Skipped, Detail: msg})
-				}
-				if needed {
-					return
-				}
+				// This is always a broken checkout, whatever the config needs: plan would plan
+				// the whole source, and a change that turns policy.prior_policy off would
+				// escape the policy at the tag. So it denies even when nothing needs the history.
+				r.evidenceFail("policy", fmt.Sprintf("the remote has the tag %s and this checkout does not, so gate cannot read the deployed state and denies. Fetch tags, with actions/checkout fetch-depth: 0 and fetch-tags: true", tag))
+				return hist
 			}
 		}
 		// With no tag there is no earlier policy and nobody has reviewed this one against

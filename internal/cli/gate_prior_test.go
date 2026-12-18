@@ -589,3 +589,56 @@ func TestTagTurnsPriorOn(t *testing.T) {
 		}
 	}
 }
+
+func TestGatePriorMovedConfig(t *testing.T) {
+	const moved = "ci/other.yaml"
+	movedKey := "ls-tree --full-tree --name-only " + policyTagSHA + " -- " + moved
+	run := func(t *testing.T, cur string, answers map[string]string) (*harness, int) {
+		t.Helper()
+		installGateFakes(t, blackoutRules...)
+		h, _ := gateHarness(t, gateConfig)
+		h.write(t, moved, cur)
+		base := map[string]string{
+			"rev-parse --show-prefix": "", policyRemoteKey: "",
+			policyTagKey: policyTagSHA + "\n", policyDiffKey: nul(moved, "glassops.yaml"),
+			movedKey: "", ancestry: "",
+		}
+		for k, v := range answers {
+			base[k] = v
+		}
+		s := &gitStub{answers: base}
+		s.install(h)
+		return h, h.gate("--target", "qa", "--config", filepath.Join(h.dir, "ci", "other.yaml"))
+	}
+
+	t.Run("judged by glassops.yaml at the tag", func(t *testing.T) {
+		// The change moves the config and turns prior_policy off. The tag's glassops.yaml has it
+		// on with a blackout, so the move does not escape it.
+		h, code := run(t, gateConfig, map[string]string{tagCfgKey: "glassops.yaml\n", tagShowKey: policyConfig(priorOn + blackoutQA)})
+		if code != exitcode.Fail {
+			t.Fatalf("exit %d, want 1. output:\n%s", code, h.out)
+		}
+		if got := priorFact(t, h); got != priorEvaluated {
+			t.Fatalf("gate.prior_policy = %q", got)
+		}
+		if _, ok := findCheck(readPermit(t, h).Checks, "prior.blackout"); !ok {
+			t.Fatalf("no prior.blackout: %+v", readPermit(t, h).Checks)
+		}
+	})
+
+	t.Run("no config at the tag denies", func(t *testing.T) {
+		// D17-39: neither the new path nor glassops.yaml exists at the tag, so gate cannot tell
+		// which policy the last deploy ran under, whatever the key says.
+		h, code := run(t, gateConfig, map[string]string{tagCfgKey: ""})
+		if code != exitcode.Error {
+			t.Fatalf("exit %d, want 2. output:\n%s", code, h.out)
+		}
+		if got := priorFact(t, h); got != priorUnavailable {
+			t.Fatalf("gate.prior_policy = %q", got)
+		}
+		p := readPermit(t, h)
+		if c, ok := findCheck(p.Checks, "evidence.policy.prior"); p.Allow || !ok || !strings.Contains(c.Detail, "holds neither it nor glassops.yaml") {
+			t.Fatalf("allow %v, evidence.policy.prior %+v", p.Allow, c)
+		}
+	})
+}

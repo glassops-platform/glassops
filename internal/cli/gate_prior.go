@@ -122,7 +122,9 @@ func (r *gateRun) preparePrior(in policyInput, hist policyHistory) *priorState {
 	// the config file is among the changed files, so it is read only then or when the current
 	// config turns prior_policy on. A tag config that does not parse and may turn it on counts
 	// as on, so it is read again below and denies.
-	tagOn := hist.configChanged && (hist.tagUnparsed || (hist.tagRead && hist.tag != nil && hist.tag.Policy.PriorPolicy))
+	// A config file that the tag does not hold, at its path or as glassops.yaml, was moved, so
+	// gate cannot tell which policy the tag was deployed with. That counts as on and denies below.
+	tagOn := hist.configChanged && (hist.tagUnparsed || (hist.tagRead && (hist.tag == nil || hist.tag.Policy.PriorPolicy)))
 	if !cur && !tagOn {
 		return st
 	}
@@ -153,6 +155,11 @@ func (r *gateRun) preparePrior(in policyInput, hist policyHistory) *priorState {
 		if err != nil {
 			return fail("the config at the deployed tag %s does not parse, so its policy cannot judge this deploy: %v", short(hist.base), err)
 		}
+	} else if hist.configChanged {
+		// The change adds the config file at a path the tag does not have, and the tag has no
+		// glassops.yaml either, so the config the tag was deployed with is somewhere gate
+		// cannot see.
+		return fail("the change adds the config file %s, and the deployed tag %s holds neither it nor %s, so gate cannot tell which policy the last deploy ran under. Keep the config file at its path, or have an admin move the tag", path.Join(hist.prefix, in.configRel), short(hist.base), path.Join(hist.prefix, config.FileName))
 	} else {
 		// A missing file means the defaults, as config.Load treats a missing file.
 		tag = config.Default(r.cfg.Provider)

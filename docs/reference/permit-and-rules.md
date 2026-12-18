@@ -72,8 +72,8 @@ Missing evidence is never a pass.
 
 - A rule that needs a fact that is not there fails, or says so in its detail.
 - A tool or infrastructure problem while gathering evidence adds a failing `evidence.<name>` check. The PERMIT denies, is still signed and written, and `gate` exits 2 instead of 1. Examples: the guard refusing the target, a GitHub API call that fails, a result file that exists but cannot be read, a missing commit or plan hash, and plan files that no longer match the plan hash.
-- `evidence.policy` is added when `gate` cannot read the git history that `policy.protected_paths` or `policy.prior_policy` needs: a shallow clone, a missing tag commit, a git error, a config at the deployed tag that does not parse when `policy.prior_policy` does not apply, or, on GitHub, a remote that has the deployed tag when the checkout does not. It is added only when `policy.protected_paths` is set or `policy.prior_policy` is `true`. Without either, `gate` adds a `policy.history` check with status `skipped`, and the deploy is not denied for that. In both cases the `change.policy_*` facts are not set. See [`glassops gate`](cli.md#glassops-gate).
-- `evidence.policy.prior` is added when `policy.prior_policy` applies and the policy at the deployed tag cannot be read or prepared. A config at the tag that does not parse gives this failure, not `evidence.policy`, when `policy.prior_policy` is `true` in the current config or in the config at the tag, or when that config is not readable YAML. See [Policy at the deployed tag](#policy-at-the-deployed-tag).
+- `evidence.policy` is added when `gate` cannot read the git history that `policy.protected_paths` or `policy.prior_policy` needs: a shallow clone, a missing tag commit, a git error, a config at the deployed tag that does not parse when `policy.prior_policy` does not apply, or, on GitHub, a remote that has the deployed tag when the checkout does not. It is added only when `policy.protected_paths` is set or `policy.prior_policy` is `true`, except that on GitHub a remote that has the deployed tag when the checkout does not always adds it. Without either, `gate` adds a `policy.history` check with status `skipped`, and the deploy is not denied for that. In both cases the `change.policy_*` facts are not set. See [`glassops gate`](cli.md#glassops-gate).
+- `evidence.policy.prior` is added when `policy.prior_policy` applies and the policy at the deployed tag cannot be read or prepared, and when the change moves the config file and the tag holds no config `gate` can find. A config at the tag that does not parse gives this failure, not `evidence.policy`, when `policy.prior_policy` is `true` in the current config or in the config at the tag, or when that config is not readable YAML. See [Policy at the deployed tag](#policy-at-the-deployed-tag).
 - A rule set with no rules is a defect, never a pass. So is a rule source that returns no results.
 - Optional [Rego rules](rego-rules.md) run after the built-in rules and can only add denials. If `opa` or a policy file cannot be used, the PERMIT denies and `gate` exits 2.
 - Only the outcomes `pass`, `skipped`, `waived_by_config` and `satisfied_by_approval` allow. Any other outcome denies, including a misspelled or empty one.
@@ -135,7 +135,7 @@ Only for a deploy PERMIT on a target that is not ephemeral, when `change.policy_
 
 `gate` reads the SHA the tag points at once, and reads only these files at that SHA:
 
-- the config file, at the same repository path. When the change moved the config file to another path, `gate` reads `glassops.yaml` in the project dir at the tag instead. A config file missing at the tag means defaults.
+- the config file, at the same repository path. When the change moved the config file to another path, `gate` reads `glassops.yaml` in the project dir at the tag instead. When the tag holds neither, `gate` cannot tell which policy the last deploy ran under, and denies with `evidence.policy.prior` whatever `policy.prior_policy` says. Keep the config file at its path, or have an admin move the tag.
 - every `policy.rego.files` entry named by the config at the tag. They are written to a fresh temporary directory with the same layout and evaluated there.
 
 Nothing else is read from the tag.
@@ -156,7 +156,9 @@ The prior policy runs every built-in rule and every Rego file over the same fact
 
 | Case | Result |
 |---|---|
-| History needed and unreadable: a shallow clone, a missing tag commit, a git error, or a remote that has the tag when the checkout does not | `evidence.policy`, deny, exit 2. `gate.prior_policy` is `unavailable` when `policy.prior_policy` is on in the current config |
+| History needed and unreadable: a shallow clone, a missing tag commit or a git error | `evidence.policy`, deny, exit 2. `gate.prior_policy` is `unavailable` when `policy.prior_policy` is on in the current config |
+| On GitHub, the remote has the deployed tag and the checkout does not | `evidence.policy`, deny, exit 2, whatever the config sets |
+| The change moves the config file, and the tag holds neither the new path nor `glassops.yaml` | `evidence.policy.prior`, deny, exit 2, whatever `policy.prior_policy` says |
 | History not needed (neither `policy.protected_paths` nor `policy.prior_policy`) and unreadable | The `policy.history` check with status `skipped`, as before |
 | A Rego path at the tag that is absolute or leaves the project dir, a Rego file missing at the tag, two Rego files that differ only in case, or a config at the tag that does not parse while `policy.prior_policy` is `true` in either config or the config is not readable YAML | `evidence.policy.prior`, deny, exit 2, `gate.prior_policy` is `unavailable` |
 | A config at the tag that does not parse, with `policy.prior_policy` off in the current config and not set in that config | `evidence.policy` with `policy.protected_paths` set, otherwise the `policy.history` check with status `skipped`. `gate.prior_policy` is `off` |

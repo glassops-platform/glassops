@@ -225,14 +225,18 @@ func TestGatePolicyNoTagRemoteHasTheTag(t *testing.T) {
 			t.Fatal("a fact was set although the history could not be trusted")
 		}
 	})
-	t.Run("not needed warns", func(t *testing.T) {
+	t.Run("not needed denies too", func(t *testing.T) {
+		// A tag the remote has and the checkout lacks is always a broken checkout (D17-40).
 		h, _, code := policyGate(t, gateConfig, false, "", extra)
-		if code != exitcode.OK {
-			t.Fatalf("exit %d, output:\n%s", code, h.out)
+		if code != exitcode.Error {
+			t.Fatalf("exit %d, want 2. output:\n%s", code, h.out)
 		}
-		c, ok := findCheck(readPermit(t, h).Checks, historyCheck)
-		if !ok || c.Outcome != policy.Skipped || !strings.HasPrefix(c.Detail, "warning: ") {
-			t.Fatalf("policy.history = %+v (found %v)", c, ok)
+		p := readPermit(t, h)
+		if c, ok := findCheck(p.Checks, "evidence.policy"); p.Allow || !ok || !strings.Contains(c.Detail, "glassops/deployed/qa") {
+			t.Fatalf("allow %v, evidence.policy %+v", p.Allow, c)
+		}
+		if _, ok := findCheck(p.Checks, historyCheck); ok {
+			t.Fatal("a policy.history note was added as well")
 		}
 	})
 }
