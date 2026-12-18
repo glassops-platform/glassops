@@ -344,7 +344,7 @@ Configured as `policy.rules.destructive_needs_label` with a `label` and optional
 - `skipped` when it is not set, or the target's tier is not covered.
 - `fail` when the tier is unknown, or the facts do not say how many destructive changes the plan has.
 - `pass` when the plan has no destructive changes.
-- With destructive changes: `fail` when no pull request was found, or the pull request lacks the label. `pass` when it has the label.
+- With destructive changes: `fail` when no pull request was found, the pull request lacks the label, or the label was not added after the pull request's final head (see [Labels count only after the last push](#labels-count-only-after-the-last-push)). `pass` when it has the label and it was added after the final head.
 
 This rule has unit tests but has not yet run against a real repository.
 
@@ -363,11 +363,24 @@ Two kinds of approval can satisfy the rule:
 | Mechanism | Configured as | Counts when |
 |---|---|---|
 | `environment` | `approval.environment` | The run has an approved review for that environment |
-| `label` | `approval.label` and `approval.approvers` | The pull request has the label, and the person who added it is one of the approvers |
+| `label` | `approval.label` and `approval.approvers` | The pull request has the label, the person who last added it is one of the approvers, and they added it after the pull request's final head (see below) |
 
 A label approver may be the pull request author. The explicit approval by a listed approver is the control.
 
+In `ci.approvals`, a label approval has the `state` `approved` when its label was added after the final head, `stale` when it was added for an earlier head, and `unverified` when GitHub's answers do not show both times or could not be read. `at` is when the label was added. Only `approved` satisfies the rule, and a `fail` names the times.
+
 Label approval has unit tests but has not yet run against a real repository. Environment approval has run on a real project.
+
+### Labels count only after the last push
+
+A label stands for a person who read the change. A push after the label makes a change they never saw. So `separation_of_duties` and `destructive_needs_label` count a label only when it was last added after GitHub first saw the pull request's final head. That time is when GitHub first created a `pull_request` workflow run of this repository for the head. GitHub sets it, so the commit's author cannot change it, and a commit's own dates are never used. This is the same check the [read PERMIT](#read-permit) makes for a fork's label.
+
+- A label added before the last push does not count. Add it again after the push.
+- A head with no `pull_request` workflow run in this repository cannot be shown to come before the label, so the label does not count. Run at least one workflow on `pull_request`.
+- A label added when the pull request is opened can come a few seconds before GitHub creates the first run, and then it does not count either. Add the label after the first checks start.
+- A read that fails, for example without `actions: read`, is an `evidence.ci.*` failure, so `gate` denies.
+
+`gate` records the labels that a rule counts and that were added after the final head in the fact `ci.labels_after_head`. It checks only the labels configured for these two rules.
 
 The PERMIT's `separation_of_duties` block records the result. Its `mode` is `enforced`, `waived_by_config`, `satisfied_by_approval` or `not_applicable` (the rule is off, or the PERMIT is an ephemeral automatic one), or `reviewed_config` for an [operations PERMIT](#operations-permit) of `schedule_ok` operations. It also holds the author, the deployer and, for an approval, the mechanism and approver. A `reviewed_config` block can also name an approver, a person who approved the run although nothing required it.
 
@@ -430,7 +443,9 @@ Some rules need facts that only GitHub knows. When the CI is GitHub and a token 
 | `GET /repos/{repo}/pulls/{number}` on a `pull_request` run | Pull request author and labels | `pull-requests: read` |
 | `GET /repos/{repo}/commits/{sha}/pulls` on a push | The merged pull request for the commit, its author and labels | `pull-requests: read` |
 | `GET /repos/{repo}/actions/runs/{run_id}/approvals` | Environment approvals for this run | `actions: read` |
-| `GET /repos/{repo}/issues/{number}/events` | Who added the approval label, only when `approval.label` is configured and the pull request has it | `issues: read` |
+| `GET /repos/{repo}/issues/{number}/events` | Who last added a label that `separation_of_duties` or `destructive_needs_label` counts, and when, only when the pull request has that label | `issues: read` |
+| `GET /repos/{repo}/pulls/{number}` when the pull request has such a label | The pull request's final head | `pull-requests: read` |
+| `GET /repos/{repo}/actions/runs?event=pull_request&head_sha={sha}` when the pull request has such a label | When GitHub first saw the final head | `actions: read` |
 
 On a push, the actor is `GITHUB_ACTOR`, the person who pushed or merged. A push that was not merged from a pull request has no author, and a rule that needs one fails. A call that fails adds an `evidence.ci.*` failure, so `gate` denies and exits 2.
 

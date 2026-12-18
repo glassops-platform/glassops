@@ -205,6 +205,17 @@ func (a *GitHubAPI) LabelAddedAt(ctx context.Context, repo string, number int, l
 	return e.CreatedAt, true, nil
 }
 
+// LabelAddedBy returns who last added label to issue or pull request number and when, from one
+// read of the issue events, and false when the events do not show it as added (never added, or
+// removed since). Reading the events needs the issues: read permission.
+func (a *GitHubAPI) LabelAddedBy(ctx context.Context, repo string, number int, label string) (login string, at time.Time, found bool, err error) {
+	e, err := a.lastLabelEvent(ctx, repo, number, label)
+	if err != nil || e.ID == 0 {
+		return "", time.Time{}, false, err
+	}
+	return e.Actor.Login, e.CreatedAt, true, nil
+}
+
 // lastLabelEvent returns the most recent "labeled" event for label that no later "unlabeled"
 // event undid, or the zero event.
 func (a *GitHubAPI) lastLabelEvent(ctx context.Context, repo string, number int, label string) (apiEvent, error) {

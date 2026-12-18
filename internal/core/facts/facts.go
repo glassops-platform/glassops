@@ -39,6 +39,10 @@ const (
 	CIApprovals = "ci.approvals" // []Approval
 )
 
+// CILabelsAfterHead lists the labels a label rule counts that were last added after GitHub first
+// saw the pull request's final head. Labels that no rule counts are not checked.
+const CILabelsAfterHead = "ci.labels_after_head" // []string
+
 // Approval is one piece of approval evidence the CI reported.
 type Approval struct {
 	Mechanism   string    `json:"mechanism"` // "environment" or "label"

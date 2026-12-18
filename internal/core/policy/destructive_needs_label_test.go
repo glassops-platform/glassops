@@ -26,7 +26,13 @@ func TestDestructiveNeedsLabel(t *testing.T) {
 		{"no destructive changes", destructiveCfg("prod"), map[string]any{"target.tier": "prod", "change.destructive_count": 0}, Pass, "no destructive"},
 		{"destructive with label", destructiveCfg("prod"), map[string]any{
 			"target.tier": "prod", "change.destructive_count": 2, "ci.pr_number": "17",
-			"ci.labels": []string{"bug", "destructive-ok"}}, Pass, "has the"},
+			"ci.labels": []string{"bug", "destructive-ok"}, "ci.labels_after_head": []string{"destructive-ok"}}, Pass, "has the"},
+		{"destructive, label added before the last push", destructiveCfg("prod"), map[string]any{
+			"target.tier": "prod", "change.destructive_count": 2, "ci.pr_number": "17",
+			"ci.labels": []string{"bug", "destructive-ok"}, "ci.labels_after_head": []string{}}, Fail, "Add the label again"},
+		{"destructive, label timing unknown", destructiveCfg("prod"), map[string]any{
+			"target.tier": "prod", "change.destructive_count": 2, "ci.pr_number": "17",
+			"ci.labels": []string{"destructive-ok"}}, Fail, "not shown to be added after"},
 		{"destructive without label", destructiveCfg("prod"), map[string]any{
 			"target.tier": "prod", "change.destructive_count": 2, "ci.pr_number": "17",
 			"ci.labels": []string{"bug"}}, Fail, "lacks"},
@@ -38,7 +44,7 @@ func TestDestructiveNeedsLabel(t *testing.T) {
 			"target.tier": "prod", "change.destructive_count": 2, "ci.pr_number": ""}, Fail, "no pull request"},
 		{"numeric PR number", destructiveCfg("prod"), map[string]any{
 			"target.tier": "prod", "change.destructive_count": 2, "ci.pr_number": 17,
-			"ci.labels": []any{"destructive-ok"}}, Pass, "has the"},
+			"ci.labels": []any{"destructive-ok"}, "ci.labels_after_head": []any{"destructive-ok"}}, Pass, "has the"},
 		{"zero PR number is no PR", destructiveCfg("prod"), map[string]any{
 			"target.tier": "prod", "change.destructive_count": 2, "ci.pr_number": 0}, Fail, "no pull request"},
 		{"empty tiers means every tier", destructiveCfg(), map[string]any{
