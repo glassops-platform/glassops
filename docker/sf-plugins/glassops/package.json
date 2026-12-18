@@ -1,0 +1,23 @@
+{
+  "name": "@salesforce/cli",
+  "dependencies": {
+    "@salesforce/plugin-community": "^4.0.13",
+    "sfdx-git-delta": "^6.45.1"
+  },
+  "oclif": {
+    "plugins": [
+      {
+        "name": "sfdx-git-delta",
+        "tag": "6.45.1",
+        "type": "user"
+      },
+      {
+        "name": "@salesforce/plugin-community",
+        "tag": "4.0.13",
+        "type": "user"
+      }
+    ],
+    "schema": 1
+  },
+  "private": true
+}

@@ -37,14 +37,27 @@ ARG SF_COMMUNITY_VERSION=4.0.13
 # Salesforce released it.
 ARG SF_INSTALL_NPM_VERSION=11.12.1
 RUN --mount=type=bind,source=scripts/docker/check-sf-lockfile.js,target=/tmp/check-sf-lockfile.js \
+    --mount=type=bind,source=docker/sf-plugins/glassops,target=/tmp/sf-plugins \
     npx --yes npm@${SF_INSTALL_NPM_VERSION} install -g --prefix /usr/local @salesforce/cli@${SF_CLI_VERSION} \
     && node /tmp/check-sf-lockfile.js /usr/local/lib/node_modules/@salesforce/cli \
+    && mkdir -p "$SF_DATA_DIR" \
+    && cp /tmp/sf-plugins/package.json /tmp/sf-plugins/package-lock.json "$SF_DATA_DIR"/ \
     && echo y | sf plugins install sfdx-git-delta@${SGD_VERSION} \
     && sf plugins install @salesforce/plugin-community@${SF_COMMUNITY_VERSION} \
     && sf community publish --help > /dev/null \
     && sf plugins --json > /dev/null \
+    && node /tmp/check-sf-lockfile.js "$SF_DATA_DIR" /tmp/sf-plugins/package-lock.json \
     && npm cache clean --force \
     && rm -rf /root/.npm
+
+# The plugins resolve their own dependencies when sf installs them, so a rebuild could drift.
+# docker/sf-plugins/glassops/ holds the package.json and package-lock.json that install produced.
+# They are copied into SF_DATA_DIR first, where npm honors the lockfile, and check-sf-lockfile.js
+# fails the build if any installed package differs from the committed lockfile. That also
+# fails a build whose plugin version no longer matches the lockfile. To refresh the lockfile
+# after a plugin version bump, bump its ARG, then build once with the cp and check lines
+# above removed, copy package.json and package-lock.json out of /usr/local/share/sf in that
+# image into docker/sf-plugins/glassops/, restore the lines and build again.
 
 # cosign signs and verifies PERMITs keyless (policy.permit.signing: sigstore), and opa runs
 # opt-in Rego rules (policy.rego). Both are separate Apache-2.0 programs, copied from their
