@@ -92,6 +92,47 @@ The `policy-reviewed` label is only an example. Use whatever your project accept
 
 ---
 
+### The permit kind
+
+Every PERMIT carries `permit.kind` in the facts. It is `deploy`, `operations`, `read` or `policy`. A rule written for deploys should say so, because a [policy PERMIT](permit-and-rules.md#policy-permit) is judged by the same Rego files. This rule denies the tag move outright:
+
+```rego
+package glassops
+
+import rego.v1
+
+deny contains {"rule": "no_policy_move", "detail": "policy-only changes do not move the tag here"} if {
+	input.facts["permit.kind"] == "policy"
+}
+```
+
+The other facts of a policy PERMIT are `gate.kind` (`policy`), `plan.policy_only` and `gate.prior_policy`. A policy PERMIT has no plan, so rules that read `salesforce.*` facts or `change.destructive_count` see nothing.
+
+### The test level facts
+
+| Fact | Meaning |
+|---|---|
+| `permit.test_level` | The test level bound into the PERMIT, such as `RunLocalTests` |
+| `permit.test_level_source` | `default` when the first level of the tier's list was used, `argument` when `--test-level` or `GLASSOPS_TEST_LEVEL` picked it |
+
+GlassOps has no built-in rule on the level. This rule denies `RunRelevantTests` on tier `prod` unless the pull request has the label `relevant-tests-ok`:
+
+```rego
+package glassops
+
+import rego.v1
+
+deny contains {"rule": "relevant_tests_need_label", "detail": "RunRelevantTests on prod needs the relevant-tests-ok label"} if {
+	input.facts["target.tier"] == "prod"
+	input.facts["permit.test_level"] == "RunRelevantTests"
+	not "relevant-tests-ok" in input.facts["ci.labels"]
+}
+```
+
+`ci.labels` holds every label, including one added before the final commit, see the note on labels above. A label is weak evidence, so pair it with an environment approval.
+
+---
+
 ## Write a rule
 
 Declare `package glassops` and add entries to the `deny` set. Each entry is an object with a `rule` name and a `detail` text.
