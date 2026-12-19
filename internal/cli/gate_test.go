@@ -787,7 +787,7 @@ func TestGateBindsValidationOnlyForTheSamePlan(t *testing.T) {
 		r.Facts["salesforce.deploy_id"] = "0Af000000000001AAA"
 		r.Facts["salesforce.check_only"] = checkOnly
 		r.Facts["salesforce.coverage.Foo.percent"] = 91
-		r.Facts["validate.test_level"] = "RunSpecifiedTests"
+		r.Facts["validate.test_level"] = "RunLocalTests"
 		if plan != "" {
 			r.Facts["validate.plan_sha256"] = plan
 		}
@@ -799,7 +799,7 @@ func TestGateBindsValidationOnlyForTheSamePlan(t *testing.T) {
 		want   *permit.Validation
 		reason string
 	}{
-		{"passed for this target and plan", validate("prod", run.StatusPass, true, same), &permit.Validation{DeployID: "0Af000000000001AAA", TestLevel: "RunSpecifiedTests", Passed: true}, "0Af000000000001AAA"},
+		{"passed for this target and plan", validate("prod", run.StatusPass, true, same), &permit.Validation{DeployID: "0Af000000000001AAA", TestLevel: "RunLocalTests", Passed: true}, "0Af000000000001AAA"},
 		{"fallback or other target", validate("qa", run.StatusPass, true, same), nil, `for target "qa"`},
 		{"failed", validate("prod", run.StatusFail, true, same), nil, "is fail"},
 		{"not check-only", validate("prod", run.StatusPass, false, same), nil, "not a check-only"},
@@ -807,8 +807,8 @@ func TestGateBindsValidationOnlyForTheSamePlan(t *testing.T) {
 		{"different plan", validate("prod", run.StatusPass, true, "0000"), nil, "different plan"},
 		{"no validate result", nil, nil, "no validate result"},
 		{"ran no tests", withTests(validate("prod", run.StatusPass, true, same), 0), nil, "ran no tests"},
-		{"ran one test", withTests(validate("prod", run.StatusPass, true, same), 1), &permit.Validation{DeployID: "0Af000000000001AAA", TestLevel: "RunSpecifiedTests", Passed: true}, "0Af000000000001AAA"},
-		{"test count not a number", withTests(validate("prod", run.StatusPass, true, same), "0"), &permit.Validation{DeployID: "0Af000000000001AAA", TestLevel: "RunSpecifiedTests", Passed: true}, "0Af000000000001AAA"},
+		{"ran one test", withTests(validate("prod", run.StatusPass, true, same), 1), &permit.Validation{DeployID: "0Af000000000001AAA", TestLevel: "RunLocalTests", Passed: true}, "0Af000000000001AAA"},
+		{"test count not a number", withTests(validate("prod", run.StatusPass, true, same), "0"), &permit.Validation{DeployID: "0Af000000000001AAA", TestLevel: "RunLocalTests", Passed: true}, "0Af000000000001AAA"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

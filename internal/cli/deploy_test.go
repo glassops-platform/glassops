@@ -99,6 +99,7 @@ func useDeployPermitFakes(t *testing.T) {
 		return p, json.Unmarshal(data, &p)
 	}
 	permitFuncs.verify = deployFakeVerify
+	permitFuncs.verifyPolicy = deployFakeVerify
 	permitFuncs.signer = func(key []byte) permit.Signer { return deployFakeSigner{key: key} }
 	t.Cleanup(func() { permitFuncs = saved })
 }

@@ -35,7 +35,9 @@ func newTestCommand(app *App, g *globals) *cobra.Command {
 		Short: "Run tests on a target and check coverage",
 		Long: "test logs in to the target, runs the org Id and tier guard, and runs the tests at\n" +
 			"the configured test level with coverage. It exits 1 when a test fails, the run does\n" +
-			"not finish, or coverage is below test.coverage.",
+			"not finish, or coverage is below test.coverage. The level is the tier's first\n" +
+			"test.level, or the level --test-level picks from that tier's list. A level outside\n" +
+			"the list exits 2 before any login. --level names a level directly.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.test(cmd.Context(), g, o)
@@ -79,6 +81,16 @@ func (app *App) test(ctx context.Context, g *globals, o *testOptions) error {
 	}
 	res.Target = t.Name
 	res.Facts["target.source"] = targetSource(t)
+	// --level is the older, direct flag and takes any level. --test-level is checked against
+	// the tier's list, and before any login.
+	pick := levelPick{Level: o.level, Source: levelSourceArgument}
+	if o.level == "" {
+		pick, err = pickLevel(settingTestLevel, proj.cfg.Test.Level, t.Tier, app.chosenTestLevel(g))
+		if err != nil {
+			res.AddCheck("test_level", run.StatusError, err.Error())
+			return app.finish(res, c, g)
+		}
+	}
 	sess, _, err := app.connect(ctx, proj.provider, t)
 	if err != nil {
 		res.AddCheck("target", run.StatusError, err.Error())
@@ -86,10 +98,9 @@ func (app *App) test(ctx context.Context, g *globals, o *testOptions) error {
 	}
 	defer sess.Close()
 
-	level := o.level
-	if level == "" {
-		level = testLevelFor(proj.cfg.Test.Level, t.Tier)
-	}
+	level := pick.Level
+	res.Facts["test.level"] = level
+	res.Facts["test.level_source"] = pick.Source
 	out, err := tester.RunTests(ctx, sess, providers.TestRequest{
 		Dir: g.dir, TestLevel: level, Tests: o.tests, Wait: o.wait, ResumeID: o.resumeID,
 	})

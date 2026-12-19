@@ -35,7 +35,10 @@ func newValidateCommand(app *App, g *globals) *cobra.Command {
 			"for the same check-only run. A target that exists but cannot log in is never\n" +
 			"replaced, and validate exits 2.\n" +
 			"On a scratch target, a plan that deletes components first gets them deployed from\n" +
-			"the plan's base ref, as salesforce.ephemeral.seed says (minimal, full or off).",
+			"the plan's base ref, as salesforce.ephemeral.seed says (minimal, full or off).\n" +
+			"The test level is the target tier's first salesforce.test_level, or the level\n" +
+			"--test-level picks from that tier's list. A level outside the list exits 2 before\n" +
+			"any login. The result records validate.test_level and validate.test_level_source.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.validate(cmd.Context(), g, o)
@@ -83,7 +86,15 @@ func (app *App) validate(ctx context.Context, g *globals, o *validateOptions) er
 		return app.finish(res, c, g)
 	}
 
-	sess, used, info, fallbackUsed, err := app.validateConnect(ctx, proj, o)
+	// The chosen level is checked against the tier's list before any login, on the target
+	// validate really uses, which is the fallback target when the first is not configured.
+	var pick levelPick
+	chosen := app.chosenTestLevel(g)
+	sess, used, info, fallbackUsed, err := app.validateConnect(ctx, proj, o, func(t providers.Target) error {
+		var perr error
+		pick, perr = pickLevel(settingSalesforceLevel, proj.cfg.Salesforce.TestLevel, t.Tier, chosen)
+		return perr
+	})
 	if err != nil {
 		res.AddCheck("target", run.StatusError, err.Error())
 		return app.finish(res, c, g)
@@ -105,7 +116,7 @@ func (app *App) validate(ctx context.Context, g *globals, o *validateOptions) er
 		res.AddCheck(checkAgentsTarget, run.StatusError, err.Error())
 		return app.finish(res, c, g)
 	}
-	level := testLevelFor(proj.cfg.Salesforce.TestLevel, used.Tier)
+	level := pick.Level
 	out, err := proj.provider.Validate(ctx, sess, cs, providers.ValidateOptions{
 		Dir:        g.dir,
 		TestLevel:  level,
@@ -125,6 +136,7 @@ func (app *App) validate(ctx context.Context, g *globals, o *validateOptions) er
 	// is of this change set and not only of these plan files.
 	res.Facts["validate.change_set_sha256"] = permit.ChangeSetDigest(cs)
 	res.Facts["validate.test_level"] = level
+	res.Facts["validate.test_level_source"] = pick.Source
 	if out.Passed {
 		res.AddCheck("validate", run.StatusPass, "check-only validate passed")
 	}
@@ -141,7 +153,7 @@ func (app *App) validate(ctx context.Context, g *globals, o *validateOptions) er
 // to --fallback-target when one is set. That includes an environment target with no env.json.
 // A target that is configured but cannot log in does not fall back, so a broken scratch org is
 // never hidden behind the shared fallback. A guard mismatch or any other failure never does.
-func (app *App) validateConnect(ctx context.Context, proj *project, o *validateOptions) (providers.Session, providers.Target, providers.TargetInfo, bool, error) {
+func (app *App) validateConnect(ctx context.Context, proj *project, o *validateOptions, pre func(providers.Target) error) (providers.Session, providers.Target, providers.TargetInfo, bool, error) {
 	var none providers.TargetInfo
 	fallback := func(reason error) (providers.Session, providers.Target, providers.TargetInfo, bool, error) {
 		if o.fallbackTarget == "" {
@@ -150,6 +162,9 @@ func (app *App) validateConnect(ctx context.Context, proj *project, o *validateO
 		ft, err := app.target(proj.cfg, o.fallbackTarget)
 		if err != nil {
 			return nil, providers.Target{}, none, false, fmt.Errorf("fallback target: %w", err)
+		}
+		if err := pre(ft); err != nil {
+			return nil, ft, none, true, err
 		}
 		s, info, err := app.connect(ctx, proj.provider, ft)
 		if err != nil {
@@ -163,6 +178,9 @@ func (app *App) validateConnect(ctx context.Context, proj *project, o *validateO
 		return fallback(err)
 	}
 	if err != nil {
+		return nil, t, none, false, err
+	}
+	if err := pre(t); err != nil {
 		return nil, t, none, false, err
 	}
 	s, info, err := app.connect(ctx, proj.provider, t)
@@ -224,9 +242,6 @@ func (app *App) seed(ctx context.Context, res *run.Result, c ci.CI, proj *projec
 
 // testLevelFor picks the test level for a tier: the tier's own entry, else "default", else
 // empty, which leaves sf on its own default.
-func testLevelFor(levels map[string]string, tier string) string {
-	if l := levels[tier]; l != "" {
-		return l
-	}
-	return levels["default"]
+func testLevelFor(levels map[string]config.LevelList, tier string) string {
+	return config.LevelsFor(levels, tier).First()
 }

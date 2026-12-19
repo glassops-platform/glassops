@@ -100,6 +100,10 @@ func (app *App) runPipeline(ctx context.Context, g *globals, o *runOptions, name
 		return &exitcode.ExitError{Code: exitcode.Error, Err: fmt.Errorf("pipeline %s: %w", name, err)}
 	}
 	globalArgs := g.args()
+	if level := app.chosenTestLevel(g); level != "" {
+		// Every glassops step gets the level the run chose, so they all agree on it.
+		globalArgs = append(globalArgs, "--test-level="+level)
+	}
 
 	if o.dryRun {
 		fmt.Fprintf(app.Stdout, "pipeline %s, %d steps, each glassops step also gets: %s\n", name, len(steps), strings.Join(globalArgs, " "))
@@ -154,6 +158,10 @@ func (app *App) runPipeline(ctx context.Context, g *globals, o *runOptions, name
 			}
 			return cs.Empty, nil
 		},
+		PolicyOnly: func() bool {
+			cs, err := providers.ReadChangeSet(filepath.Join(g.dir, ".glassops", "plan.json"))
+			return err == nil && cs.Empty && cs.PolicyOnly
+		},
 		Before: func(s pipeline.Step) {
 			fmt.Fprintf(app.Stdout, "==> [%d/%d] %s\n", s.Index, total, stepLabel(s))
 		},
@@ -168,6 +176,7 @@ func (app *App) runPipeline(ctx context.Context, g *globals, o *runOptions, name
 	res.Facts["run.steps"] = out.Records
 	res.Facts["run.exit_code"] = out.Exit
 	res.Facts["run.empty_plan"] = out.EmptyPlan
+	res.Facts["run.policy_only"] = out.PolicyOnly
 	res.Facts["run.cancelled"] = out.Cancelled
 	for _, rec := range out.Records {
 		res.AddCheck(fmt.Sprintf("step.%d.%s", rec.Index, rec.Step), recordStatus(rec), recordDetail(rec))

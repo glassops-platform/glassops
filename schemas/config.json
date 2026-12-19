@@ -513,7 +513,15 @@
         "test_level": {
           "type": "object",
           "additionalProperties": {
-            "enum": ["NoTestRun", "RunSpecifiedTests", "RunLocalTests", "RunRelevantTests", "RunAllTestsInOrg"]
+            "oneOf": [
+              { "$ref": "#/$defs/salesforceTestLevel" },
+              {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/salesforceTestLevel" }
+              }
+            ]
           }
         },
         "delta": {
@@ -566,13 +574,26 @@
       }
     },
     "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "salesforceTestLevel": {
+      "enum": ["NoTestRun", "RunSpecifiedTests", "RunLocalTests", "RunRelevantTests", "RunAllTestsInOrg"]
+    },
     "test": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "level": {
           "type": "object",
-          "additionalProperties": { "type": "string", "minLength": 1 }
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            ]
+          }
         },
         "coverage": {
           "type": "object",

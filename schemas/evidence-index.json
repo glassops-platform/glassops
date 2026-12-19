@@ -43,7 +43,7 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string" },
-        "kind": { "enum": ["deploy", "operations", "read"] },
+        "kind": { "enum": ["deploy", "operations", "read", "policy"] },
         "allow": { "type": "boolean" },
         "issued_at": { "type": "string", "format": "date-time" },
         "expires_at": { "type": "string", "format": "date-time" },

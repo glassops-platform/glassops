@@ -242,7 +242,7 @@ func priorView(tag *config.Config) *config.Config {
 // checks as prior.<rule>. Every other result folds into one passing policy.prior check. An
 // evaluator error is returned, and the caller denies and exits 2.
 func (r *gateRun) evalPrior(ctx context.Context, st *priorState, dir, commit string, t providers.Target, cs providers.ChangeSet, now time.Time) (allow bool, checks []policy.Result, err error) {
-	rules := gateRules()
+	rules := r.rules()
 	ok, results, err := policy.EvaluateAll(ctx, policy.Evaluators(rules, st.view), policy.Input{Facts: r.doc, Config: st.view, Now: now})
 	allow = ok
 	results = append(results, r.validatePassedFor(st.view, t, cs))

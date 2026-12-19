@@ -29,6 +29,9 @@ func Check(c *Config) []string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
+	problems = append(problems, checkLevels("salesforce.test_level", c.Salesforce.TestLevel, SalesforceTestLevels)...)
+	problems = append(problems, checkLevels("test.level", c.Test.Level, nil)...)
+
 	names := sortedKeys(c.Targets)
 	idOwner := map[string]string{}
 	var prodTargets []string

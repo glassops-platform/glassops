@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/glassops-platform/glassops/internal/ci"
+	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
 )
 
@@ -22,6 +23,9 @@ type globals struct {
 	configPath string
 	resultsDir string
 	ciName     string
+	// testLevel is --test-level. chosenTestLevel reads it, with GLASSOPS_TEST_LEVEL as the
+	// fallback.
+	testLevel string
 }
 
 func (g *globals) results() string {
@@ -52,6 +56,7 @@ func NewRootCommand(app *App) *cobra.Command {
 	pf.StringVar(&g.configPath, "config", "", "config file (default <dir>/glassops.yaml)")
 	pf.StringVar(&g.resultsDir, "results-dir", "", "where results are written (default <dir>/.glassops/results)")
 	pf.StringVar(&g.ciName, "ci", "auto", "CI system: auto, github, bitbucket, gitlab or local")
+	pf.StringVar(&g.testLevel, "test-level", "", "test level for this run, one the target tier's salesforce.test_level or test.level lists (default the tier's first level, or $"+testLevelEnv+"). validate, test, gate, deploy and verify use it")
 
 	root.AddCommand(
 		newDoctorCommand(app, g),
@@ -126,4 +131,12 @@ func ExecuteContext(ctx context.Context, app *App, args []string) int {
 // new line that a CI runner reads as a workflow command.
 func printErr(w io.Writer, err error) {
 	fmt.Fprintln(w, "glassops:", oneLine(err.Error()))
+}
+
+// configFile is the config file path as Load resolves it: --config, else <dir>/glassops.yaml.
+func (g *globals) configFile() string {
+	if g.configPath != "" {
+		return g.configPath
+	}
+	return filepath.Join(g.dir, config.FileName)
 }
