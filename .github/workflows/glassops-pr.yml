@@ -26,6 +26,10 @@ on:
         description: Upload the SARIF file to code scanning. Needs GitHub code scanning on the repository.
         type: boolean
         default: true
+      test-level:
+        description: The Salesforce test level for this run, one of the levels the config allows for the target's tier. Empty means the tier default. Passed to glassops as GLASSOPS_TEST_LEVEL.
+        type: string
+        default: ''
     secrets:
       SF_JWT_KEY:
         required: false
@@ -61,6 +65,7 @@ jobs:
       - name: Install the glassops command
         env:
           INPUT_IMAGE: ${{ inputs.image }}
+          INPUT_TEST_LEVEL: ${{ inputs.test-level }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
         run: |
           # The image: the input when it is set. Otherwise the image of the release this workflow
@@ -126,11 +131,16 @@ jobs:
           done
           p="${GITHUB_EVENT_PATH:-}"
           if [ -n "$p" ] && [ -f "$p" ]; then args+=(-e GITHUB_EVENT_PATH -v "$p:$p:ro"); fi
+          if [ -n "${GLASSOPS_TEST_LEVEL:-}" ]; then args+=(-e GLASSOPS_TEST_LEVEL); fi
           exec docker "${args[@]}" "$GLASSOPS_IMAGE" "$@"
           WRAPPER
           chmod +x "$RUNNER_TEMP/glassops-bin/glassops"
           echo "$RUNNER_TEMP/glassops-bin" >> "$GITHUB_PATH"
           echo "GLASSOPS_IMAGE=$image" >> "$GITHUB_ENV"
+          # The test level is passed into the container only when it is set.
+          if [ -n "${INPUT_TEST_LEVEL:-}" ]; then
+            echo "GLASSOPS_TEST_LEVEL=$INPUT_TEST_LEVEL" >> "$GITHUB_ENV"
+          fi
 
       - name: Log in to each target
         if: inputs.targets != ''

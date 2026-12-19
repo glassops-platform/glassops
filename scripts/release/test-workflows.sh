@@ -117,6 +117,17 @@ for wf in glassops-pr.yml glassops-deploy.yml; do
   stray="$(awk 'prev=="-e" && $0 !~ /^(GITHUB_|SF_|GLASSOPS_PERMIT_KEY$|EXTRA_NAME$)/ {print} {prev=$0}' "$work/docker.log")"
   [ -z "$stray" ] && ok "wrapper passes the expected names and no stray one" || bad "stray -e: $stray"
   tail -3 "$work/docker.log" | tr '\n' ' ' | grep -q "example.com/g:1 report --x" && ok "wrapper runs the image with the arguments" || bad "wrapper tail: $(tail -3 "$work/docker.log" | tr '\n' ' ')"
+  grep -q "^GLASSOPS_TEST_LEVEL$" "$work/docker.log" && bad "passes GLASSOPS_TEST_LEVEL that was not set" || ok "no test level, none passed"
+  grep -q "^GLASSOPS_TEST_LEVEL" "$work/env" && bad "install step exports a test level that was not set" || ok "empty test-level input is not exported"
+  step "$wf" "example.com/g:1" "$work/none"
+  rm -rf "$work/env2"; : > "$work/env2"
+  env -i PATH="$work/bin:$PATH" HOME="$work" RUNNER_TEMP="$work/runner" GITHUB_ENV="$work/env2" GITHUB_PATH="$work/path" \
+    GITHUB_SERVER_URL=https://github.com INPUT_IMAGE="example.com/g:1" INPUT_TEST_LEVEL=RunRelevantTests WORKFLOW_SHA="$sha" \
+    bash -eo pipefail "$work/step.sh" > /dev/null 2>&1
+  grep -qx "GLASSOPS_TEST_LEVEL=RunRelevantTests" "$work/env2" && ok "test-level input is exported to the job env" || bad "test-level export: $(cat "$work/env2")"
+  env -i PATH="$work/bin:$PATH" HOME="$work" GITHUB_WORKSPACE="$work/ws" GLASSOPS_IMAGE="example.com/g:1" \
+    GLASSOPS_TEST_LEVEL=RunRelevantTests FAKE_DOCKER_LOG="$work/docker.log" bash "$wrapper" gate > /dev/null 2>&1
+  awk 'prev=="-e" && $0=="GLASSOPS_TEST_LEVEL" {f=1} {prev=$0} END {exit !f}' "$work/docker.log" && ok "wrapper passes GLASSOPS_TEST_LEVEL when set" || bad "wrapper test level"
   grep -q "^GITHUB_STEP_SUMMARY$" "$work/docker.log" && bad "passes GITHUB_STEP_SUMMARY that was not set" || ok "unset CI files are not mounted"
   grep -q "^GITHUB_EVENT_PATH$" "$work/docker.log" && bad "passes GITHUB_EVENT_PATH that was not set" || ok "no event file, none passed"
   echo '{}' > "$work/event.json"
