@@ -74,6 +74,7 @@ The workflow checks out full history, runs `glassops run pr`, uploads the SARIF 
 | `image` | `ghcr.io/glassops-platform/glassops:v1` | The container image. Pass the `glassops-analyzer` image when `analyze.enabled` is true |
 | `targets` | | Space separated target names to log in to before the pipeline, so a bad login fails early |
 | `upload-sarif` | `true` | Upload the SARIF file. Needs code scanning on the repository |
+| `test-level` | | The test level for this run, one of the levels the config allows for the target's tier. Empty means the tier default. See [Choose the test level for a run](#choose-the-test-level-for-a-run) |
 
 ---
 
@@ -112,7 +113,7 @@ jobs:
       SF_PROD_ORG_ID: ${{ secrets.SF_PROD_ORG_ID }}
 ```
 
-`glassops-deploy.yml` takes the inputs `image`, `environment` (default `glassops-deploy`) and `targets`, like the pull request workflow. It also takes the optional secret `GLASSOPS_TAG_PUSH_KEY`, the private key of a deploy key with write access. When it is set, the workflow pushes the deployed tag with that key, so a tag ruleset can let only that key through, see [the credential contract](#the-credential-contract). Without it the tag push uses the job's `GITHUB_TOKEN`.
+`glassops-deploy.yml` takes the inputs `image`, `environment` (default `glassops-deploy`), `targets` and `test-level`, like the pull request workflow. It also takes the optional secret `GLASSOPS_TAG_PUSH_KEY`, the private key of a deploy key with write access. When it is set, the workflow pushes the deployed tag with that key, so a tag ruleset can let only that key through, see [the credential contract](#the-credential-contract). Without it the tag push uses the job's `GITHUB_TOKEN`.
 
 **The permit key is passed by name.** The caller must list `GLASSOPS_PERMIT_KEY` under `secrets`, because a called workflow does not see environment secrets unless the caller passes them. The workflow declares the secret `required: true`, so a caller that omits it fails. The value lives only as a secret of the protected `glassops-deploy` environment. Do not add it as a repository secret. The deploy job runs in that environment, so the reviewers and branch rules you set there apply to it.
 
@@ -125,6 +126,54 @@ jobs:
 | `pull-requests: read` | `gate` reads the pull request behind the commit, its author and labels |
 | `issues: read` | `gate` reads who added an approval label and when |
 | `id-token: write` | Sigstore keyless signing of the PERMIT, when `policy.permit.signing` is `sigstore`. The reusable workflow grants it to its job, so the caller must grant it too or GitHub refuses to start the run. HMAC signing does not use it |
+
+### Choose the test level for a run
+
+The `test-level` input of both workflows, and of the action, picks the test level for one run from the levels the config allows for the target's tier. It is passed to the container as `GLASSOPS_TEST_LEVEL`, the same as the global flag `--test-level`, and only when it is not empty. Empty means the tier default. A level the config does not allow for the tier is refused.
+
+A manual run can offer the choice. This deploy workflow runs on a push and on a manual start, and the manual start asks for the level:
+
+```yaml
+name: glassops deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      test-level:
+        description: The test level for this deploy
+        type: choice
+        options:
+          - RunLocalTests
+          - RunRelevantTests
+        default: RunLocalTests
+
+permissions:
+  contents: read
+
+jobs:
+  glassops:
+    uses: glassops-platform/glassops/.github/workflows/glassops-deploy.yml@v1
+    permissions:
+      contents: write
+      actions: read
+      issues: read
+      pull-requests: read
+      id-token: write
+    with:
+      environment: glassops-deploy
+      test-level: ${{ inputs.test-level }}
+    secrets:
+      GLASSOPS_PERMIT_KEY: ${{ secrets.GLASSOPS_PERMIT_KEY }}
+      # The other secrets, as in the deploy workflow above.
+```
+
+On a push, `inputs.test-level` is empty, so the tier default applies. The chosen level is bound into the PERMIT, so the rules and the deploy see the same level. The protected environment approval still gates the deploy, whichever level is chosen.
+
+With the action, pass `test-level: RunRelevantTests` on the step, for example next to `command: run deploy`.
+
+**A push trigger that filters by path.** When `policy.prior_policy` is on, a change that touches only policy files gets a PERMIT of kind `policy`, and its deploy moves the deployed tag with no metadata. If your push trigger has a `paths` filter, include your policy paths: the config file, the Rego files and every path in `policy.protected_paths`. Otherwise a policy-only change never starts the deploy, and the tag does not move. See [the policy PERMIT](../reference/permit-and-rules.md#policy-permit) for details.
 
 ### What the deploy job does
 
