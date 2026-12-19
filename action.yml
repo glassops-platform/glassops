@@ -92,8 +92,9 @@ runs:
           args+=(-e GITHUB_TOKEN)
           export GITHUB_TOKEN="$INPUT_TOKEN"
         fi
-        if [ -n "$INPUT_TEST_LEVEL" ]; then
-          args+=(-e "GLASSOPS_TEST_LEVEL=$INPUT_TEST_LEVEL")
+        if [ -n "${INPUT_TEST_LEVEL:-}" ]; then
+          args+=(-e GLASSOPS_TEST_LEVEL)
+          export GLASSOPS_TEST_LEVEL="$INPUT_TEST_LEVEL"
         fi
         while IFS= read -r name; do
           name="${name//[[:space:]]/}"

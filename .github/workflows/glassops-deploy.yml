@@ -5,11 +5,7 @@ name: glassops deploy
 #     glassops:
 #       uses: glassops-platform/glassops/.github/workflows/glassops-deploy.yml@v1
 #       permissions: { contents: write, actions: read, issues: read, pull-requests: read, id-token: write }
-#         test-level:
-        description: The Salesforce test level for this run, one of the levels the config allows for the target's tier. Empty means the tier default. Passed to glassops as GLASSOPS_TEST_LEVEL.
-        type: string
-        default: ''
-    secrets:
+#       secrets:
 #         GLASSOPS_PERMIT_KEY: ${{ secrets.GLASSOPS_PERMIT_KEY }}
 #         SF_JWT_KEY: ${{ secrets.SF_JWT_KEY }}
 # The caller must grant id-token: write, because a called workflow cannot hold more than its caller
@@ -33,6 +29,10 @@ on:
         default: glassops-deploy
       targets:
         description: Space separated target names to log in to before the pipeline, so a bad login fails early.
+        type: string
+        default: ''
+      test-level:
+        description: The Salesforce test level for this run, one of the levels the config allows for the target's tier. Empty means the tier default. Passed to glassops as GLASSOPS_TEST_LEVEL.
         type: string
         default: ''
     secrets:
