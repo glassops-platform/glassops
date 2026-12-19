@@ -210,7 +210,7 @@ Signing still needs the transparency log to answer at the start of the run. Set 
 
 ### Notes
 
-- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.7.1` or a commit SHA, and set the `image` input to a version tag such as `1.7.1` or to an image digest.
+- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.8.0` or a commit SHA, and set the `image` input to a version tag such as `1.8.0` or to an image digest.
 - Separation of duties needs the rule in `glassops.yaml`. When the person who merges is also the pull request author, the rule fails unless an approval satisfies it. Set `approval.environment: glassops-deploy` so an approval of the environment satisfies the rule. See [PERMIT and rules](../reference/permit-and-rules.md#separation_of_duties).
 - The container runs as root, so files it writes under `.glassops/` are owned by root on the runner.
 - The warning about the tag push inside the container appears on every deploy. That is expected, because the runner step pushes the tag.
@@ -224,7 +224,7 @@ A pull request can change the code that runs in its own job. So anything that jo
 - **Keep deploy credentials and `GLASSOPS_PERMIT_KEY` out of pull request jobs where you can.** `glassops doctor` fails when the permit key is set in a pull request run. It also reports a secret that a non-ephemeral target's `auth` names (`key`, `url` or `token`) as `credentials.<target>`. The default `pr.yml` validates against production from a `pull_request` job, so there `doctor` only warns. A fork gets no secrets in `pull_request`.
 - **Never put a deploy credential in a `pull_request_target` job.** That job runs with the base branch's secrets and can check out code nobody has reviewed. `doctor` fails on it. It also fails when such a job signs with Sigstore and can request an OIDC token, see [`pull_request_target`](../reference/sigstore-signing.md#pull_request_target).
 - **Protect the files that decide policy.** These are `glassops.yaml`, the Rego files, `.github/workflows/` and CODEOWNERS, plus anything in [`policy.protected_paths`](../reference/config.md#policyprotected_paths). List them in CODEOWNERS and turn on branch protection with "Require review from Code Owners", so a change to them needs a review from the owner. `gate` reports a change to any of them as `change.policy_touched`, which a [Rego rule](../reference/rego-rules.md#the-policy-touched-facts) can act on.
-- **Only the deploy job may write `glassops/deployed/*` tags.** `plan` starts from that tag, so a tag moved by anyone else changes what the next deploy covers. Restrict who can create and update those tags. With `policy.prior_policy` the tag also chooses which policy judges the next deploy, so a tag moved by anyone else changes the policy as well. Restrict it with a GitHub tag ruleset on `glassops/deployed/*`.
+- **Only the deploy job may write `glassops/deployed/*` tags.** `plan` starts from that tag, so a tag moved by anyone else changes what the next deploy covers. Restrict who can create and update those tags. With `policy.prior_policy` the tag also chooses which policy judges the next deploy, so a tag moved by anyone else changes the policy as well. Restrict it with a GitHub tag ruleset on `glassops/deployed/*`, and let only the credential the deploy job pushes with bypass it. In a repository owned by a personal account, GitHub does not accept the GitHub Actions app as a bypass actor, so a ruleset there also blocks a push with the job's `GITHUB_TOKEN`. Push the tag with a deploy key or a GitHub App token instead, and add that key or app to the bypass list. The reusable `glassops-deploy.yml` pushes with `GITHUB_TOKEN`, so in a personal account repository a tag ruleset needs your own deploy workflow.
 - **Check out full history and tags in the deploy job.** Use `fetch-depth: 0` and `fetch-tags: true` on `actions/checkout`. Without them `gate` cannot read the deployed tag or the history. With `policy.protected_paths` or `policy.prior_policy` set, it then denies with `evidence.policy`. A deployed tag that the remote has and the checkout lacks always denies.
 
 ```yaml
@@ -276,8 +276,8 @@ The reusable workflows run each pipeline in one container, so they need none of 
 - uses: actions/cache@v6
   with:
     path: ${{ runner.temp }}/glassops-sf
-    key: glassops-sf-${{ runner.os }}-1.7.1-${{ hashFiles('glassops.yaml') }}
-- uses: glassops-platform/glassops@v1.7.1
+    key: glassops-sf-${{ runner.os }}-1.8.0-${{ hashFiles('glassops.yaml') }}
+- uses: glassops-platform/glassops@v1.8.0
   with:
     command: setup
 ```
