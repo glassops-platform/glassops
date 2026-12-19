@@ -47,6 +47,10 @@ on:
         required: false
       SF_PROD_ORG_ID:
         required: false
+      # The private key of a deploy key with write access. When set, only the tag push uses it, so
+      # a tag ruleset can let that deploy key through. Without it the push uses the job's token.
+      GLASSOPS_TAG_PUSH_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -180,14 +184,37 @@ jobs:
         run: glassops run deploy
 
       # The container has no git credentials, so its own tag push is only a warning. The tag is
-      # moved in the checkout, and this step pushes it with the checkout's credentials.
+      # moved in the checkout, and this step pushes it with the checkout's credentials, or with
+      # the deploy key in GLASSOPS_TAG_PUSH_KEY over SSH. The checkout itself stays on HTTPS, so
+      # gate can still ask origin for the deployed tag. The SSH host keys come from the API's
+      # meta endpoint over HTTPS, so no host key is trusted on first use.
       - name: Push the deployed tag
         if: always() && steps.checkout.outcome == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG_PUSH_KEY: ${{ secrets.GLASSOPS_TAG_PUSH_KEY }}
         run: |
+          set -o pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          if [ -n "$(git tag -l 'glassops/deployed/*')" ]; then
-            git push --force origin 'refs/tags/glassops/deployed/*:refs/tags/glassops/deployed/*'
+          if [ -z "$(git tag -l 'glassops/deployed/*')" ]; then
+            exit 0
           fi
+          remote=origin
+          if [ -n "${TAG_PUSH_KEY:-}" ]; then
+            ssh_dir="$RUNNER_TEMP/glassops-tag-ssh"
+            trap 'rm -rf "$ssh_dir"' EXIT
+            mkdir -p "$ssh_dir"
+            chmod 700 "$ssh_dir"
+            printf '%s\n' "$TAG_PUSH_KEY" > "$ssh_dir/key"
+            chmod 600 "$ssh_dir/key"
+            host="${GITHUB_SERVER_URL#https://}"
+            host="${host%%/*}"
+            curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "$GITHUB_API_URL/meta" |
+              jq -er --arg h "$host" '.ssh_keys[] | "\($h) \(.)"' > "$ssh_dir/known_hosts"
+            export GIT_SSH_COMMAND="ssh -i '$ssh_dir/key' -o IdentitiesOnly=yes -o UserKnownHostsFile='$ssh_dir/known_hosts' -o StrictHostKeyChecking=yes"
+            remote="git@$host:$GITHUB_REPOSITORY.git"
+          fi
+          git push --force "$remote" 'refs/tags/glassops/deployed/*:refs/tags/glassops/deployed/*'
 
       - name: Report
         if: always() && steps.checkout.outcome == 'success'

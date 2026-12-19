@@ -126,5 +126,79 @@ for wf in glassops-pr.yml glassops-deploy.yml; do
     && grep -q "^GITHUB_EVENT_PATH$" "$work/docker.log" && ok "wrapper mounts the event file read only" || bad "wrapper event file mount"
 done
 
-[ "$fail" = 0 ] && echo "ok: reusable workflow install step" || echo "FAILED"
+# The tag push step of glassops-deploy.yml, with real git and local repositories. ssh and curl are
+# stubs: ssh records its arguments and serves the push from a second local repository, curl
+# prints a meta response with two host keys.
+echo "== glassops-deploy.yml tag push"
+mkdir -p "$work/bin2"
+cat > "$work/bin2/ssh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$FAKE_SSH_LOG"
+key=""; prev=""
+for a in "$@"; do [ "$prev" = "-i" ] && key="$a"; prev="$a"; done
+[ -n "$key" ] && cp "$key" "$FAKE_SSH_LOG.key"
+for a in "$@"; do case "$a" in UserKnownHostsFile=*) cp "${a#UserKnownHostsFile=}" "$FAKE_SSH_LOG.hosts" ;; esac; done
+cmd="${*: -1}"
+case "$cmd" in git-receive-pack*) exec git receive-pack "$FAKE_SSH_REPO" ;; esac
+echo "unexpected ssh command: $cmd" >&2
+exit 98
+STUB
+cat > "$work/bin2/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$FAKE_CURL_LOG"
+[ "${FAKE_CURL_EXIT:-0}" != 0 ] && exit "$FAKE_CURL_EXIT"
+echo '{"ssh_keys":["ssh-ed25519 AAAAone","ecdsa-sha2-nistp256 AAAAtwo"]}'
+STUB
+chmod +x "$work/bin2/ssh" "$work/bin2/curl"
+command -v jq >/dev/null 2>&1 || { bad "tag push tests need jq"; }
+"$py" -X utf8 "$here/extract-run.py" "$root/.github/workflows/glassops-deploy.yml" "Push the deployed tag" > "$work/push.sh" \
+  || bad "glassops-deploy.yml: no tag push step"
+
+# push_case <key> <tag?>: fresh origin and ssh repositories and a checkout, then the step. Sets $code.
+push_case() {
+  local key="$1" tag="$2"
+  rm -rf "$work/p"; mkdir -p "$work/p/runner"
+  git init -q --bare "$work/p/origin.git"
+  git init -q --bare "$work/p/ssh.git"
+  git init -q "$work/p/ws"
+  git -C "$work/p/ws" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m one
+  git -C "$work/p/ws" remote add origin "$work/p/origin.git"
+  [ "$tag" = yes ] && git -C "$work/p/ws" tag glassops/deployed/prod
+  (cd "$work/p/ws" && env -i PATH="$work/bin2:$PATH" HOME="$work/p" RUNNER_TEMP="$work/p/runner" \
+    GITHUB_WORKSPACE="$work/p/ws" GITHUB_SERVER_URL=https://github.com GITHUB_API_URL=https://api.github.com \
+    GITHUB_REPOSITORY=acme/app GITHUB_TOKEN=tok TAG_PUSH_KEY="$key" FAKE_CURL_EXIT="${FAKE_CURL_EXIT:-0}" \
+    FAKE_SSH_LOG="$work/p/ssh.log" FAKE_SSH_REPO="$work/p/ssh.git" FAKE_CURL_LOG="$work/p/curl.log" \
+    bash -e "$work/push.sh" > "$work/p/stdout" 2>&1)
+  code=$?
+}
+has_tag() { git --git-dir="$1" rev-parse -q --verify refs/tags/glassops/deployed/prod >/dev/null; }
+
+push_case "" yes
+[ "$code" = 0 ] && has_tag "$work/p/origin.git" && ! has_tag "$work/p/ssh.git" && [ ! -e "$work/p/ssh.log" ] \
+  && ok "no key: pushes the tag to origin" || bad "no key: code=$code $(cat "$work/p/stdout")"
+
+push_case "" no
+[ "$code" = 0 ] && ! has_tag "$work/p/origin.git" && ok "no deployed tag: pushes nothing" || bad "no tag: code=$code"
+
+push_case "KEYTEXT" yes
+if [ "$code" = 0 ] && has_tag "$work/p/ssh.git" && ! has_tag "$work/p/origin.git"; then
+  ok "key: pushes the tag over ssh, not to origin"
+else
+  bad "key: code=$code $(cat "$work/p/stdout")"
+fi
+grep -qx "git@github.com" "$work/p/ssh.log" && ok "key: pushes to git@github.com" || bad "key: ssh host $(tr '\n' ' ' < "$work/p/ssh.log")"
+grep -q "acme/app.git" "$work/p/ssh.log" && ok "key: pushes to the run's repository" || bad "key: repo $(tail -1 "$work/p/ssh.log")"
+grep -qx "IdentitiesOnly=yes" "$work/p/ssh.log" && grep -qx "StrictHostKeyChecking=yes" "$work/p/ssh.log" \
+  && ok "key: ssh uses only the key and checks the host key" || bad "key: ssh options $(tr '\n' ' ' < "$work/p/ssh.log")"
+[ "$(cat "$work/p/ssh.log.key" 2>/dev/null)" = "KEYTEXT" ] && ok "key: ssh gets the key from the secret" || bad "key: key file"
+printf 'github.com ssh-ed25519 AAAAone\ngithub.com ecdsa-sha2-nistp256 AAAAtwo\n' | cmp -s - <(tr -d '\r' < "$work/p/ssh.log.hosts") \
+  && ok "key: known hosts come from the meta endpoint" || bad "key: known hosts $(cat "$work/p/ssh.log.hosts" 2>/dev/null)"
+grep -qx "https://api.github.com/meta" "$work/p/curl.log" && ok "key: reads the meta endpoint of the API" || bad "key: curl $(tr '\n' ' ' < "$work/p/curl.log")"
+[ ! -e "$work/p/runner/glassops-tag-ssh" ] && ok "key: the key file is removed after the push" || bad "key: key file left behind"
+
+FAKE_CURL_EXIT=22 push_case "KEYTEXT" yes
+[ "$code" != 0 ] && ! has_tag "$work/p/ssh.git" && ! has_tag "$work/p/origin.git" \
+  && ok "key, meta endpoint fails: the step fails and pushes nothing" || bad "meta failure: code=$code"
+
+[ "$fail" = 0 ] && echo "ok: reusable workflow install and tag push steps" || echo "FAILED"
 exit "$fail"

@@ -169,7 +169,7 @@ The prior policy runs every built-in rule and every Rego file over the same fact
 
 ### The tag is a trust root
 
-With `policy.prior_policy` on, the tag chooses which policy judges the next deploy. Only the deploy job may write `glassops/deployed/*`. Use a GitHub tag ruleset to enforce it. In a repository owned by a personal account, the ruleset cannot exempt the job's `GITHUB_TOKEN`, so the deploy job must push the tag with a deploy key or a GitHub App token, see [the credential contract](../guides/deploy-with-github.md#the-credential-contract).
+With `policy.prior_policy` on, the tag chooses which policy judges the next deploy. Only the deploy job may write `glassops/deployed/*`. Use a GitHub tag ruleset to enforce it. In a repository owned by a personal account, the ruleset cannot exempt the job's `GITHUB_TOKEN`, so the deploy job must push the tag with a deploy key or a GitHub App token. The reusable `glassops-deploy.yml` pushes it with the deploy key in the secret `GLASSOPS_TAG_PUSH_KEY`, see [the credential contract](../guides/deploy-with-github.md#the-credential-contract).
 
 ---
 
