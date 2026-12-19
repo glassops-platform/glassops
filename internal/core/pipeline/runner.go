@@ -52,6 +52,11 @@ type Runner struct {
 	// PlanEmpty reports whether the plan the plan step just wrote is empty. It is called
 	// only after a plan step that exited 0.
 	PlanEmpty func() (bool, error)
+	// PolicyOnly reports whether the empty plan the plan step just wrote carries the
+	// policy_only hint. It is called only after an empty plan, and may be nil, which means no.
+	// With the hint, the gate and deploy glassops steps still run after the empty plan. It is a
+	// hint only, because gate and deploy decide for themselves from git and the PERMIT.
+	PolicyOnly func() bool
 	// Before is called before each step runs, and Skipped for each step that does not.
 	// Both may be nil.
 	Before  func(s Step)
@@ -73,6 +78,8 @@ type Outcome struct {
 	Cancelled bool
 	// EmptyPlan is true when a plan step wrote an empty plan.
 	EmptyPlan bool
+	// PolicyOnly is true when that empty plan carried the policy_only hint.
+	PolicyOnly bool
 }
 
 // Run runs steps in order. A step whose condition does not hold is recorded as skipped.
@@ -97,7 +104,7 @@ func (r *Runner) Run(ctx context.Context, steps []Step) Outcome {
 		if ctx.Err() != nil {
 			out.Cancelled = true
 		}
-		if reason := skipReason(s.When, failed, out.EmptyPlan, out.Cancelled); reason != "" {
+		if reason := skipReason(s, failed, out.EmptyPlan, out.PolicyOnly, out.Cancelled); reason != "" {
 			rec.Skipped = true
 			rec.SkipReason = reason
 			if r.Skipped != nil {
@@ -143,6 +150,7 @@ func (r *Runner) Run(ctx context.Context, steps []Step) Outcome {
 				out.Exit = worst(out.Exit, exitcode.Error)
 			case empty:
 				out.EmptyPlan = true
+				out.PolicyOnly = r.PolicyOnly != nil && r.PolicyOnly()
 			}
 		}
 		out.Records = append(out.Records, rec)
@@ -156,14 +164,21 @@ func (r *Runner) Run(ctx context.Context, steps []Step) Outcome {
 	return out
 }
 
-func skipReason(w When, failed, emptyPlan, cancelled bool) string {
+// runsAfterPolicyOnlyPlan reports whether s may still run after an empty plan that carries the
+// policy_only hint: a glassops step whose command is gate or deploy. Every other step skips.
+func runsAfterPolicyOnlyPlan(s Step) bool {
+	return !s.IsExec() && (s.Name == "gate" || s.Name == "deploy")
+}
+
+func skipReason(s Step, failed, emptyPlan, policyOnly, cancelled bool) string {
+	w := s.When
 	if w == Always {
 		return ""
 	}
 	switch {
 	case cancelled:
 		return SkipCancelled
-	case emptyPlan:
+	case emptyPlan && !(policyOnly && runsAfterPolicyOnlyPlan(s)):
 		return SkipEmptyPlan
 	case w == Failure && !failed:
 		return SkipNoFailure

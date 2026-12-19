@@ -25,6 +25,10 @@ func refuseKind(p Permit, want string) error {
 		return nil
 	}
 	switch {
+	case got == KindPolicy && want != KindPolicy:
+		return fmt.Errorf("%w: this is a policy PERMIT, made by gate for a change that moves no metadata, and it can authorize only moving the deployed tag. It can never authorize a deploy of metadata, an operation or a read", ErrKind)
+	case want == KindPolicy:
+		return fmt.Errorf("%w: this is a %s PERMIT, and only a policy PERMIT, made by gate for a change that moves no metadata, can move the deployed tag", ErrKind, got)
 	case got == KindOperations && want == KindDeploy:
 		return fmt.Errorf("%w: this is an operations PERMIT, made by gate --ops, and it can never authorize a deploy or an exec step that carries its own run. Run gate for the deploy", ErrKind)
 	case got == KindRead && want == KindDeploy:

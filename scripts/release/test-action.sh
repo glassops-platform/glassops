@@ -66,7 +66,7 @@ run_action() {
   env -i PATH="$work/bin:$PATH" HOME="$work" \
     GITHUB_WORKSPACE="$work/ws" GITHUB_OUTPUT="$work/out" GITHUB_STEP_SUMMARY="$work/summary" \
     FAKE_DOCKER_LOG="$work/docker.log" FAKE_DOCKER_EXIT="$want_exit" FAKE_DOCKER_CALLS="$work/calls.log" \
-    INPUT_COMMAND="run pr" INPUT_IMAGE="" INPUT_ENV="" INPUT_TOKEN="" INPUT_WORKDIR="." ACTION_REF="v1" \
+    INPUT_COMMAND="run pr" INPUT_IMAGE="" INPUT_ENV="" INPUT_TOKEN="" INPUT_WORKDIR="." INPUT_TEST_LEVEL="" ACTION_REF="v1" \
     "$@" bash "$work/action.sh" > "$work/stdout" 2>&1
   echo $? > "$work/code"
 }
@@ -81,7 +81,7 @@ for n in GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_REF GITHUB_SHA GITHUB_EVENT_NAM
   GITHUB_RUN_ATTEMPT GITHUB_BASE_REF GITHUB_TRIGGERING_ACTOR GITHUB_API_URL GITHUB_SERVER_URL; do
   has_pair -e "$n" && ok "passes $n" || bad "does not pass $n"
 done
-stray="$(awk 'prev=="-e" && $0 !~ /^GITHUB_(ACTIONS|REPOSITORY|REF|SHA|EVENT_NAME|ACTOR|RUN_ID|RUN_ATTEMPT|BASE_REF|TRIGGERING_ACTOR|API_URL|SERVER_URL|OUTPUT|STEP_SUMMARY|EVENT_PATH)$/ {print} {prev=$0}' "$work/docker.log")"
+stray="$(awk 'prev=="-e" && $0 !~ /^(GITHUB_(ACTIONS|REPOSITORY|REF|SHA|EVENT_NAME|ACTOR|RUN_ID|RUN_ATTEMPT|BASE_REF|TRIGGERING_ACTOR|API_URL|SERVER_URL|OUTPUT|STEP_SUMMARY|EVENT_PATH)|GLASSOPS_TEST_LEVEL)$/ {print} {prev=$0}' "$work/docker.log")"
 [ -z "$stray" ] && ok "no stray -e name" || bad "stray -e name: $stray"
 if grep -qF '\n' "$work/action.sh"; then bad "action.yml script holds a literal backslash-n"; else ok "no literal backslash-n in the script"; fi
 
@@ -113,6 +113,10 @@ has_pair -e SF_JWT_KEY && has_pair -e SF_CLIENT_ID && ok "passes the env input n
 grep -q "secret-value" "$work/docker.log" && bad "the token value reached the docker command line" || ok "token value is not on the command line"
 run_action 0
 has_pair -e GITHUB_TOKEN && bad "GITHUB_TOKEN passed without a token" || ok "no token, none passed"
+has_pair -e GLASSOPS_TEST_LEVEL && bad "GLASSOPS_TEST_LEVEL passed without a test-level input" || ok "no test level, none passed"
+run_action 0 INPUT_TEST_LEVEL=RunRelevantTests
+has_pair -e GLASSOPS_TEST_LEVEL && ok "passes GLASSOPS_TEST_LEVEL by name" || bad "no GLASSOPS_TEST_LEVEL"
+grep -q "RunRelevantTests" "$work/docker.log" && bad "the test level value reached the docker command line" || ok "test level value is not on the command line"
 run_action 1
 [ "$(cat "$work/code")" = 1 ] && grep -qx 'exit-code=1' "$work/out" && ok "exit code 1 propagates and is an output" || bad "exit code 1"
 run_action 2

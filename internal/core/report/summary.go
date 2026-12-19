@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/redact"
 	"github.com/glassops-platform/glassops/internal/core/run"
 )
@@ -92,6 +93,12 @@ func writePermit(sb *strings.Builder, b *Bundle) {
 	fmt.Fprintf(sb, "Target: %s (%s). Issued %s, expires %s.\n\n",
 		text(p.Target.Name), text(p.Target.Tier),
 		p.IssuedAt.UTC().Format("2006-01-02 15:04Z"), p.ExpiresAt.UTC().Format("2006-01-02 15:04Z"))
+	if p.KindOf() == permit.KindPolicy {
+		sb.WriteString("Policy move, no metadata. deploy moves the deployed tag to this commit and sends nothing to the target.\n\n")
+	}
+	if p.TestLevel != "" {
+		fmt.Fprintf(sb, "Test level: %s.\n\n", text(p.TestLevel))
+	}
 	if len(p.Operations) > 0 {
 		fmt.Fprintf(sb, "Operations: %s.\n\n", text(strings.Join(p.Operations, ", ")))
 	}

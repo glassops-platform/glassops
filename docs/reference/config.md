@@ -348,7 +348,7 @@ operations:
 
 | Field | Meaning |
 |---|---|
-| `test_level` | Map of tier to the test level `validate` and `deploy` use: `NoTestRun`, `RunSpecifiedTests`, `RunLocalTests`, `RunRelevantTests` or `RunAllTestsInOrg`. `RunRelevantTests` is a beta Salesforce test level that runs the tests Salesforce picks from the Apex in the change set, so a change set with no Apex runs none (see [PERMIT and rules](permit-and-rules.md)). The `default` key applies to any tier not listed |
+| `test_level` | Map of tier to the test level `validate` and `deploy` use. Each tier takes one level as a string or a list of levels, and the first is the default. `--test-level` picks another one from the list for one run, see [Global flags](cli.md#global-flags). A level not in the list exits 2 before any login. The levels are: `NoTestRun`, `RunSpecifiedTests`, `RunLocalTests`, `RunRelevantTests` or `RunAllTestsInOrg`. `RunRelevantTests` is a beta Salesforce test level that runs the tests Salesforce picks from the Apex in the change set, so a change set with no Apex runs none (see [PERMIT and rules](permit-and-rules.md)). The `default` key applies to any tier not listed. `doctor` lists each tier's levels |
 | `delta.enabled` | `false` makes `plan` list the whole source instead of a delta. It is the project default, and a target's `plan.scope` wins over it |
 | `deploy.quick` | `prefer` (the default), `require` or `off`. See [validation binding](permit-and-rules.md#validation-binding-and-quick-deploy) |
 | `ephemeral.seed` | `minimal` (the default), `full` or `off`. See [the smart seed](cli.md#the-smart-seed) |
@@ -357,7 +357,9 @@ operations:
 
 ```yaml
 salesforce:
-  test_level: { default: RunLocalTests, prod: RunLocalTests }
+  test_level:
+    default: RunLocalTests
+    prod: [RunLocalTests, RunRelevantTests]   # the first is the default
   deploy: { quick: prefer }
   ephemeral: { seed: minimal }
 ```
@@ -393,7 +395,7 @@ Settings for [`glassops test`](cli.md#glassops-test).
 
 | Field | Meaning |
 |---|---|
-| `level` | Map of tier to test level, with a `default` key. The `--level` flag overrides it |
+| `level` | Map of tier to test level, with a `default` key. Each tier takes a string or a list of levels, and the first is the default, as for [`salesforce.test_level`](#salesforce). `--test-level` picks another one from the list, and `--level` overrides it |
 | `coverage.org_min` | Minimum org-wide coverage, 0 to 100 |
 | `coverage.class_min` | Minimum coverage for each class the test run reports, 0 to 100 |
 | `coverage.class_scope` | Which classes no test touched count at 0%: `changed` (the default) or `all`. See [Verify, coverage and YAML settings](verify-and-coverage-settings.md#testcoverageclass_scope) |

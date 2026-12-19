@@ -33,10 +33,11 @@ type deployOptions struct {
 
 // permitFuncs is how deploy reads and checks a PERMIT. Tests replace it.
 var permitFuncs = struct {
-	read   func(path string) (permit.Permit, error)
-	verify func(p permit.Permit, s permit.Signer, want permit.Expect) error
-	signer func(key []byte) permit.Signer
-}{permit.Read, permit.Verify, permit.NewHMAC}
+	read         func(path string) (permit.Permit, error)
+	verify       func(p permit.Permit, s permit.Signer, want permit.Expect) error
+	verifyPolicy func(p permit.Permit, s permit.Signer, want permit.Expect) error
+	signer       func(key []byte) permit.Signer
+}{permit.Read, permit.Verify, permit.VerifyPolicy, permit.NewHMAC}
 
 func newDeployCommand(app *App, g *globals) *cobra.Command {
 	o := &deployOptions{}
@@ -53,6 +54,10 @@ func newDeployCommand(app *App, g *globals) *cobra.Command {
 			"After a deploy succeeds, the git tag glassops/deployed/<target> is moved to the\n" +
 			"deployed commit and pushed. A failed push is a warning, because the deploy has\n" +
 			"already happened.\n" +
+			"A policy PERMIT, which gate makes for a change that moves no metadata and changes\n" +
+			"policy files, deploys nothing. deploy then verifies it, checks the tree, and moves\n" +
+			"and pushes the tag with no login. A tag that cannot be moved or pushed fails the\n" +
+			"step. The test level is the PERMIT's, and a --test-level that differs exits 2.\n" +
 			"With provider exec, a command after -- runs instead of exec.deploy, with each\n" +
 			"argument passed as one word. The PERMIT must bind that command, from gate\n" +
 			"--deploy-command, and the result records exec.deploy_override.",
@@ -152,6 +157,10 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 	}
 	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("PERMIT %s verified for %s at %s", pm.ID, t.Name, short(commit)))
 
+	if pm.KindOf() == permit.KindPolicy {
+		return app.deployPolicyMove(g, c, res, o, t, cs, pm)
+	}
+
 	// The PERMIT names a commit, and the source deployed is the working tree, so the tree
 	// must be that commit with no tracked file changed.
 	if err := app.checkTree(g, pm.Commit); err != nil {
@@ -182,9 +191,16 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 	if err != nil {
 		return stop(checkAgentsTarget, err)
 	}
+	// The PERMIT binds the test level, so the deploy runs at it. An older PERMIT binds none and
+	// the config's default stands. A level the run chose must be one the tier lists, and must be
+	// the PERMIT's, so a deploy never runs at a level gate did not judge.
+	level, err := app.deployTestLevel(g, proj.cfg, t, pm)
+	if err != nil {
+		return stop("test_level", err)
+	}
 	opts := providers.DeployOptions{
 		Dir:        g.dir,
-		TestLevel:  testLevelFor(proj.cfg.Salesforce.TestLevel, t.Tier),
+		TestLevel:  level,
 		Wait:       o.wait,
 		ResumeID:   o.resumeID,
 		AgentUsers: users,
@@ -280,6 +296,85 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 		return app.finish(res, c, g)
 	}
 	app.moveDeployedTag(res, c, g, t.Name, commit)
+	return app.finish(res, c, g)
+}
+
+// deployTestLevel is the test level a deploy of pm runs at: the PERMIT's, else the config's
+// default for the tier (an older PERMIT). A level chosen with --test-level must be in the tier's
+// list and equal to the PERMIT's, and otherwise it is an exit 2 error.
+func (app *App) deployTestLevel(g *globals, cfg *config.Config, t providers.Target, pm permit.Permit) (string, error) {
+	chosen := app.chosenTestLevel(g)
+	if chosen != "" {
+		if _, err := pickLevel(settingSalesforceLevel, cfg.Salesforce.TestLevel, t.Tier, chosen); err != nil {
+			return "", err
+		}
+		if chosen != pm.TestLevel {
+			bound := "binds no test level, so the config's default applies"
+			if pm.TestLevel != "" {
+				bound = fmt.Sprintf("binds %s", pm.TestLevel)
+			}
+			return "", &exitcode.ExitError{Code: exitcode.Error, Err: fmt.Errorf(
+				"--test-level is %s, and PERMIT %s %s. gate decides the level, so run gate again with the level you want", chosen, pm.ID, bound)}
+		}
+	}
+	if pm.TestLevel != "" {
+		return pm.TestLevel, nil
+	}
+	return testLevelFor(cfg.Salesforce.TestLevel, t.Tier), nil
+}
+
+// deployPolicyMove is deploy given a policy PERMIT: no metadata is deployed, and the deployed
+// tag moves to the PERMIT's commit. The PERMIT has verified already. The plan must be empty,
+// the tree must be the PERMIT's commit, and the target must not be ephemeral. It logs in
+// nowhere and calls no provider. A tag that cannot be moved in the checkout fails the step with
+// exit 1, because moving the tag is the whole deploy. A tag that cannot be pushed only warns, as
+// for a metadata deploy, because in a container with no git credentials the runner pushes it
+// after the step, as glassops-deploy.yml does.
+func (app *App) deployPolicyMove(g *globals, c ci.CI, res *run.Result, o *deployOptions, t providers.Target, cs providers.ChangeSet, pm permit.Permit) error {
+	stop := func(check string, err error) error {
+		res.AddCheck(check, run.StatusError, err.Error())
+		return app.finish(res, c, g)
+	}
+	switch {
+	case !cs.Empty:
+		return stop("plan", fmt.Errorf("PERMIT %s is a policy PERMIT, which authorizes no metadata, and the plan has changes. Run gate again for this plan", pm.ID))
+	case o.resumeID != "":
+		return stop("resume", fmt.Errorf("PERMIT %s is a policy PERMIT, which starts no deploy, so there is nothing to resume", pm.ID))
+	case len(o.command) > 0:
+		return stop("deploy_command", fmt.Errorf("PERMIT %s is a policy PERMIT, which runs no deploy command", pm.ID))
+	case t.Tier == guard.TierEphemeral:
+		return stop("target", fmt.Errorf("target %s is tier %s, which keeps no deployed tag, so a policy PERMIT cannot move one", t.Name, guard.TierEphemeral))
+	}
+	if err := app.checkTree(g, pm.Commit); err != nil {
+		return stop("tree", err)
+	}
+	res.AddCheck("tree", run.StatusPass, fmt.Sprintf("HEAD is %s and no tracked file is modified", short(pm.Commit)))
+	res.Facts["deploy.policy_move"] = true
+	res.Facts["deploy.commit"] = pm.Commit
+	res.AddCheck("deploy", run.StatusSkipped, "a policy PERMIT deploys no metadata, so there is nothing to send to the target")
+
+	git := func(dir string, args ...string) (string, error) {
+		out, err := app.Run(dir, "git", args...)
+		return strings.TrimSpace(string(out)), err
+	}
+	res.Facts["deploy.tag_pushed"] = false
+	tag, _ := gitref.DeployedTag(t.Name)
+	if err := gitref.MoveDeployedTag(git, g.dir, t.Name, pm.Commit); err != nil {
+		msg := fmt.Sprintf("the policy move did not update the tag: %s. The next deploy for %s is still judged by the policy at the old tag", err, t.Name)
+		res.AddCheck("tag", run.StatusFail, msg)
+		res.Degrade(run.StatusFail)
+		c.Annotate(ci.Errors, "deploy: "+msg)
+		return app.finish(res, c, g)
+	}
+	res.Facts["deploy.tag"] = tag
+	if err := gitref.PushDeployedTag(git, g.dir, gitref.DefaultRemote, t.Name); err != nil {
+		msg := fmt.Sprintf("%s moved to %s in the checkout but was not pushed: %s. Until it is pushed, the next deploy for %s is still judged by the policy at the old tag", tag, short(pm.Commit), err, t.Name)
+		res.AddCheck("tag", run.StatusSkipped, msg)
+		c.Annotate(ci.Warning, "deploy: "+msg)
+		return app.finish(res, c, g)
+	}
+	res.Facts["deploy.tag_pushed"] = true
+	res.AddCheck("tag", run.StatusPass, fmt.Sprintf("%s moved to %s and pushed, a policy move with no metadata", tag, short(pm.Commit)))
 	return app.finish(res, c, g)
 }
 
@@ -405,8 +500,16 @@ func (app *App) verifyPermit(o *deployOptions, g *globals, cfg *config.Config, w
 	if err != nil {
 		return permit.Permit{}, fmt.Errorf("read PERMIT: %w", err)
 	}
-	// An operations PERMIT never authorizes a deploy, and the refusal comes before the signature,
-	// the PERMIT's plan hash or any login. It also holds when verify is replaced in a test.
+	// An operations or read PERMIT never authorizes a deploy, and the refusal comes before the
+	// signature, the PERMIT's plan hash or any login. It also holds when verify is replaced in
+	// a test. A policy PERMIT is verified like a deploy PERMIT, and deploy then moves only the
+	// tag.
+	if pm.KindOf() == permit.KindPolicy {
+		if err := permitFuncs.verifyPolicy(pm, verifier, want); err != nil {
+			return pm, fmt.Errorf("PERMIT %s does not allow this policy move: %w", pm.ID, err)
+		}
+		return pm, nil
+	}
 	if err := permit.RefuseNonDeploy(pm); err != nil {
 		return pm, fmt.Errorf("PERMIT %s does not allow this deploy: %w", pm.ID, err)
 	}

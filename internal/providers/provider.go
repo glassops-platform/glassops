@@ -118,6 +118,11 @@ type ChangeSet struct {
 	// Agents are the agents this plan releases as a new version and a switch. Their copies are
 	// under Dir, so SHA256 covers them, and their members are not in Manifest.
 	Agents []AgentRelease `json:"agents,omitempty"`
+	// PolicyOnly is a hint from plan, set only when the plan is empty and a file that changed
+	// since the target's deployed tag is a policy file. It lets the pipeline runner still run
+	// gate and deploy after an empty plan. It is no evidence: gate reads the history itself and
+	// never reads this field, and no digest covers it.
+	PolicyOnly bool `json:"policy_only,omitempty"`
 }
 
 // WriteChangeSet writes cs as indented JSON.

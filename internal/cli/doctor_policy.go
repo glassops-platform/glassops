@@ -36,6 +36,7 @@ func (app *App) doctorPolicyChecks(res *run.Result, c ci.CI, cfg *config.Config,
 			c.Annotate(ci.Errors, "doctor permit.oidc: "+msg)
 		}
 	}
+	app.doctorTestLevels(res, cfg)
 	app.doctorPolicyPaths(res, cfg, dir)
 	if event == "push" && (len(cfg.Policy.ProtectedPaths) > 0 || cfg.Policy.PriorPolicy) {
 		out, err := app.Run(dir, "git", "rev-parse", "--is-shallow-repository")
@@ -148,5 +149,32 @@ func (app *App) doctorPolicyPaths(res *run.Result, cfg *config.Config, dir strin
 	}
 	if len(problems) > 0 {
 		res.AddCheck("policy.paths", run.StatusPass, "warning: "+strings.Join(problems, ". "))
+	}
+}
+
+// doctorTestLevels reports each tier's allowed test levels and its default, from
+// salesforce.test_level and test.level. It is information only and never fails. Nothing is
+// reported when neither setting is in the config.
+func (app *App) doctorTestLevels(res *run.Result, cfg *config.Config) {
+	for _, s := range []struct {
+		name   string
+		levels map[string]config.LevelList
+	}{
+		{settingSalesforceLevel, cfg.Salesforce.TestLevel},
+		{settingTestLevel, cfg.Test.Level},
+	} {
+		if len(s.levels) == 0 {
+			continue
+		}
+		tiers := make([]string, 0, len(s.levels))
+		for t := range s.levels {
+			tiers = append(tiers, t)
+		}
+		sort.Strings(tiers)
+		parts := make([]string, 0, len(tiers))
+		for _, t := range tiers {
+			parts = append(parts, fmt.Sprintf("%s: %s", t, levelsText(s.levels[t])))
+		}
+		res.AddCheck("config."+s.name, run.StatusPass, strings.Join(parts, ". ")+". --test-level may choose any listed level for a tier")
 	}
 }

@@ -25,6 +25,10 @@ inputs:
     description: The directory glassops runs in, relative to the workspace.
     required: false
     default: '.'
+  test-level:
+    description: The Salesforce test level for this run, one of the levels the config allows for the target's tier, for example RunLocalTests or RunRelevantTests. Empty means the tier default. Passed to the container as GLASSOPS_TEST_LEVEL.
+    required: false
+    default: ''
 
 outputs:
   exit-code:
@@ -42,6 +46,7 @@ runs:
         INPUT_ENV: ${{ inputs.env }}
         INPUT_TOKEN: ${{ inputs.github-token }}
         INPUT_WORKDIR: ${{ inputs.working-directory }}
+        INPUT_TEST_LEVEL: ${{ inputs.test-level }}
         ACTION_REF: ${{ github.action_ref }}
       run: |
         set -u
@@ -86,6 +91,10 @@ runs:
         if [ -n "$INPUT_TOKEN" ]; then
           args+=(-e GITHUB_TOKEN)
           export GITHUB_TOKEN="$INPUT_TOKEN"
+        fi
+        if [ -n "${INPUT_TEST_LEVEL:-}" ]; then
+          args+=(-e GLASSOPS_TEST_LEVEL)
+          export GLASSOPS_TEST_LEVEL="$INPUT_TEST_LEVEL"
         fi
         while IFS= read -r name; do
           name="${name//[[:space:]]/}"

@@ -112,7 +112,14 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"With --read, --pr and --pr-head it makes a read PERMIT for read operations and one pull\n" +
 			"request. It needs Sigstore signing. It logs in with the read operation's read-only\n" +
 			"login and its inspector, proves the login is read only, checks the pull request and\n" +
-			"the API reserve, and binds the data params the pull request's job produced.",
+			"the API reserve, and binds the data params the pull request's job produced.\n" +
+			"The deploy PERMIT records the test level for the target's tier, the tier's first\n" +
+			"salesforce.test_level or the level --test-level picks from its list, and deploy and\n" +
+			"verify use that level. A validation binds only at the same level.\n" +
+			"When the plan is empty, the target has a deployed tag, policy files changed since it\n" +
+			"and policy.prior_policy applies, gate makes a policy PERMIT instead. It authorizes\n" +
+			"only moving the deployed tag, runs window, blackout and separation_of_duties under\n" +
+			"both policies, and the deployed tag's commit must be an ancestor of this commit.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.gate(cmd.Context(), g, o)
@@ -150,6 +157,11 @@ type gateRun struct {
 	notes []policy.Result
 	// priorView is the prior policy view when the policy at the deployed tag is evaluated.
 	priorView *config.Config
+	// policyMove is true when this gate issues a policy PERMIT, for a change that moves no
+	// metadata, instead of a deploy PERMIT.
+	policyMove bool
+	// testLevel is the test level this PERMIT binds, and a validation binds only at that level.
+	testLevel string
 }
 
 func (r *gateRun) evidenceFail(name, detail string) {
@@ -248,10 +260,22 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		return app.finish(res, c, g)
 	}
 	res.Facts["target.source"] = targetSource(t)
+	// The chosen test level must be one the tier lists, and this is checked before any login.
+	pick, err := pickLevel(settingSalesforceLevel, cfg.Salesforce.TestLevel, t.Tier, app.chosenTestLevel(g))
+	if err != nil {
+		res.AddCheck("test_level", run.StatusError, err.Error())
+		return app.finish(res, c, g)
+	}
 
-	gr := &gateRun{app: app, cfg: cfg, proj: proj, doc: facts.New()}
+	gr := &gateRun{app: app, cfg: cfg, proj: proj, doc: facts.New(), testLevel: pick.Level}
 	// A Rego rule reads this to tell a deploy PERMIT from an operations PERMIT.
 	gr.doc.Set(factPermitKind, permit.KindDeploy)
+	if pick.Level != "" {
+		gr.doc.Set(factPermitTestLevel, pick.Level)
+		gr.doc.Set(factPermitTestLevelSource, pick.Source)
+		res.Facts["gate.test_level"] = pick.Level
+		res.Facts["gate.test_level_source"] = pick.Source
+	}
 	cictx := c.Context()
 	if cictx.SHA == "" {
 		gr.evidenceFail("commit", "the CI reported no commit, so the PERMIT cannot be bound to one")
@@ -283,6 +307,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	// The policy facts and the prior policy come before the ci facts, because the label
 	// evidence covers the labels of both policies. policyFacts reads no ci fact.
 	var prior *priorState
+	var policyMoveCheckResult *policy.Result
 	if !ephemeral {
 		hist := gr.policyFacts(policyInput{
 			dir: g.dir, target: o.target, commit: cictx.SHA, ci: c,
@@ -291,6 +316,17 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		prior = gr.preparePrior(policyInput{dir: g.dir, configRel: configRelPath(g.dir, loaded.Path)}, hist)
 		defer prior.cleanup()
 		prior.record(res)
+		if policyMoveApplies(cs, ephemeral, hist, prior) {
+			// An empty plan that changes policy files, judged by the policy at the tag as well,
+			// gets a PERMIT that moves the tag and nothing else. Rego sees the kind.
+			gr.policyMove = true
+			gr.doc.Set(factPermitKind, permit.KindPolicy)
+			res.Facts["gate.kind"] = permit.KindPolicy
+			ch := gr.policyMoveResult(g.dir, hist.base, cictx.SHA)
+			policyMoveCheckResult = &ch
+			validated = nil
+			bound = policy.Result{Rule: "validation.bound", Outcome: policy.Skipped, Detail: "a policy PERMIT binds no validation"}
+		}
 	}
 	gr.ciFacts(ctx, cictx, !ephemeral)
 
@@ -324,7 +360,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 			Detail:  "ephemeral target, automatic PERMIT with only the org Id guard applied",
 		})
 	} else {
-		rules := gateRules()
+		rules := gr.rules()
 		if len(rules) == 0 {
 			// An empty rule set would allow everything, so it is a defect, never a pass.
 			gr.evidenceFail("policy", "no policy rules are loaded")
@@ -340,6 +376,12 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		checks = append(checks, vp)
 		if vp.Outcome.Denies() {
 			allow = false
+		}
+		if policyMoveCheckResult != nil {
+			checks = append(checks, *policyMoveCheckResult)
+			if policyMoveCheckResult.Outcome.Denies() {
+				allow = false
+			}
 		}
 		if prior != nil && prior.mode == priorEvaluated {
 			pallow, pchecks, perr := gr.evalPrior(ctx, prior, g.dir, cictx.SHA, t, cs, now)
@@ -386,11 +428,16 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		ChangeSetSHA256:     permit.ChangeSetDigest(cs),
 		DeployCommandSHA256: commandSHA,
 		ExecCommandsSHA256:  execSHAs,
+		Kind:                gr.permitKind(),
 		Validation:          validated,
 		ValidateResult:      gr.validateResult(t, cs),
+		TestLevel:           pick.Level,
 		OpsPermits:          opsRefs,
 		Agents:              cs.Agents,
 		Checks:              checks,
+	}
+	if gr.policyMove {
+		p.ValidateResult = nil
 	}
 	if p.ID == "" {
 		res.AddCheck("permit", run.StatusError, "could not generate a PERMIT Id")
@@ -585,6 +632,9 @@ func (r *gateRun) validatePassed(t providers.Target, cs providers.ChangeSet) pol
 func (r *gateRun) validatePassedFor(cfg *config.Config, t providers.Target, cs providers.ChangeSet) policy.Result {
 	const rule = "validate_passed"
 	skip := func(why string) policy.Result { return policy.Result{Rule: rule, Outcome: policy.Skipped, Detail: why} }
+	if r.policyMove {
+		return skip(policyNoMetadata)
+	}
 	if !slices.Contains(cfg.Policy.Rules.ValidatePassedTiers(), t.Tier) {
 		return skip(fmt.Sprintf("policy.rules.validate_passed does not cover tier %s", t.Tier))
 	}
@@ -657,6 +707,8 @@ func (r *gateRun) validation(rr run.Result, t providers.Target, cs providers.Cha
 		return skip("the validate result does not record which change set it validated")
 	case changeSet != permit.ChangeSetDigest(cs):
 		return skip("the validate result is for a different change set")
+	case level != r.testLevel:
+		return skip(fmt.Sprintf("the validation ran at test level %q and this PERMIT's test level is %q", level, r.testLevel))
 	case ranNoTests(rr.Facts[prefix+"tests_total"]):
 		// [confirmed] A production org refused to quick deploy a RunRelevantTests validation
 		// that ran no tests, with no other deploy in between, and quick deployed one that ran

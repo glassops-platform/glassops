@@ -165,7 +165,16 @@ func (app *App) permitVerify(g *globals, o *permitVerifyOptions) error {
 		return stop("deploy_command", err)
 	}
 	canon := proj.provider.CanonicalID
-	err = permit.Verify(p, signer, permit.Expect{
+	verify := permit.Verify
+	if p.KindOf() == permit.KindPolicy {
+		// A policy PERMIT binds the same things, for an empty change set.
+		verify = permit.VerifyPolicy
+		if !cs.Empty {
+			res.AddCheck("permit", run.StatusFail, "this is a policy PERMIT, which authorizes no metadata, and the plan has changes")
+			return app.finish(res, c, g)
+		}
+	}
+	err = verify(p, signer, permit.Expect{
 		TargetName:   o.target,
 		TargetID:     canon(t.ID),
 		Commit:       commit,

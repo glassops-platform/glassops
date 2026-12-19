@@ -572,3 +572,52 @@ salesforce:
 		})
 	}
 }
+
+// A policy move deployed no metadata, so verify skips by the deploy result's fact or by the
+// PERMIT the result names, before any login.
+func TestVerifySkipsAPolicyMove(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(t *testing.T, h *vfyHarness)
+	}{
+		{"deploy result fact", func(t *testing.T, h *vfyHarness) {
+			h.writeDeployResult(t, func(r *run.Result) { r.Facts["deploy.policy_move"] = true; delete(r.Facts, "deploy.id") })
+		}},
+		{"policy PERMIT", func(t *testing.T, h *vfyHarness) {
+			h.write(t, filepath.FromSlash(".glassops/permit.json"), `{"schema":"glassops.permit/v1","id":"a1b2c3d4","kind":"policy","target":{"name":"prod"}}`)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newVerifyHarness(t, vfyConfig, vfyAllPass())
+			tc.edit(t, h)
+			if code := h.verify(); code != exitcode.OK {
+				t.Fatalf("exit %d, output:\n%s", code, h.out)
+			}
+			r := h.result(t, "verify")
+			if r.Status != run.StatusEmpty || h.authCalls != 0 || h.calls != 0 {
+				t.Fatalf("status %s, logins %d, verifies %d", r.Status, h.authCalls, h.calls)
+			}
+			if d := checkDetail(r, "verify"); !strings.Contains(d, "a policy move deploys no metadata") {
+				t.Fatalf("reason %q", d)
+			}
+		})
+	}
+}
+
+// An older deploy result names no level, so verify reads the one the PERMIT binds.
+func TestVerifyReadsThePermitsTestLevel(t *testing.T) {
+	h := newVerifyHarness(t, vfyConfig, vfyAllPass())
+	h.write(t, filepath.FromSlash(".glassops/permit.json"), `{"schema":"glassops.permit/v1","id":"a1b2c3d4","test_level":"RunRelevantTests","target":{"name":"prod"}}`)
+	if code := h.verify(); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	if h.req.Deploy.TestLevel != "RunRelevantTests" {
+		t.Fatalf("level %q", h.req.Deploy.TestLevel)
+	}
+	// Another PERMIT's level is not used.
+	h2 := newVerifyHarness(t, vfyConfig, vfyAllPass())
+	h2.write(t, filepath.FromSlash(".glassops/permit.json"), `{"schema":"glassops.permit/v1","id":"other","test_level":"RunRelevantTests","target":{"name":"prod"}}`)
+	if code := h2.verify(); code != exitcode.OK || h2.req.Deploy.TestLevel != "RunLocalTests" {
+		t.Fatalf("exit %d, level %q", code, h2.req.Deploy.TestLevel)
+	}
+}

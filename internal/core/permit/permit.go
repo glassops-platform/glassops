@@ -30,6 +30,10 @@ const (
 	KindDeploy     = "deploy"
 	KindOperations = "operations"
 	KindRead       = "read"
+	// KindPolicy is made by gate when a change moves no metadata and only changes policy files.
+	// It authorizes deploy to move the deployed tag and nothing else. It is signed and verified
+	// like a deploy PERMIT, with the deploy signer and identity.
+	KindPolicy = "policy"
 )
 
 // KeyEnv is the variable the HMAC key is read from.
@@ -130,6 +134,12 @@ type Permit struct {
 	// v1.6.0-rc.5 refuses a PERMIT that carries it.
 	OpsPermits []OpsPermitRef `json:"ops_permits,omitempty"`
 	Validation *Validation    `json:"validation,omitempty"`
+	// TestLevel is the test level gate resolved for the target's tier: the tier's first
+	// configured level, or the one the run chose with --test-level from the tier's list.
+	// deploy and verify use this level and never read their own flag. Empty means no level was
+	// configured, and an older PERMIT has none, so deploy falls back to the config's default.
+	// A reader older than v1.9 refuses a PERMIT that carries it.
+	TestLevel string `json:"test_level,omitempty"`
 	// Agents are the agent releases a deploy PERMIT allows, copied from the change set: deploy
 	// switches each agent only to the version named here. A reader older than v1.7 refuses a
 	// PERMIT that carries it.
@@ -337,7 +347,20 @@ func Sign(p *Permit, s Signer) error {
 // want names one, and the exec step command when want names one. The error wraps the matching sentinel and says which check failed, never
 // any key material.
 func Verify(p Permit, s Signer, want Expect) error {
-	if err := refuseKind(p, KindDeploy); err != nil {
+	return verifyBound(p, s, want, KindDeploy)
+}
+
+// VerifyPolicy is Verify for a policy PERMIT, the kind gate issues for a change that moves no
+// metadata. It runs the same checks, so the PERMIT binds the commit, the empty plan, the config
+// and the change set, and it refuses a PERMIT of any other kind. A policy PERMIT never
+// authorizes a metadata deploy, so the caller must also require an empty change set.
+func VerifyPolicy(p Permit, s Signer, want Expect) error {
+	return verifyBound(p, s, want, KindPolicy)
+}
+
+// verifyBound is the check Verify and VerifyPolicy share, for a PERMIT that must be of kind.
+func verifyBound(p Permit, s Signer, want Expect, kind string) error {
+	if err := refuseKind(p, kind); err != nil {
 		return err
 	}
 	if p.Signature.Value == "" {

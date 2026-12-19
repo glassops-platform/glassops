@@ -105,6 +105,7 @@ For a step that does not fit a pipeline, the [GlassOps CLI action](https://githu
 | `env` | Names of environment variables to pass through to the container, one per line. Set the values with `env` on the step |
 | `github-token` | Passed to the container as `GITHUB_TOKEN`. Empty passes none. `gate` needs it |
 | `working-directory` | The directory `glassops` runs in, relative to the workspace. The default is `.` |
+| `test-level` | The test level for this run, one of the levels the config allows for the target's tier, such as `RunLocalTests` or `RunRelevantTests`. Empty means the tier default |
 
 A step whose command is `setup` keeps the sf plugins it installs for the later action steps of the same job. See [Plugins across action steps](docs/guides/deploy-with-github.md#plugins-across-action-steps).
 

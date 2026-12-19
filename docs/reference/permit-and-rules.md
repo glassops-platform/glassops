@@ -11,7 +11,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | Field | Meaning |
 |---|---|
 | `id` | A random identifier, in hex |
-| `kind` | Optional. Absent means a deploy PERMIT, as every PERMIT before v1.3 was. `operations` means an [operations PERMIT](#operations-permit), made by `gate --ops`, which can never authorize a deploy. `read` means a [read PERMIT](#read-permit), made by `gate --read`, which can authorize a read operation and nothing else. A reader older than v1.3 refuses a PERMIT that carries it |
+| `kind` | Optional. Absent means a deploy PERMIT, as every PERMIT before v1.3 was. `operations` means an [operations PERMIT](#operations-permit), made by `gate --ops`, which can never authorize a deploy. `read` means a [read PERMIT](#read-permit), made by `gate --read`, which can authorize a read operation and nothing else. `policy` means a [policy PERMIT](#policy-permit), which can authorize only a move of the deployed tag. A reader older than v1.3 refuses a PERMIT that carries it |
 | `allow` | `true` or `false`. A deny is recorded as a PERMIT too |
 | `issued_at`, `expires_at` | When it was made and when it stops being valid. The lifetime is `policy.permit_ttl`, or less when the target's tier has deploy windows: the PERMIT then expires when the window that held the gate's clock closes, or when a blackout that covers the tier next begins |
 | `target` | The target `name`, `tier`, `id` and `kind`. The Id and kind are what the login reported, unless `--no-connect` was used. Then `kind` is the kind the config requires, from the tier or `targets.<name>.kind`, and `kind_source` is `declared`. `kind_source` is absent when the guard observed the kind or the kind is `unknown`. A reader older than the release that added it refuses a PERMIT that carries it |
@@ -27,6 +27,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `pull_request` | Only for a read PERMIT. The pull request `number`, its `head_sha`, whether it is from a `fork`, the fork `label` found, and the `run_id` of the workflow run that started the trusted job. See [Read PERMIT](#read-permit) |
 | `read_only` | Only for a read PERMIT. The proof for the one login: `login`, `writable_objects`, `system_permissions` and `code`, the Apex classes and pages it can run with the SHA-256 of each body |
 | `reserve` | Only for a read PERMIT on a target or login with a reserve. The daily API requests `remaining`, the `max`, and the `floor` that had to stay left |
+| `test_level` | The test level this PERMIT is for, for a deploy PERMIT of a Salesforce target. It is the level `gate` resolved for the tier, either the first level of the tier's list or the one `--test-level` picked. `deploy` and `verify` use it, see [Test level](#test-level). |
 | `validation` | Optional. The deploy Id of a passed check-only validation, its test level and `passed` |
 | `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
 | `agents` | Optional. The agents the plan releases as a new version, copied from the plan: `bot`, `target`, `from_version`, `to_version`, `release`, `user_sha256`, `dir` and `tests`. `deploy` switches only these. The change set hash covers them too. `user_sha256` is a plain SHA-256 of the agent user's username, so it confirms a guessed username. A reader older than v1.7 refuses a PERMIT that carries it. See [Release an agent as a new version](../guides/release-an-agent.md) |
@@ -169,14 +170,16 @@ The prior policy runs every built-in rule and every Rego file over the same fact
 
 ### Loosening a rule on purpose
 
-With `policy.prior_policy` on, a looser rule takes two deploys, and `gate` has no override for it.
+With `policy.prior_policy` on, a looser rule takes one deploy of its own, and `gate` has no override for it.
 
-1. Merge the change that loosens the rule, for example a lower `coverage_min`, a removed blackout or a wider allowlist. The deploy that carries it is judged by its own policy and by the policy at the tag, so that deploy must also pass the old rule. A change that only loosens a rule usually passes, because it holds nothing the old rule denies. For example, `coverage_min` is skipped when the change set has no Apex class.
-2. When that deploy succeeds, the tag moves to its commit. From the next deploy on, the policy at the tag is the looser one, and it applies.
+1. Merge the change that loosens the rule, for example a lower `coverage_min`, a removed blackout or a wider allowlist. The change is judged by its own policy and by the policy at the tag, so it must also pass the old rule. A change that only loosens a rule usually passes, because it holds nothing the old rule denies. When the change touches policy files and no metadata, `gate` issues a [policy PERMIT](#policy-permit), and `deploy` with it moves the tag to the commit. A change that carries metadata too gets a deploy PERMIT, and the tag moves when that deploy succeeds. For example, `coverage_min` is skipped when the change set has no Apex class.
+2. From the next deploy on, the policy at the tag is the looser one, and it applies.
 
-Turning `policy.prior_policy` off works the same way. The change that sets it to `false` is judged once by the policy at the tag, and the next deploy runs with it off.
+Turning `policy.prior_policy` off works the same way. The change that sets it to `false` is judged once by the policy at the tag, and the next deploy runs with it off. When the config at the tag has it on, a policy-only change that turns it off still gets a policy PERMIT and moves the tag, so the next deploy runs with it off.
 
-Only a deploy that changes metadata moves the tag. A deploy whose change set is empty ends with status `empty` before the tag moves, so a commit that changes only the policy does not move it. The looser rule then applies after the next deploy that changes metadata and passes the old rule. When the change you need to ship is the one the old rule denies, first ship a smaller change that passes the old rule and carries the policy change, then ship the real change.
+Without `policy.prior_policy`, in the current config and at the tag, nothing changes. A change set that is empty ends with status `empty` before the tag moves, so a commit that changes only the policy does not move it. The tag matters only when the prior policy is read, so there is nothing to gain from moving it.
+
+A caller that filters its push trigger by path must include the policy paths, which are the config file, the Rego files and `policy.protected_paths`. Otherwise a commit that changes only policy starts no run and the tag does not move.
 
 Every deploy PERMIT that runs the policy at the tag records `gate.prior_policy` as `evaluated`, the tag's commit in `gate.prior_policy_commit`, the hash of the tag's config in `gate.prior_policy_config_sha256`, and the check `policy.prior` or the denials `prior.<rule>`. A loosening needs no extra approval from GlassOps. The approvals your policy already asks for, such as a protected environment, still apply.
 
@@ -233,6 +236,49 @@ The operation step and `glassops op` read the values from the PERMIT only. They 
 An HMAC key held by a scheduled job is a bigger exposure than one held by a deploy job behind an environment approval. Sigstore keyless signing ties the signature to the workflow's identity, so a PERMIT made by a fork or another workflow fails verification. Set `policy.operations.signing: sigstore` to require it for operations, see [Sigstore signing](sigstore-signing.md). With it set, an HMAC PERMIT is refused on its algorithm. When the scheduled job is a different workflow from the deploy, also set `policy.operations.identity` to that workflow, see [`policy.operations`](config.md#policyoperations).
 
 Rego rules see `permit.kind` in the facts, `deploy` or `operations`, `ops.login` when the operations run as a named login, and one `permit.params.<operation>.<param>` fact per bound value, so a team can write rules of its own for operations and their values.
+
+---
+
+## Policy PERMIT
+
+With `policy.prior_policy` on, a change that touches policy files and no metadata would otherwise never move `glassops/deployed/<target>`: its plan is empty, so `plan_not_empty` fails it and `deploy` ends as `empty` before the tag moves. `gate` issues a PERMIT of kind `policy` for it instead. It is judged by the current policy and by the policy at the deployed tag, and `deploy` with it moves the tag and nothing else. See [Loosening a rule on purpose](#loosening-a-rule-on-purpose).
+
+`gate` issues it only when all of these hold. It reads each from git, never from the plan file:
+
+- `policy.prior_policy` is on, in the current config or in the config at the deployed tag.
+- The plan is empty.
+- The target has a deployed tag, and the tag's commit is an ancestor of the commit. When it is not, the check `policy.move` denies.
+- `change.policy_touched` is `true`.
+
+When one of these does not hold, the PERMIT is a deploy PERMIT as before, and an empty plan is denied by `plan_not_empty`.
+
+A policy PERMIT differs from a deploy PERMIT in these ways:
+
+| | Deploy PERMIT | Policy PERMIT |
+|---|---|---|
+| `kind` | absent | `policy` |
+| `plan_sha256`, `change_set_sha256` | the plan and change set hashes | the hashes of the empty plan and change set |
+| `validation`, `agents`, `ops_permits` | when they apply | absent |
+| Lifetime | `policy.permit_ttl`, or less at a window end or blackout | the same |
+| Signing | `policy.permit.signing`, `identity`, `issuer` | the same |
+| Judged by | the current policy, and the policy at the tag when `prior_policy` is on | both, always |
+| Approval | separation of duties, as configured | the same |
+| Authorizes | a deploy | a move of the deployed tag. It carries no metadata |
+
+What `gate` checks, in the PERMIT's `checks`, for the current policy and again for the policy at the tag as `prior.<rule>`:
+
+- `guard`, `window`, `blackout` and `separation_of_duties`, as for a deploy PERMIT.
+- `policy.move`: the tag's commit is an ancestor of the commit.
+- `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` are skipped with the detail `a policy PERMIT carries no metadata`.
+- Every Rego file, with `permit.kind` set to `policy`. A rule that denies on it blocks the move, see [Rego rules](rego-rules.md#the-permit-kind).
+
+The facts are `gate.kind` (`policy`) and `plan.policy_only` (a hint, see [`glassops plan`](cli.md#glassops-plan)). With `policy.prior_policy` on, `gate.prior_policy` is recorded as for a deploy PERMIT.
+
+`deploy` given a policy PERMIT verifies it (commit, plan, config and expiry), checks that git `HEAD` is the PERMIT's commit and no tracked file is modified, logs in to nothing and deploys nothing. Then it moves `glassops/deployed/<target>` to the commit and pushes it. A tag it cannot move in the checkout fails the step. A failed push is a warning, as for a metadata deploy, because a container with no git credentials cannot push and the runner pushes the tag after the step, as `glassops-deploy.yml` does. Until the tag is pushed, the next deploy is still judged by the policy at the old tag. It records the fact `deploy.policy_move` as `true`. `verify` skips a policy PERMIT, because nothing was deployed. A policy PERMIT can never authorize a deploy: a metadata `deploy` run and `op` refuse it by name.
+
+A change that carries metadata and policy files gets a deploy PERMIT, as before. The tag then moves when that deploy succeeds.
+
+A policy PERMIT does not review the policy change. The same two policies judge it with the same rules a deploy would meet, so a move is no weaker than the deploy that carried the change before. The approvals your policy already asks for, such as a protected environment, still apply.
 
 ---
 
@@ -317,12 +363,25 @@ The statement does not cover files the command writes outside the folder, and it
 
 ---
 
+## Test level
+
+Each tier lists the levels a run may use. The first is the default. `--test-level`, or the variable `GLASSOPS_TEST_LEVEL`, picks another level from the list for one run, see [Global flags](cli.md#global-flags). `gate` binds the chosen level into the PERMIT field `test_level`, and Rego sees it as `permit.test_level`, with `permit.test_level_source` set to `default` or `argument`.
+
+- A validation binds only when it ran at the PERMIT's level. A `validate.json` whose `validate.test_level` differs is not bound, and `deploy` runs a full deploy at the PERMIT's level.
+- `deploy` and `verify` use the PERMIT's level. A `deploy --test-level` that differs from it exits 2 before any login.
+- A level that is not in the tier's list exits 2 before any login, in every command.
+
+GlassOps has no built-in rule on the level. A Rego rule decides, see [Rego rules](rego-rules.md#the-test-level-facts).
+
+---
+
 ## Validation binding and quick deploy
 
 `gate` can bind a check-only validation into the PERMIT, so `deploy` can quick deploy it instead of deploying again. It binds the validation only when all of these hold for `.glassops/results/validate.json`:
 
 - The result passed.
 - It is for the same target name.
+- It ran at the PERMIT's test level (`validate.test_level`).
 - It was a check-only run with a deploy Id.
 - It records the plan hash it validated (`validate.plan_sha256`) and that hash equals the current plan.
 - It records the change set hash it validated (`validate.change_set_sha256`, the same hash as the PERMIT's `change_set_sha256`) and that hash equals the current change set. A validate result written before this fact existed has none, so it is not bound. Run `validate` again.
