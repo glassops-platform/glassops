@@ -269,7 +269,7 @@ What `gate` checks, in the PERMIT's `checks`, for the current policy and again f
 
 - `guard`, `window`, `blackout` and `separation_of_duties`, as for a deploy PERMIT.
 - `policy.move`: the tag's commit is an ancestor of the commit.
-- `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` are skipped with the detail `a policy PERMIT carries no metadata`.
+- `plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed` are skipped with the detail `a policy PERMIT carries no metadata`.
 - Every Rego file, with `permit.kind` set to `policy`. A rule that denies on it blocks the move, see [Rego rules](rego-rules.md#the-permit-kind).
 
 The facts are `gate.kind` (`policy`) and `plan.policy_only` (a hint, see [`glassops plan`](cli.md#glassops-plan)). With `policy.prior_policy` on, `gate.prior_policy` is recorded as for a deploy PERMIT.
