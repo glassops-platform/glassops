@@ -222,7 +222,7 @@ A change set that releases agents switches each agent to its new version after t
 
 A deploy the target reports as failed lists one problem line per component failure, per test failure and, when the status is not Succeeded, per coverage warning.
 
-**With a policy PERMIT.** Given a PERMIT of kind `policy`, `deploy` verifies it, checks the tree, logs in to nothing, deploys nothing, then moves the tag `glassops/deployed/<target>` to the commit and pushes it. Here a failed push fails the step, because the push is the whole point. It records the fact `deploy.policy_move` as `true`. See [Policy PERMIT](permit-and-rules.md#policy-permit). A metadata deploy refuses a policy PERMIT, and `verify` skips one.
+**With a policy PERMIT.** Given a PERMIT of kind `policy`, `deploy` verifies it, checks the tree, logs in to nothing, deploys nothing, then moves the tag `glassops/deployed/<target>` to the commit and pushes it. A tag it cannot move in the checkout fails the step, because moving the tag is the whole deploy. A failed push is a warning, as for a metadata deploy, so a runner that pushes the tag after the step, as `glassops-deploy.yml` does, still completes the move. It records the fact `deploy.policy_move` as `true`. See [Policy PERMIT](permit-and-rules.md#policy-permit). A metadata deploy refuses a policy PERMIT, and `verify` skips one.
 
 **Test level.** `deploy` uses the PERMIT's test level. A `--test-level` that differs from it exits 2 before any login.
 

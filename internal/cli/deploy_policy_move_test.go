@@ -65,17 +65,22 @@ func TestDeployPolicyPermitMovesTheTagAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestDeployPolicyPermitFailsWhenTheTagCannotBePushed(t *testing.T) {
+// In a container with no git credentials the push fails and the runner pushes the moved tag
+// afterwards, so a failed push only warns, as it does for a metadata deploy.
+func TestDeployPolicyPermitWarnsWhenTheTagCannotBePushed(t *testing.T) {
 	h := newPolicyDeployHarness(t, deployConfig, nil)
 	delete(h.tools, deployPushCmd)
-	if code := h.run(); code != exitcode.Fail {
-		t.Fatalf("exit %d, want 1. output:\n%s", code, h.out)
+	if code := h.run(); code != exitcode.OK {
+		t.Fatalf("exit %d, want 0. output:\n%s", code, h.out)
 	}
 	r := h.result(t, "deploy")
-	if checkStatus(r, "tag") != run.StatusFail || r.Facts["deploy.tag_pushed"] != false {
+	if checkStatus(r, "tag") != run.StatusSkipped || r.Facts["deploy.tag_pushed"] != false {
 		t.Fatalf("tag %s, pushed %v", checkStatus(r, "tag"), r.Facts["deploy.tag_pushed"])
 	}
-	// A metadata deploy only warns for the same failure.
+	if r.Facts["deploy.tag"] != "glassops/deployed/qa" || r.Facts["deploy.policy_move"] != true {
+		t.Fatalf("facts %+v", r.Facts)
+	}
+	// A metadata deploy behaves the same for the same failure.
 	m := newDeployHarness(t, deployConfig, nil)
 	delete(m.tools, deployPushCmd)
 	if code := m.run(); code != exitcode.OK {

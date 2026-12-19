@@ -326,8 +326,10 @@ func (app *App) deployTestLevel(g *globals, cfg *config.Config, t providers.Targ
 // deployPolicyMove is deploy given a policy PERMIT: no metadata is deployed, and the deployed
 // tag moves to the PERMIT's commit. The PERMIT has verified already. The plan must be empty,
 // the tree must be the PERMIT's commit, and the target must not be ephemeral. It logs in
-// nowhere and calls no provider. A tag that cannot be moved or pushed fails the step with exit
-// 1, because moving the tag is the whole deploy.
+// nowhere and calls no provider. A tag that cannot be moved in the checkout fails the step with
+// exit 1, because moving the tag is the whole deploy. A tag that cannot be pushed only warns, as
+// for a metadata deploy, because in a container with no git credentials the runner pushes it
+// after the step, as glassops-deploy.yml does.
 func (app *App) deployPolicyMove(g *globals, c ci.CI, res *run.Result, o *deployOptions, t providers.Target, cs providers.ChangeSet, pm permit.Permit) error {
 	stop := func(check string, err error) error {
 		res.AddCheck(check, run.StatusError, err.Error())
@@ -357,11 +359,7 @@ func (app *App) deployPolicyMove(g *globals, c ci.CI, res *run.Result, o *deploy
 	}
 	res.Facts["deploy.tag_pushed"] = false
 	tag, _ := gitref.DeployedTag(t.Name)
-	err := gitref.MoveDeployedTag(git, g.dir, t.Name, pm.Commit)
-	if err == nil {
-		err = gitref.PushDeployedTag(git, g.dir, gitref.DefaultRemote, t.Name)
-	}
-	if err != nil {
+	if err := gitref.MoveDeployedTag(git, g.dir, t.Name, pm.Commit); err != nil {
 		msg := fmt.Sprintf("the policy move did not update the tag: %s. The next deploy for %s is still judged by the policy at the old tag", err, t.Name)
 		res.AddCheck("tag", run.StatusFail, msg)
 		res.Degrade(run.StatusFail)
@@ -369,6 +367,12 @@ func (app *App) deployPolicyMove(g *globals, c ci.CI, res *run.Result, o *deploy
 		return app.finish(res, c, g)
 	}
 	res.Facts["deploy.tag"] = tag
+	if err := gitref.PushDeployedTag(git, g.dir, gitref.DefaultRemote, t.Name); err != nil {
+		msg := fmt.Sprintf("%s moved to %s in the checkout but was not pushed: %s. Until it is pushed, the next deploy for %s is still judged by the policy at the old tag", tag, short(pm.Commit), err, t.Name)
+		res.AddCheck("tag", run.StatusSkipped, msg)
+		c.Annotate(ci.Warning, "deploy: "+msg)
+		return app.finish(res, c, g)
+	}
 	res.Facts["deploy.tag_pushed"] = true
 	res.AddCheck("tag", run.StatusPass, fmt.Sprintf("%s moved to %s and pushed, a policy move with no metadata", tag, short(pm.Commit)))
 	return app.finish(res, c, g)
