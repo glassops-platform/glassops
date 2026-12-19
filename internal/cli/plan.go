@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -36,7 +38,9 @@ func newPlanCommand(app *App, g *globals) *cobra.Command {
 			"never been deployed to, so the whole source is planned and a notice says so.\n" +
 			"The scope is --scope, else targets.<target>.plan.scope, else\n" +
 			"salesforce.delta.enabled, else delta. A full plan reads no git history.\n" +
-			"A shallow clone is an error, never an empty plan.",
+			"A shallow clone is an error, never an empty plan.\n" +
+			"With --target, an empty plan whose changed files since the deployed tag include\n" +
+			"policy files is marked policy_only, so a pipeline still runs gate and deploy.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.plan(cmd.Context(), g, o)
@@ -163,6 +167,11 @@ func (app *App) plan(ctx context.Context, g *globals, o *planOptions) error {
 		}
 	}
 
+	if cs.Empty && o.target != "" && !firstDeploy {
+		cs.PolicyOnly = app.planPolicyOnly(g, cfg, o.target, cs, c, res)
+		res.Facts["plan.policy_only"] = cs.PolicyOnly
+	}
+
 	if err := providers.WriteChangeSet(planPath, cs); err != nil {
 		res.AddCheck("plan", run.StatusError, err.Error())
 		res.Errors = append(res.Errors, err.Error())
@@ -229,4 +238,61 @@ func short(sha string) string {
 		return sha[:8]
 	}
 	return sha
+}
+
+// planPolicyOnly reports whether an empty plan for target should still reach gate and deploy,
+// and records why not when it cannot tell. It is a hint for the pipeline runner only: gate
+// reads the history again and decides for itself. It is true when the target has a deployed tag,
+// a file that changed since that tag matches the current config's protected entries, and
+// policy.prior_policy is on in the current config or at the tag, because without it gate issues
+// no policy PERMIT and the run would only fail on plan_not_empty. Any problem reading git gives
+// false, which leaves the plan skipping every later step as it always has.
+func (app *App) planPolicyOnly(g *globals, cfg *config.Config, target string, cs providers.ChangeSet, c ci.CI, res *run.Result) bool {
+	if cs.Full || len(cs.Destructive) > 0 || len(cs.Agents) > 0 {
+		return false
+	}
+	git := func(dir string, args ...string) (string, error) {
+		out, err := app.Run(dir, "git", args...)
+		return strings.TrimSpace(string(out)), err
+	}
+	base, tagged, err := gitref.LastDeployed(git, g.dir, target)
+	if err != nil || !tagged {
+		return false
+	}
+	head, err := git(g.dir, "rev-parse", "HEAD")
+	if err != nil {
+		return false
+	}
+	prefix, err := gitref.ShowPrefix(git, g.dir)
+	if err != nil {
+		return false
+	}
+	changed, err := gitref.ChangedFiles(git, g.dir, base, head)
+	if err != nil {
+		return false
+	}
+	configRel := configRelPath(g.dir, g.configFile())
+	if len(matchProtected(protectedEntries(cfg, prefix, configRel, g.dir), changed)) == 0 {
+		return false
+	}
+	on := cfg.Policy.PriorPolicy
+	if !on && configRel != "" && slices.Contains(changed, path.Join(prefix, configRel)) {
+		// The change may turn prior_policy off, and the policy at the tag still judges it.
+		data, _, found, rerr := readTagConfig(git, g.dir, base, prefix, configRel)
+		switch {
+		case rerr != nil:
+			// The tag's config cannot be read, so gate decides alone and the plan stays as it was.
+		case found:
+			if tag, perr := config.Parse([]byte(data)); perr != nil {
+				on = tagTurnsPriorOn(data)
+			} else {
+				on = tag.Policy.PriorPolicy
+			}
+		}
+	}
+	if !on {
+		return false
+	}
+	c.Annotate(ci.Notice, "plan: the plan for "+target+" is empty and policy files changed since its deployed tag, so gate and deploy still run")
+	return true
 }

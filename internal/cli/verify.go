@@ -13,6 +13,7 @@ import (
 
 	"github.com/glassops-platform/glassops/internal/ci"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
+	"github.com/glassops-platform/glassops/internal/core/permit"
 	"github.com/glassops-platform/glassops/internal/core/run"
 	"github.com/glassops-platform/glassops/internal/providers"
 )
@@ -40,7 +41,8 @@ func newVerifyCommand(app *App, g *globals) *cobra.Command {
 			"check-only, tests run when the test level needs them, active Flows running as\n" +
 			"their latest version, and other deploys to the target in the same window. Last it\n" +
 			"runs verify.smoke when set. It writes verify.json, exits 1 when a check fails and 2\n" +
-			"on a tool error. It never deploys.",
+			"on a tool error. It never deploys. A policy move, a deploy given a policy PERMIT,\n" +
+			"deploys no metadata, so verify skips it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.verify(cmd.Context(), g, o)
@@ -91,6 +93,13 @@ func (app *App) verify(ctx context.Context, g *globals, o *verifyOptions) error 
 	if err != nil {
 		return stop("deploy_result", err)
 	}
+	// A policy move deployed no metadata, so there is nothing in the target to check. The
+	// deploy result says so, and so does a policy PERMIT whose Id the result names.
+	if app.isPolicyMove(g, dep) {
+		res.Status = run.StatusEmpty
+		res.AddCheck("verify", run.StatusSkipped, "a policy move deploys no metadata, so there is nothing to verify")
+		return app.finish(res, c, g)
+	}
 	if dep.Status == run.StatusEmpty {
 		res.Status = run.StatusEmpty
 		res.AddCheck("verify", run.StatusSkipped, "the deploy deployed nothing, so there is nothing to verify")
@@ -133,6 +142,9 @@ func (app *App) verify(ctx context.Context, g *globals, o *verifyOptions) error 
 	res.Facts["verify.plan_bound_to_deploy"] = bound
 	if level, ok := dep.Facts["deploy.test_level"].(string); ok {
 		rec.TestLevel = level
+	} else if pl := app.permitTestLevel(g, o.target, dep); pl != "" {
+		// An older deploy result names no level, so the PERMIT's is read the way deploy did.
+		rec.TestLevel = pl
 	} else {
 		rec.TestLevel = testLevelFor(proj.cfg.Salesforce.TestLevel, t.Tier)
 	}
@@ -216,6 +228,40 @@ func (app *App) verifySmoke(ctx context.Context, res *run.Result, c ci.CI, g *gl
 	if code != 0 {
 		c.Annotate(ci.Errors, fmt.Sprintf("verify: the smoke command exited %d", code))
 	}
+}
+
+// readDeployPermit reads the PERMIT file in the default place and returns it when it is the
+// PERMIT dep names for target. It is not verified, so callers use it only to decide what to
+// skip or which level to report, never to allow anything.
+func (app *App) readDeployPermit(g *globals, target string, dep run.Result) (permit.Permit, bool) {
+	id, _ := dep.Facts["deploy.permit_id"].(string)
+	if id == "" {
+		return permit.Permit{}, false
+	}
+	pm, err := permit.Read(filepath.Join(g.dir, ".glassops", "permit.json"))
+	if err != nil || pm.ID != id || pm.Target.Name != target {
+		return permit.Permit{}, false
+	}
+	return pm, true
+}
+
+// isPolicyMove reports whether dep is the result of deploy given a policy PERMIT.
+func (app *App) isPolicyMove(g *globals, dep run.Result) bool {
+	if v, _ := dep.Facts["deploy.policy_move"].(bool); v {
+		return true
+	}
+	pm, ok := app.readDeployPermit(g, dep.Target, dep)
+	return ok && pm.KindOf() == permit.KindPolicy
+}
+
+// permitTestLevel is the test level of the PERMIT dep ran under, or "" when it cannot be read
+// or binds none.
+func (app *App) permitTestLevel(g *globals, target string, dep run.Result) string {
+	pm, ok := app.readDeployPermit(g, target, dep)
+	if !ok {
+		return ""
+	}
+	return pm.TestLevel
 }
 
 // readDeployResult reads the result deploy wrote.

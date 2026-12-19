@@ -174,9 +174,11 @@ func (e Environment) NamePrefix() string {
 
 // Test holds the test step settings.
 type Test struct {
-	// Level maps a tier, or "default", to a test level name.
-	Level    map[string]string `yaml:"level,omitempty" json:"level,omitempty"`
-	Coverage Coverage          `yaml:"coverage,omitempty" json:"coverage,omitempty"`
+	// Level maps a tier, or "default", to the test levels it allows. A string is a list of one.
+	// The first level is the tier's default, and a run may choose another listed level with
+	// --test-level. Use LevelsFor to pick a tier's list.
+	Level    map[string]LevelList `yaml:"level,omitempty" json:"level,omitempty"`
+	Coverage Coverage             `yaml:"coverage,omitempty" json:"coverage,omitempty"`
 }
 
 // Coverage holds the minimum coverage percents the test step enforces. Nil means not set.
@@ -489,12 +491,15 @@ const (
 // Salesforce holds provider settings.
 type Salesforce struct {
 	// Engine is native, the only engine. Use EngineName to read it with the default, native.
-	Engine     string              `yaml:"engine,omitempty" json:"engine,omitempty"`
-	APIVersion string              `yaml:"api_version,omitempty" json:"api_version,omitempty"`
-	TestLevel  map[string]string   `yaml:"test_level,omitempty" json:"test_level,omitempty"`
-	Delta      Delta               `yaml:"delta,omitempty" json:"delta,omitempty"`
-	Deploy     SalesforceDeploy    `yaml:"deploy,omitempty" json:"deploy,omitempty"`
-	Ephemeral  SalesforceEphemeral `yaml:"ephemeral,omitempty" json:"ephemeral,omitempty"`
+	Engine     string `yaml:"engine,omitempty" json:"engine,omitempty"`
+	APIVersion string `yaml:"api_version,omitempty" json:"api_version,omitempty"`
+	// TestLevel maps a tier, or "default", to the test levels it allows. A string is a list of
+	// one. The first level is the tier's default, and a run may choose another listed level
+	// with --test-level. Use LevelsFor to pick a tier's list.
+	TestLevel map[string]LevelList `yaml:"test_level,omitempty" json:"test_level,omitempty"`
+	Delta     Delta                `yaml:"delta,omitempty" json:"delta,omitempty"`
+	Deploy    SalesforceDeploy     `yaml:"deploy,omitempty" json:"deploy,omitempty"`
+	Ephemeral SalesforceEphemeral  `yaml:"ephemeral,omitempty" json:"ephemeral,omitempty"`
 }
 
 // EngineName returns Engine, or EngineNative when it is not set.

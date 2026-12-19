@@ -298,3 +298,29 @@ func TestPermitPathOverridesResultsDir(t *testing.T) {
 }
 
 func jsonIndent(v any) ([]byte, error) { return json.MarshalIndent(v, "", "  ") }
+
+func TestSummaryNamesAPolicyMoveAndTheTestLevel(t *testing.T) {
+	dir := t.TempDir()
+	r := res("gate", 0, run.StatusPass, "prod")
+	_, _ = r.Write(dir, func() time.Time { return t0 })
+	p := permit.Permit{
+		Schema: permit.Schema, Kind: permit.KindPolicy, Allow: true, TestLevel: "RunRelevantTests",
+		Target: permit.Target{Name: "prod", Tier: "prod"},
+	}
+	writeJSON(t, filepath.Join(dir, "permit.json"), p)
+	b, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Summary(b)
+	if !strings.Contains(got, "Policy move, no metadata.") || !strings.Contains(got, "Test level: RunRelevantTests.") {
+		t.Fatalf("summary:\n%s", got)
+	}
+	// A deploy PERMIT with no level says neither.
+	p.Kind, p.TestLevel = "", ""
+	writeJSON(t, filepath.Join(dir, "permit.json"), p)
+	b, _ = Load(dir)
+	if got := Summary(b); strings.Contains(got, "Policy move") || strings.Contains(got, "Test level") {
+		t.Fatalf("summary:\n%s", got)
+	}
+}

@@ -115,7 +115,7 @@ func TestParseTestLevels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := cfg.Salesforce.TestLevel["prod"]; got != level {
+			if got := cfg.Salesforce.TestLevel["prod"].First(); got != level {
 				t.Fatalf("test_level.prod = %q, want %q", got, level)
 			}
 		})
@@ -337,7 +337,7 @@ func TestParsePhase4Config(t *testing.T) {
 	if got := cfg.Salesforce.Ephemeral.SeedMode(); got != SeedFull {
 		t.Fatalf("SeedMode = %q", got)
 	}
-	if cfg.Test.Level["default"] != "RunLocalTests" || *cfg.Test.Coverage.OrgMin != 75 || *cfg.Test.Coverage.ClassMin != 70 || cfg.Test.Coverage.ClassScope != "all" {
+	if cfg.Test.Level["default"].First() != "RunLocalTests" || *cfg.Test.Coverage.OrgMin != 75 || *cfg.Test.Coverage.ClassMin != 70 || cfg.Test.Coverage.ClassScope != "all" {
 		t.Fatalf("test = %+v", cfg.Test)
 	}
 	if !reflect.DeepEqual(cfg.Check.Scripts, []Script{{Name: "lint", Run: "npm run lint"}}) {

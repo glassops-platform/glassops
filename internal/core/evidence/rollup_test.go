@@ -264,3 +264,19 @@ func validateRollup(t *testing.T, data []byte) {
 		t.Fatalf("rollup does not match schemas/evidence-rollup.json: %v\n%s", err, data)
 	}
 }
+
+func TestRollUpCountsAPolicyPermitUnderItsOwnKind(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a", PermitFile),
+		rollupPermitJSON(t, "p-9", "policy", "prod", "sigstore-bundle", true, "2026-12-10T10:00:00Z",
+			testCheck{"plan_not_empty", "skipped"}, testCheck{"policy.move", "pass"}))
+	writeFile(t, filepath.Join(root, "b", PermitFile),
+		rollupPermitJSON(t, "p-10", "", "prod", "sigstore-bundle", false, "2026-12-11T10:00:00Z"))
+	r, err := RollUp(RollupOptions{Paths: []string{root}, Now: rollupNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Permits != 2 || r.ByKind["policy"] == nil || r.ByKind["policy"].Allow != 1 || r.ByKind["deploy"] == nil || r.ByKind["deploy"].Deny != 1 {
+		t.Fatalf("by kind: %+v", r.ByKind)
+	}
+}

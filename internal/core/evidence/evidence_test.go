@@ -513,3 +513,16 @@ func TestPackRefusesARunNameThatIsNotOneFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestPackRecordsAPolicyPermitAsItsOwnKind(t *testing.T) {
+	f := newFixture(t)
+	f.result(t, "gate", run.StatusPass, t0)
+	f.permit(t, func(p *permit.Permit) { p.Kind = permit.KindPolicy })
+	if _, err := Pack(f.options()); err != nil {
+		t.Fatal(err)
+	}
+	idx := readIndex(t, f.out)
+	if idx.Permit == nil || idx.Permit.Kind != permit.KindPolicy || idx.Decision != DecisionAllow {
+		t.Fatalf("index: %+v", idx.Permit)
+	}
+}
