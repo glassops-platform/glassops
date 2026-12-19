@@ -167,9 +167,22 @@ The prior policy runs every built-in rule and every Rego file over the same fact
 | The tag's commit is not an ancestor of the deploy commit | Not an error. It is noted in `policy.prior` |
 | The tag moves during the run | Changes nothing, because the SHA is read once |
 
+### Loosening a rule on purpose
+
+With `policy.prior_policy` on, a looser rule takes two deploys, and `gate` has no override for it.
+
+1. Merge the change that loosens the rule, for example a lower `coverage_min`, a removed blackout or a wider allowlist. The deploy that carries it is judged by its own policy and by the policy at the tag, so that deploy must also pass the old rule. A change that only loosens a rule usually passes, because it holds nothing the old rule denies. For example, `coverage_min` is skipped when the change set has no Apex class.
+2. When that deploy succeeds, the tag moves to its commit. From the next deploy on, the policy at the tag is the looser one, and it applies.
+
+Turning `policy.prior_policy` off works the same way. The change that sets it to `false` is judged once by the policy at the tag, and the next deploy runs with it off.
+
+Only a deploy that changes metadata moves the tag. A deploy whose change set is empty ends with status `empty` before the tag moves, so a commit that changes only the policy does not move it. The looser rule then applies after the next deploy that changes metadata and passes the old rule. When the change you need to ship is the one the old rule denies, first ship a smaller change that passes the old rule and carries the policy change, then ship the real change.
+
+Every deploy PERMIT that runs the policy at the tag records `gate.prior_policy` as `evaluated`, the tag's commit in `gate.prior_policy_commit`, the hash of the tag's config in `gate.prior_policy_config_sha256`, and the check `policy.prior` or the denials `prior.<rule>`. A loosening needs no extra approval from GlassOps. The approvals your policy already asks for, such as a protected environment, still apply.
+
 ### The tag is a trust root
 
-With `policy.prior_policy` on, the tag chooses which policy judges the next deploy. Only the deploy job may write `glassops/deployed/*`. Use a GitHub tag ruleset to enforce it. In a repository owned by a personal account, the ruleset cannot exempt the job's `GITHUB_TOKEN`, so the deploy job must push the tag with a deploy key or a GitHub App token. The reusable `glassops-deploy.yml` pushes it with the deploy key in the secret `GLASSOPS_TAG_PUSH_KEY`, see [the credential contract](../guides/deploy-with-github.md#the-credential-contract).
+With `policy.prior_policy` on, the tag chooses which policy judges the next deploy. Moving the tag to another commit changes that policy without a deploy. Deleting it makes the next deploy a first deploy: `plan` plans the whole source, `gate.prior_policy` is `none`, and no earlier policy is evaluated. A Rego rule can deny a production deploy when `gate.prior_policy` is `none` if you never expect another first deploy there. Only the deploy job may write `glassops/deployed/*`. Use a GitHub tag ruleset that restricts both updates and deletions to enforce it. In a repository owned by a personal account, the ruleset cannot exempt the job's `GITHUB_TOKEN`, so the deploy job must push the tag with a deploy key or a GitHub App token. The reusable `glassops-deploy.yml` pushes it with the deploy key in the secret `GLASSOPS_TAG_PUSH_KEY`, see [the credential contract](../guides/deploy-with-github.md#the-credential-contract).
 
 ---
 

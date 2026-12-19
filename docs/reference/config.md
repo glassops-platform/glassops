@@ -181,6 +181,7 @@ policy:
 - It is opt in. With the default, `gate` reads nothing from the tag for policy.
 - It runs for a deploy PERMIT on a target that is not ephemeral, when `change.policy_touched` is `true` and the target has a deployed tag. It does not run for operations PERMITs, read PERMITs or ephemeral targets.
 - It runs when the key is `true` in the current config or in the config at the tag. The change that turns it off is therefore judged once by the old policy.
+- A looser rule applies one deploy later, after a deploy that changes metadata and passes the old rule. See [Loosening a rule on purpose](permit-and-rules.md#loosening-a-rule-on-purpose).
 - It needs the git history, like [`policy.protected_paths`](#policyprotected_paths). When `gate` cannot read the history, it denies with the evidence failure `evidence.policy`.
 
 See [Policy at the deployed tag](permit-and-rules.md#policy-at-the-deployed-tag) for what is read at the tag and how the results are named.
