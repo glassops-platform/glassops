@@ -107,7 +107,7 @@ A release starts when a tag such as `v1.2.3` is pushed. The release workflow onl
 Details:
 
 - The binaries go to a draft GitHub release. Publishing it stays a deliberate step.
-- The images `ghcr.io/glassops-platform/glassops` and `ghcr.io/glassops-platform/glassops-analyzer` are built for `linux/amd64` and `linux/arm64`.
+- The images `ghcr.io/glassops-platform/glassops` and `ghcr.io/glassops-platform/glassops-analyzer` are built for `linux/amd64` and `linux/arm64`. Since v1.9.0-rc.2 each architecture builds on a runner of its own kind, not under emulation, and one tag holds both.
 - The moving tags `v1` and `latest` change only on a final release, so a prerelease never becomes what `@v1` runs.
 - They also never move back. `v1` moves only for the highest final version of major 1, and `latest` only for the highest final version of all, so a fix released on an older line, such as `v1.0.2` after `v1.1.0`, leaves both where they are. The plan job reads the repository's tags to decide.
 - The `v1` git tag moves last, after both images and the binaries exist. A caller of `@v1` never gets a workflow whose image is missing.
