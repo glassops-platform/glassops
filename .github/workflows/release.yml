@@ -97,8 +97,12 @@ jobs:
           fi
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F prerelease=true
 
-  image:
-    name: Release ${{ matrix.image.name }} Image
+  # Each architecture builds on a runner of its own kind, so arm64 runs natively and not under
+  # emulation, where the analyzer image's plugin install was killed in two release runs (npm
+  # exited with no code). Each build is pushed by digest only, with no tag. The image job below
+  # joins the two digests under the release tags, so a tag never points at one architecture.
+  image-build:
+    name: Build ${{ matrix.image.name }} Image (${{ matrix.platform.arch }})
     needs: [plan, license-scan]
     strategy:
       fail-fast: false
@@ -106,14 +110,15 @@ jobs:
         image:
           - { name: glassops, dockerfile: Dockerfile }
           - { name: glassops-analyzer, dockerfile: Dockerfile.analyzer }
-    runs-on: ubuntu-latest
+        platform:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.platform.runner }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v7
-
-      - uses: docker/setup-qemu-action@v4
 
       - uses: docker/setup-buildx-action@v4
 
@@ -123,27 +128,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - id: refs
-        name: List the image references
-        env:
-          IMAGE: ghcr.io/glassops-platform/${{ matrix.image.name }}
-          TAGS: ${{ needs.plan.outputs.image_tags }}
-        run: |
-          {
-            echo "tags<<EOF"
-            while read -r t; do
-              if [ -n "$t" ]; then echo "$IMAGE:$t"; fi
-            done <<< "$TAGS"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - uses: docker/build-push-action@v7
+      - id: build
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.image.dockerfile }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.refs.outputs.tags }}
+          platforms: linux/${{ matrix.platform.arch }}
+          outputs: type=image,name=ghcr.io/glassops-platform/${{ matrix.image.name }},push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.plan.outputs.version }}
@@ -151,6 +142,91 @@ jobs:
             org.opencontainers.image.licenses=Apache-2.0
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha,scope=${{ matrix.image.name }}
+
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          case "$DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::The build returned no digest: '$DIGEST'"; exit 1 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.image.name }}-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  image:
+    name: Release ${{ matrix.image }} Image
+    needs: [plan, image-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [glassops, glassops-analyzer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-${{ matrix.image }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag both architectures under the release tags
+        env:
+          IMAGE: ghcr.io/glassops-platform/${{ matrix.image }}
+          TAGS: ${{ needs.plan.outputs.image_tags }}
+        run: |
+          set -euo pipefail
+          sources=()
+          for f in "$RUNNER_TEMP"/digests/*; do
+            sources+=("$IMAGE@sha256:$(basename "$f")")
+          done
+          if [ "${#sources[@]}" -ne 2 ]; then
+            echo "::error::Expected 2 digests for $IMAGE, found ${#sources[@]}"
+            exit 1
+          fi
+          tags=()
+          while read -r t; do
+            if [ -n "$t" ]; then tags+=(-t "$IMAGE:$t"); fi
+          done <<< "$TAGS"
+          if [ "${#tags[@]}" -eq 0 ]; then
+            echo "::error::No image tags were planned"
+            exit 1
+          fi
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+
+      - name: Check every tag holds both architectures
+        env:
+          IMAGE: ghcr.io/glassops-platform/${{ matrix.image }}
+          TAGS: ${{ needs.plan.outputs.image_tags }}
+        run: |
+          set -euo pipefail
+          while read -r t; do
+            if [ -z "$t" ]; then continue; fi
+            arches="$(docker buildx imagetools inspect "$IMAGE:$t" --format '{{json .Manifest}}' \
+              | jq -r '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort | join(",")')"
+            if [ "$arches" != "amd64,arm64" ]; then
+              echo "::error::$IMAGE:$t holds '$arches', expected amd64,arm64"
+              exit 1
+            fi
+            echo "$IMAGE:$t holds $arches" >> "$GITHUB_STEP_SUMMARY"
+          done <<< "$TAGS"
 
   # The moving major tag. It is created after both images and the binaries exist, so a caller of
   # @v1 never gets a workflow whose image is missing. A tag pushed with the workflow token does
