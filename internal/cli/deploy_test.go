@@ -507,8 +507,82 @@ func TestDeployTagPushFailureWarns(t *testing.T) {
 	if r.Status != run.StatusPass || r.Facts["deploy.tag_pushed"] != false || checkStatus(r, "tag") != run.StatusSkipped {
 		t.Fatalf("result = %+v", r)
 	}
+	if !strings.Contains(h.out.String(), "::warning") || !strings.Contains(h.out.String(), "in the checkout but was not pushed") {
+		t.Fatalf("no warning in output:\n%s", h.out)
+	}
+	if r.Facts["deploy.tag"] != "glassops/deployed/qa" {
+		t.Fatalf("the tag moved in the checkout, and the facts do not name it: %v", r.Facts)
+	}
+}
+
+// A tag that did not even move locally cannot be pushed by a later step, so the message differs.
+func TestDeployTagMoveFailureSaysTheTagWasNotUpdated(t *testing.T) {
+	h := newDeployHarness(t, deployConfig, nil)
+	delete(h.tools, deployTagCmd)
+	if code := h.run(); code != exitcode.OK {
+		t.Fatalf("exit %d, output:\n%s", code, h.out)
+	}
+	r := h.result(t, "deploy")
+	if _, named := r.Facts["deploy.tag"]; named || checkStatus(r, "tag") != run.StatusSkipped {
+		t.Fatalf("result = %+v", r)
+	}
 	if !strings.Contains(h.out.String(), "::warning") || !strings.Contains(h.out.String(), "tag was not updated") {
 		t.Fatalf("no warning in output:\n%s", h.out)
+	}
+}
+
+// --push-tag=false and GLASSOPS_PUSH_TAG=false move the tag in the checkout, never call git push
+// and never warn. The flag wins over the variable. It holds for a policy move too.
+func TestDeployPushTagOff(t *testing.T) {
+	harnesses := map[string]func(*testing.T, string, func(*permit.Permit)) *deployHarness{
+		"metadata": newDeployHarness, "policy": newPolicyDeployHarness,
+	}
+	cases := []struct {
+		name, env string
+		args      []string
+		pushed    bool
+	}{
+		{"flag off", "", []string{"--push-tag=false"}, false},
+		{"variable off", "false", nil, false},
+		{"flag on wins over the variable", "false", []string{"--push-tag"}, true},
+		{"flag off wins over the variable", "true", []string{"--push-tag=false"}, false},
+		{"variable on", "true", nil, true},
+	}
+	for kind, build := range harnesses {
+		for _, tc := range cases {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				h := build(t, deployConfig, nil)
+				if tc.env != "" {
+					h.env["GLASSOPS_PUSH_TAG"] = tc.env
+				}
+				if !tc.pushed {
+					// A push would fail, and a failed push would warn.
+					delete(h.tools, deployPushCmd)
+				}
+				if code := h.run(tc.args...); code != exitcode.OK {
+					t.Fatalf("exit %d, output:\n%s", code, h.out)
+				}
+				r := h.result(t, "deploy")
+				want := run.StatusSkipped
+				if tc.pushed {
+					want = run.StatusPass
+				}
+				if checkStatus(r, "tag") != want || r.Facts["deploy.tag_pushed"] != tc.pushed || r.Facts["deploy.tag"] != "glassops/deployed/qa" {
+					t.Fatalf("checks %+v, facts %v", r.Checks, r.Facts)
+				}
+				if strings.Contains(h.out.String(), "::warning") {
+					t.Fatalf("warned:\n%s", h.out)
+				}
+			})
+		}
+	}
+}
+
+func TestDeployPushTagRefusesAValueItCannotRead(t *testing.T) {
+	h := newDeployHarness(t, deployConfig, nil)
+	h.env["GLASSOPS_PUSH_TAG"] = "later"
+	if code := h.run(); code != exitcode.Error || h.fp.deployCalls != 0 {
+		t.Fatalf("exit %d, deploys %d, output:\n%s", code, h.fp.deployCalls, h.out)
 	}
 }
 

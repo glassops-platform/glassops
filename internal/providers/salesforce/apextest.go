@@ -135,7 +135,8 @@ type coverageAggregateBody struct {
 // covered. A class like that is at 0%, and sf apex run test leaves it out of its list
 // [confirmed: apex-test-with-orphan.json and tooling-coverage-aggregate.json]. When the query
 // fails the fact test.coverage_unavailable says why, so the caller can fail closed rather
-// than read a missing list as full coverage.
+// than read a missing list as full coverage. The same rows give test.org_coverage_precise, the
+// org's coverage with one decimal, because sf reports orgWideCoverage as a whole percent.
 func (p *Provider) addUntouchedClasses(ctx context.Context, sess *session, dir string, res *providers.TestResult) {
 	env, err := p.sf(ctx, sess, dir, "data", "query", "--use-tooling-api", "--query", coverageAggregateQuery, "--target-org", sess.alias)
 	var agg coverageAggregateBody
@@ -153,7 +154,10 @@ func (p *Provider) addUntouchedClasses(ctx context.Context, sess *session, dir s
 		reported[c.Name] = true
 	}
 	untouched := []string{}
+	covered, lines := 0, 0
 	for _, r := range agg.Records {
+		covered += int(r.NumLinesCovered)
+		lines += int(r.NumLinesCovered) + int(r.NumLinesUncovered)
 		name := r.ApexClassOrTrigger.Name
 		if name == "" || reported[name] || r.NumLinesCovered > 0 || r.NumLinesUncovered+r.NumLinesCovered == 0 {
 			continue
@@ -163,6 +167,10 @@ func (p *Provider) addUntouchedClasses(ctx context.Context, sess *session, dir s
 	}
 	sort.Strings(untouched)
 	res.Facts["test.coverage_untouched"] = untouched
+	if lines > 0 {
+		// Rounded down to one decimal, so it never reads higher than the real figure.
+		res.Facts["test.org_coverage_precise"] = math.Floor(float64(covered)*1000/float64(lines)) / 10
+	}
 }
 
 // apexRun runs one apex test command. Exit 100 means failing tests and still carries the body.

@@ -183,7 +183,8 @@ jobs:
         name: Run the deploy pipeline
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          GLASSOPS_PASS_ENV: GLASSOPS_PERMIT_KEY ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          GLASSOPS_PASS_ENV: GLASSOPS_PERMIT_KEY ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN GLASSOPS_PUSH_TAG
+          GLASSOPS_PUSH_TAG: 'false'
           GLASSOPS_PERMIT_KEY: ${{ secrets.GLASSOPS_PERMIT_KEY }}
           SF_JWT_KEY: ${{ secrets.SF_JWT_KEY }}
           SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
@@ -193,8 +194,8 @@ jobs:
           SF_PROD_ORG_ID: ${{ secrets.SF_PROD_ORG_ID }}
         run: glassops run deploy
 
-      # The container has no git credentials, so its own tag push is only a warning. The tag is
-      # moved in the checkout, and this step pushes it with the checkout's credentials, or with
+      # The container has no git credentials, so GLASSOPS_PUSH_TAG tells deploy not to push. The
+      # tag is moved in the checkout, and this step pushes it with the checkout's credentials, or with
       # the deploy key in GLASSOPS_TAG_PUSH_KEY over SSH. The checkout itself stays on HTTPS, so
       # gate can still ask origin for the deployed tag. The SSH host keys come from the API's
       # meta endpoint over HTTPS, so no host key is trusted on first use.

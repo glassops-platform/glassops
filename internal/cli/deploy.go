@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ type deployOptions struct {
 	permitPath string
 	wait       time.Duration
 	resumeID   string
+	// pushTag is --push-tag, and pushTagSet says the flag was given.
+	pushTag    bool
+	pushTagSet bool
 	// command is what follows --, which replaces exec.deploy for provider exec.
 	command []string
 }
@@ -53,10 +57,11 @@ func newDeployCommand(app *App, g *globals) *cobra.Command {
 			"refuses unless git HEAD is the PERMIT's commit and no tracked file is modified.\n" +
 			"After a deploy succeeds, the git tag glassops/deployed/<target> is moved to the\n" +
 			"deployed commit and pushed. A failed push is a warning, because the deploy has\n" +
-			"already happened.\n" +
+			"already happened. Where a later workflow step pushes the tag, --push-tag=false\n" +
+			"moves it in the checkout only, with no warning.\n" +
 			"A policy PERMIT, which gate makes for a change that moves no metadata and changes\n" +
 			"policy files, deploys nothing. deploy then verifies it, checks the tree, and moves\n" +
-			"and pushes the tag with no login. A tag that cannot be moved or pushed fails the\n" +
+			"and pushes the tag with no login. A tag that cannot be moved fails the\n" +
 			"step. The test level is the PERMIT's, and a --test-level that differs exits 2.\n" +
 			"With provider exec, a command after -- runs instead of exec.deploy, with each\n" +
 			"argument passed as one word. The PERMIT must bind that command, from gate\n" +
@@ -69,6 +74,7 @@ func newDeployCommand(app *App, g *globals) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.command = args
+			o.pushTagSet = cmd.Flags().Changed("push-tag")
 			return app.deploy(cmd.Context(), g, o)
 		},
 	}
@@ -78,8 +84,32 @@ func newDeployCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.permitPath, "permit", "", "PERMIT file (default <dir>/.glassops/permit.json)")
 	f.DurationVar(&o.wait, "wait", 0, "how long to wait for the deploy, such as 30m (default the provider's)")
 	f.StringVar(&o.resumeID, "resume", "", "job Id of an earlier deploy to resume")
+	f.BoolVar(&o.pushTag, "push-tag", true, "push the deployed tag. Set false when a later step pushes it (default $"+pushTagEnv+", else true)")
 	_ = cmd.MarkFlagRequired("target")
 	return cmd
+}
+
+// pushTagEnv is the variable --push-tag falls back to, so a workflow can set it for a whole
+// pipeline.
+const pushTagEnv = "GLASSOPS_PUSH_TAG"
+
+// resolvePushTag settles whether deploy pushes the deployed tag: --push-tag, else
+// GLASSOPS_PUSH_TAG, else true. A value that is not a boolean is an error, never a guess.
+func (app *App) resolvePushTag(o *deployOptions) error {
+	if o.pushTagSet {
+		return nil
+	}
+	o.pushTag = true
+	v := strings.TrimSpace(app.Getenv(pushTagEnv))
+	if v == "" {
+		return nil
+	}
+	push, err := strconv.ParseBool(v)
+	if err != nil {
+		return fmt.Errorf("%s is %q, and it must be true or false", pushTagEnv, v)
+	}
+	o.pushTag = push
+	return nil
 }
 
 // deploy verifies the PERMIT, logs in, runs the guard and deploys. Nothing touches the target
@@ -106,6 +136,9 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 	stop := func(check string, err error) error {
 		res.AddCheck(check, run.StatusError, err.Error())
 		return app.finish(res, c, g)
+	}
+	if err := app.resolvePushTag(o); err != nil {
+		return stop("push_tag", err)
 	}
 	// The earlier result is read before this run writes its own over it.
 	previous, hasPrevious, previousErr := readResult(filepath.Join(g.results(), "deploy.json"))
@@ -295,7 +328,7 @@ func (app *App) deploy(ctx context.Context, g *globals, o *deployOptions) error 
 		res.AddCheck("tag", run.StatusSkipped, fmt.Sprintf("target %s is tier %s, which keeps no deployed tag", t.Name, guard.TierEphemeral))
 		return app.finish(res, c, g)
 	}
-	app.moveDeployedTag(res, c, g, t.Name, commit)
+	app.moveDeployedTag(res, c, g, t.Name, commit, o.pushTag)
 	return app.finish(res, c, g)
 }
 
@@ -367,6 +400,10 @@ func (app *App) deployPolicyMove(g *globals, c ci.CI, res *run.Result, o *deploy
 		return app.finish(res, c, g)
 	}
 	res.Facts["deploy.tag"] = tag
+	if !o.pushTag {
+		res.AddCheck("tag", run.StatusSkipped, tagNotPushedDetail(tag, pm.Commit))
+		return app.finish(res, c, g)
+	}
 	if err := gitref.PushDeployedTag(git, g.dir, gitref.DefaultRemote, t.Name); err != nil {
 		msg := fmt.Sprintf("%s moved to %s in the checkout but was not pushed: %s. Until it is pushed, the next deploy for %s is still judged by the policy at the old tag", tag, short(pm.Commit), err, t.Name)
 		res.AddCheck("tag", run.StatusSkipped, msg)
@@ -552,26 +589,40 @@ func (app *App) deployCommit(g *globals, c ci.CI) (string, error) {
 	return sha, nil
 }
 
-// moveDeployedTag points glassops/deployed/<target> at the deployed commit and pushes it. Any
-// failure here is a warning and leaves the step passing, because the deploy has happened.
-func (app *App) moveDeployedTag(res *run.Result, c ci.CI, g *globals, target, commit string) {
+// tagNotPushedDetail is the check detail when the run was told not to push the tag. It is no
+// warning, because the workflow said a later step pushes it.
+func tagNotPushedDetail(tag, commit string) string {
+	return fmt.Sprintf("%s moved to %s in the checkout and was not pushed, because --push-tag is false. A later step must push it", tag, short(commit))
+}
+
+// moveDeployedTag points glassops/deployed/<target> at the deployed commit, and pushes it when
+// push is true. Any failure here is a warning and leaves the step passing, because the deploy
+// has happened. The warning says whether the tag moved in the checkout, since a later step can
+// push a tag that did.
+func (app *App) moveDeployedTag(res *run.Result, c ci.CI, g *globals, target, commit string, push bool) {
 	git := func(dir string, args ...string) (string, error) {
 		out, err := app.Run(dir, "git", args...)
 		return strings.TrimSpace(string(out)), err
 	}
 	res.Facts["deploy.tag_pushed"] = false
 	tag, _ := gitref.DeployedTag(target)
-	err := gitref.MoveDeployedTag(git, g.dir, target, commit)
-	if err == nil {
-		err = gitref.PushDeployedTag(git, g.dir, gitref.DefaultRemote, target)
-	}
-	if err != nil {
-		msg := fmt.Sprintf("the deploy succeeded but the tag was not updated: %s. The next plan for %s will not start from this deploy until the tag is pushed", err, target)
+	warn := func(msg string) {
 		res.AddCheck("tag", run.StatusSkipped, msg)
 		c.Annotate(ci.Warning, "deploy: "+msg)
+	}
+	if err := gitref.MoveDeployedTag(git, g.dir, target, commit); err != nil {
+		warn(fmt.Sprintf("the deploy succeeded but the tag was not updated: %s. The next plan for %s will not start from this deploy until the tag is moved and pushed", err, target))
 		return
 	}
 	res.Facts["deploy.tag"] = tag
+	if !push {
+		res.AddCheck("tag", run.StatusSkipped, tagNotPushedDetail(tag, commit))
+		return
+	}
+	if err := gitref.PushDeployedTag(git, g.dir, gitref.DefaultRemote, target); err != nil {
+		warn(fmt.Sprintf("the deploy succeeded, and %s moved to %s in the checkout but was not pushed: %s. The next plan for %s will not start from this deploy until the tag is pushed", tag, short(commit), err, target))
+		return
+	}
 	res.Facts["deploy.tag_pushed"] = true
 	res.AddCheck("tag", run.StatusPass, fmt.Sprintf("%s moved to %s and pushed", tag, short(commit)))
 }

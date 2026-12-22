@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/glassops-platform/glassops/internal/core/config"
 	"github.com/glassops-platform/glassops/internal/core/exitcode"
 	"github.com/glassops-platform/glassops/internal/core/junit"
 	"github.com/glassops-platform/glassops/internal/core/policy"
@@ -37,7 +39,8 @@ func newTestCommand(app *App, g *globals) *cobra.Command {
 			"the configured test level with coverage. It exits 1 when a test fails, the run does\n" +
 			"not finish, or coverage is below test.coverage. The level is the tier's first\n" +
 			"test.level, or the level --test-level picks from that tier's list. A level outside\n" +
-			"the list exits 2 before any login. --level names a level directly.",
+			"the list exits 2 before any login. --level names a level directly and is held to the\n" +
+			"same list. A tier with no list takes any --level.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.test(cmd.Context(), g, o)
@@ -45,7 +48,7 @@ func newTestCommand(app *App, g *globals) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.target, "target", "", "target name from glassops.yaml (required)")
-	f.StringVar(&o.level, "level", "", "test level (default test.level for the tier, else test.level.default)")
+	f.StringVar(&o.level, "level", "", "test level, one test.level lists for the tier when it lists any (default the tier's first level, else test.level.default)")
 	f.StringSliceVar(&o.tests, "tests", nil, "tests to run, comma separated, for a level that names them")
 	f.DurationVar(&o.wait, "wait", 0, "how long to wait for the run, such as 30m (default the provider's)")
 	f.StringVar(&o.junitPath, "junit", "", "JUnit XML file to write (default <results-dir>/test.junit.xml)")
@@ -81,15 +84,10 @@ func (app *App) test(ctx context.Context, g *globals, o *testOptions) error {
 	}
 	res.Target = t.Name
 	res.Facts["target.source"] = targetSource(t)
-	// --level is the older, direct flag and takes any level. --test-level is checked against
-	// the tier's list, and before any login.
-	pick := levelPick{Level: o.level, Source: levelSourceArgument}
-	if o.level == "" {
-		pick, err = pickLevel(settingTestLevel, proj.cfg.Test.Level, t.Tier, app.chosenTestLevel(g))
-		if err != nil {
-			res.AddCheck("test_level", run.StatusError, err.Error())
-			return app.finish(res, c, g)
-		}
+	pick, err := app.testCommandLevel(g, o, proj.cfg.Test.Level, t.Tier)
+	if err != nil {
+		res.AddCheck("test_level", run.StatusError, err.Error())
+		return app.finish(res, c, g)
 	}
 	sess, _, err := app.connect(ctx, proj.provider, t)
 	if err != nil {
@@ -165,6 +163,21 @@ func (app *App) test(ctx context.Context, g *globals, o *testOptions) error {
 
 	applyTestGate(res, proj.cfg.Test.Coverage.OrgMin, proj.cfg.Test.Coverage.ClassMin, out)
 	return app.finish(res, c, g)
+}
+
+// testCommandLevel is the level test runs at. --level is the older flag of this command and wins
+// over --test-level. Both are held to the tier's test.level list, before any login. The one
+// difference is a tier that lists nothing: --level takes any level there, as it did before lists
+// existed, and there is no list for it to get around.
+func (app *App) testCommandLevel(g *globals, o *testOptions, levels map[string]config.LevelList, tier string) (levelPick, error) {
+	level := strings.TrimSpace(o.level)
+	if level == "" {
+		return pickLevel(settingTestLevel, levels, tier, app.chosenTestLevel(g))
+	}
+	if len(config.LevelsFor(levels, tier)) == 0 {
+		return levelPick{Level: level, Source: levelSourceArgument}, nil
+	}
+	return pickLevel(settingTestLevel, levels, tier, level)
 }
 
 // stringList reads a fact holding a list of strings, as a provider sets it ([]string) or as it
