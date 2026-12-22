@@ -275,6 +275,10 @@ func TestLoadedSHA256(t *testing.T) {
 	if d1.Raw != nil || d1.SHA256() != d2.SHA256() {
 		t.Fatal("the default config hash is not stable")
 	}
+	// A PERMIT binds this hash, so a setting nobody uses must not change it between releases.
+	if data, err := json.Marshal(d1.Config); err != nil || strings.Contains(string(data), `"agents"`) {
+		t.Fatalf("policy.agents is in the default config: %s, %v", data, err)
+	}
 	if d1.SHA256() == want {
 		t.Fatal("the default and file hashes collide")
 	}

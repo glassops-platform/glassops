@@ -1,6 +1,6 @@
 # ADR 012: Agentic Governance
 
-**Status:** Proposed  
+**Status:** Proposed. Rollout steps 1 and 2 are built, step 3 is not  
 **Date:** 2026-12-16  
 **Deciders:** Ryan Bumstead
 
@@ -72,12 +72,20 @@ The documentation states this as the contract for agent actors. An agent must ne
 | `change.agent_commits` | How many commits in the change show agent involvement |
 | `change.agent_identities` | The agent identities found |
 | `change.agent_sources` | How each was found: `configured_identity`, `bot_account` or `commit_trailer` |
+| `change.agent_reasons` | Why the evidence is incomplete, as a list of codes |
+| `change.agent_commits_scanned` | How many commits were read |
+| `change.agent_pull_requests` | The pull requests that were read |
 
-**Where the evidence comes from.** The facts are computed for a deploy PERMIT only. An operations or read PERMIT has no change, so it carries none of them.
+They are off until a project sets `policy.agents.evidence: true`, because they cost API requests and a PERMIT that carries them is refused by an older GlassOps. The PERMIT holds them in its own field, `provenance`, because a PERMIT carries no other facts.
+
+**Where the evidence comes from.** The facts are computed for a deploy PERMIT and for a policy PERMIT, which moves the deployed tag for a change to policy files. An operations or read PERMIT has no change, so it carries none of them.
 
 - The change's commits are the git range the plan covers, from the target's deployed tag to the PERMIT's commit.
 - Every pull request associated with a commit in the range is read from the GitHub API, not only the one in `ci.pr_number`, because one deploy can carry several merged pull requests. Each pull request's own commits are read too, because a squash merge collapses them into one.
-- When the target has no deployed tag, as on a first deploy or on an `ephemeral` target, which is never tagged, there is no range. The evidence then comes from the pull request alone where one is known, and is `incomplete` otherwise.
+- When the target has no deployed tag, as on a first deploy, there is no range. The evidence then comes from the commit and its pull requests alone, and is `incomplete`.
+- An `ephemeral` target gets none of these facts. Its PERMIT is automatic, and no policy fact is computed for it.
+- On a pull request run the change is that pull request, so only it is read.
+- When the commit does not come from the deployed one, as when an older commit is deployed again, the deploy also undoes commits outside the range. The evidence is `incomplete`.
 - A shallow checkout that does not hold the whole range makes the evidence `incomplete`. It never quietly reads fewer commits.
 
 **Resolving identities.** Each commit author and committer is matched to a GitHub login through the API. A commit whose email is linked to no GitHub account has no login, so `gate` cannot tell whether an approver is independent of it. That makes the evidence `incomplete`, and the reason names the commit. The committer GitHub itself records for a web merge, a squash or an edit in the browser is not a person. It is skipped by every source and by the independence check.
@@ -113,7 +121,7 @@ Configured as `policy.rules.agent_review` with `tiers` and an `approval`, with t
 The credential boundary is the primary control, so it ships first. The rule depends on detection, costs the most to build and needs a team to prove it on, so it ships last.
 
 1. **The boundary.** Document the credential contract and the required review of policy files. Turn the `doctor` credential check from a warning into an error, and add `change.policy_touched`.
-2. **Evidence only.** Ship the agent facts and record them in PERMITs and `evidence rollup`. No rule uses them yet, so teams can see what their projects produce. The workflows `glassops init` generates already grant `pull-requests: read` and fetch the whole history. A hand-written workflow needs both.
+2. **Evidence only.** Built for v1.10, together with the `doctor` checks of section 1 that need the configured agent identities. Ship the agent facts and record them in PERMITs and `evidence rollup`. No rule uses them yet, so teams can see what their projects produce. The workflows `glassops init` generates already grant `pull-requests: read` and fetch the whole history. A hand-written workflow needs both.
 3. **The rule.** Ship `agent_review`, off until configured, once a project with more than one person can prove it on real deploys.
 
 ### Out of scope
@@ -178,10 +186,13 @@ The credential boundary is the primary control, so it ships first. The rule depe
 
 ## Open Questions
 
-- Which trailer patterns ship by default, and how they are kept current.
 - Whether `agent_review` should refuse label approval on `prod` and accept only environment approval.
 - Whether one agent commit marks the whole change, or a project can set a threshold.
-- Whether `policy.agents.ignore` ships empty, so every bot counts until a project lists it, or with common dependency bots in it.
+
+Answered when step 2 was built:
+
+- **Which trailer patterns ship by default, and how they are kept current.** A short list of the `Co-Authored-By` lines that coding tools write today, matched on the tool's address. Each has a test with a real example. A project replaces the list with `policy.agents.trailers`. A new default ships in a minor release and is named in its notes, because it changes what a project's own rules see.
+- **Whether `policy.agents.ignore` ships empty.** It ships with five dependency and CI bots. Without them, most deploys of a project that uses Dependabot would read as agent work and hide the rest. A project replaces the list, and an empty list ignores none.
 
 Answered in [ADR 013](013-changes-that-pass-review.md): whether `gate` should also apply the rules of the config at the target's deployed tag when `change.policy_touched` is `true`. It does, when a project turns it on.
 
@@ -198,4 +209,4 @@ Answered in [ADR 013](013-changes-that-pass-review.md): whether `gate` should al
 ---
 
 **Author:** Ryan Bumstead  
-**Status:** Proposed. Not implemented.
+**Status:** Proposed. Steps 1 and 2 of the rollout are implemented. The `agent_review` rule is not.

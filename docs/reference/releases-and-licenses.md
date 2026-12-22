@@ -97,6 +97,8 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | The fact `test.org_coverage_precise`, the org's coverage with one decimal, see [`glassops test`](cli.md#glassops-test) | v1.9.0-rc.3 |
 | [`policy.decisions`](config.md#policydecisions), which names the recorded decision behind a rule. `gate` writes it as `decision` on the rule's check in the PERMIT, the summary and the SARIF report show it, and `glassops evidence rollup` counts it. A reader older than v1.10 refuses a PERMIT that carries one | v1.10.0-rc.1 |
 | Changed: a null mapping key in `glassops.yaml`, such as `null:` or `~:`, is a config error. It used to be dropped with its value and no message | v1.10.0-rc.1 |
+| [`policy.agents`](config.md#policyagents), off by default. With `evidence: true`, `gate` reads the change's commits and pull requests for signs of coding agents, sets the [`change.agent_*` facts](rego-rules.md#the-agent-facts) and signs them into the PERMIT as [`provenance`](permit-and-rules.md#agent-provenance). It never changes an outcome. `glassops evidence rollup` counts it under the new optional key `agents`. A reader older than v1.10 refuses a PERMIT that carries it | v1.10.0-rc.2 |
+| [`glassops doctor`](cli.md#glassops-doctor) fails with `agent.actor` when a login in `policy.agents.identities` started a run that holds a signing credential or the credentials of a target that is not ephemeral | v1.10.0-rc.2 |
 
 ## Release tags
 

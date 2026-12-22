@@ -8,7 +8,7 @@
 # whose describe Id is wrong, a deploy command the PERMIT does not bind, a modified tracked
 # file, and deploy -- sh scripts/e2e/exec-deploy.sh. It exits 0 only when every refusal
 # refused, the deploy changed the target as the plan says, the result records it, and
-# scripts/e2e/prior-policy-e2e.sh passes. Needs
+# scripts/e2e/prior-policy-e2e.sh and scripts/e2e/agent-evidence-e2e.sh pass. Needs
 # sh, git, base64, head and node on the PATH, which the glassops image has.
 set -eu
 
@@ -204,6 +204,17 @@ if [ "$prior_got" -eq 0 ]; then
   pass "prior policy e2e"
 else
   fail "prior policy e2e: exit $prior_got"
+fi
+
+# So does the agent evidence run.
+set +e
+sh "$SCRIPTS/agent-evidence-e2e.sh" "$GLASSOPS"
+agent_got=$?
+set -e
+if [ "$agent_got" -eq 0 ]; then
+  pass "agent evidence e2e"
+else
+  fail "agent evidence e2e: exit $agent_got"
 fi
 
 if [ "$failures" -ne 0 ]; then

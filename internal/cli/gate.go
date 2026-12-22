@@ -119,7 +119,9 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"When the plan is empty, the target has a deployed tag, policy files changed since it\n" +
 			"and policy.prior_policy applies, gate makes a policy PERMIT instead. It authorizes\n" +
 			"only moving the deployed tag, runs window, blackout and separation_of_duties under\n" +
-			"both policies, and the deployed tag's commit must be an ancestor of this commit.",
+			"both policies, and the deployed tag's commit must be an ancestor of this commit.\n" +
+			"With policy.agents.evidence, gate also reads the change's commits and pull requests\n" +
+			"for coding agents and records what it finds. That never changes the verdict.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.gate(cmd.Context(), g, o)
@@ -308,8 +310,9 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	// evidence covers the labels of both policies. policyFacts reads no ci fact.
 	var prior *priorState
 	var policyMoveCheckResult *policy.Result
+	var hist policyHistory
 	if !ephemeral {
-		hist := gr.policyFacts(policyInput{
+		hist = gr.policyFacts(policyInput{
 			dir: g.dir, target: o.target, commit: cictx.SHA, ci: c,
 			configRel: configRelPath(g.dir, loaded.Path),
 		})
@@ -329,6 +332,12 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		}
 	}
 	gr.ciFacts(ctx, cictx, !ephemeral)
+	var provenance *permit.Provenance
+	if !ephemeral {
+		if provenance = gr.agentFacts(ctx, agentInput{dir: g.dir, ci: cictx, hist: hist}); provenance != nil {
+			res.Facts["gate.agent_evidence"] = provenance.Evidence
+		}
+	}
 
 	factsPath := filepath.Join(g.dir, ".glassops", "facts.json")
 	if err := facts.Write(factsPath, gr.doc); err != nil {
@@ -434,6 +443,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 		TestLevel:           pick.Level,
 		OpsPermits:          opsRefs,
 		Agents:              cs.Agents,
+		Provenance:          provenance,
 		Checks:              checks,
 	}
 	if gr.policyMove {

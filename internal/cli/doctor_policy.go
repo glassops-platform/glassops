@@ -36,6 +36,7 @@ func (app *App) doctorPolicyChecks(res *run.Result, c ci.CI, cfg *config.Config,
 			c.Annotate(ci.Errors, "doctor permit.oidc: "+msg)
 		}
 	}
+	app.doctorAgents(res, c, cfg)
 	app.doctorTestLevels(res, cfg)
 	app.doctorPolicyPaths(res, cfg, dir)
 	if event == "push" && (len(cfg.Policy.ProtectedPaths) > 0 || cfg.Policy.PriorPolicy) {
@@ -61,25 +62,8 @@ func (app *App) signsWithSigstore(cfg *config.Config) bool {
 // access, and the default pr pipeline validates against production from that job. Only variable
 // names are reported.
 func (app *App) doctorCredentials(res *run.Result, c ci.CI, cfg *config.Config) {
-	names := make([]string, 0, len(cfg.Targets))
-	for name := range cfg.Targets {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		t := cfg.Targets[name]
-		if t.Tier == "ephemeral" {
-			continue
-		}
-		var set []string
-		for _, ref := range secretRefs(t) {
-			if v, ok := app.LookupEnv(ref); ok && v != "" {
-				set = append(set, ref)
-			}
-		}
-		if len(set) == 0 {
-			continue
-		}
+	for _, g := range app.governedCredentials(cfg) {
+		name, set := g.target, g.set
 		event := c.Context().Event
 		if event != "pull_request_target" {
 			msg := fmt.Sprintf("%s is set in a %s run, and target %s is not ephemeral. Code in the pull request can read it. Keep it out of pull request jobs where you can", strings.Join(set, ", "), event, name)
@@ -91,6 +75,39 @@ func (app *App) doctorCredentials(res *run.Result, c ci.CI, cfg *config.Config) 
 		res.AddCheck("credentials."+name, run.StatusFail, msg)
 		c.Annotate(ci.Errors, "doctor credentials."+name+": "+msg)
 	}
+}
+
+// heldCredentials are the secret variables of one target that are set in this run.
+type heldCredentials struct {
+	target string
+	set    []string
+}
+
+// governedCredentials lists, by target name, each target that is not ephemeral and has a secret
+// its config names set in this run. Only variable names are returned.
+func (app *App) governedCredentials(cfg *config.Config) []heldCredentials {
+	names := make([]string, 0, len(cfg.Targets))
+	for name := range cfg.Targets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var out []heldCredentials
+	for _, name := range names {
+		t := cfg.Targets[name]
+		if t.Tier == "ephemeral" {
+			continue
+		}
+		var set []string
+		for _, ref := range secretRefs(t) {
+			if v, ok := app.LookupEnv(ref); ok && v != "" {
+				set = append(set, ref)
+			}
+		}
+		if len(set) > 0 {
+			out = append(out, heldCredentials{target: name, set: set})
+		}
+	}
+	return out
 }
 
 // secretRefs lists the $VAR names a target's login secrets refer to: key, url and token of the

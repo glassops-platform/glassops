@@ -57,6 +57,12 @@ policy:
     rego.protected_profile: ADR-060
 ```
 
+## A rule on the agent facts
+
+[`agent-evidence.rego`](agent-evidence.rego) asks for a label on a production deploy that shows
+the work of a coding agent. It needs `policy.agents.evidence: true` in `glassops.yaml`, and it
+denies when the facts are absent or the evidence is incomplete.
+
 ## What Rego cannot do
 
 - The built-in rules always run first and their results never change. Rego can only add

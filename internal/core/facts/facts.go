@@ -39,6 +39,18 @@ const (
 	ChangePolicyTouchedCount = "change.policy_touched_count"
 	ChangePolicyBase         = "change.policy_base"
 
+	// The change.agent_* facts are set when policy.agents.evidence is on, for a deploy or policy
+	// PERMIT on a non ephemeral target. ChangeAgentEvidence is "complete" or "incomplete", and it
+	// is set last, so without it the others mean nothing.
+	ChangeAgentAuthored       = "change.agent_authored"
+	ChangeAgentEvidence       = "change.agent_evidence"
+	ChangeAgentCommits        = "change.agent_commits"
+	ChangeAgentCommitsScanned = "change.agent_commits_scanned"
+	ChangeAgentIdentities     = "change.agent_identities"
+	ChangeAgentSources        = "change.agent_sources"
+	ChangeAgentPullRequests   = "change.agent_pull_requests"
+	ChangeAgentReasons        = "change.agent_reasons"
+
 	CIRepo      = "ci.repo"
 	CICommit    = "ci.commit"
 	CIRef       = "ci.ref"
