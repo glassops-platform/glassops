@@ -450,7 +450,7 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 
 	for _, ch := range checks {
-		res.AddCheck(ch.Rule, ruleStatus(ch), ch.Detail)
+		addPolicyCheck(res, ch)
 	}
 	if err := app.signPermit(ctx, res, &p, signer, cfg.Policy.Permit.SignWaitDuration()); err != nil {
 		res.AddCheck("permit", run.StatusError, fmt.Sprintf("sign: %v", err))
@@ -630,7 +630,21 @@ func (r *gateRun) validatePassed(t providers.Target, cs providers.ChangeSet) pol
 // validatePassedFor is validatePassed with the tiers of cfg, which is the prior view when the
 // policy at the deployed tag is evaluated.
 func (r *gateRun) validatePassedFor(cfg *config.Config, t providers.Target, cs providers.ChangeSet) policy.Result {
-	const rule = "validate_passed"
+	results := []policy.Result{r.judgeValidate(cfg, t, cs)}
+	policy.Annotate(cfg, results)
+	return results[0]
+}
+
+// skippedValidate is validate_passed for a PERMIT that has no plan to validate.
+func skippedValidate(cfg *config.Config, why string) policy.Result {
+	return policy.Result{Rule: validateRule, Outcome: policy.Skipped, Detail: why, Decision: policy.Reference(cfg, validateRule)}
+}
+
+const validateRule = "validate_passed"
+
+// judgeValidate decides validate_passed.
+func (r *gateRun) judgeValidate(cfg *config.Config, t providers.Target, cs providers.ChangeSet) policy.Result {
+	const rule = validateRule
 	skip := func(why string) policy.Result { return policy.Result{Rule: rule, Outcome: policy.Skipped, Detail: why} }
 	if r.policyMove {
 		return skip(policyNoMetadata)
@@ -940,6 +954,12 @@ func sodBlock(checks []policy.Result, doc *facts.Document) *permit.SoD {
 		return s
 	}
 	return s
+}
+
+// addPolicyCheck records a PERMIT check in the gate result, with its decision reference.
+func addPolicyCheck(res *run.Result, ch policy.Result) {
+	res.AddCheck(ch.Rule, ruleStatus(ch), ch.Detail)
+	res.Checks[len(res.Checks)-1].Decision = ch.Decision
 }
 
 // ruleStatus maps a rule outcome to a result check status. An evidence failure is an error,

@@ -29,6 +29,10 @@ type Result struct {
 	// Mechanism and Approver are set for SatisfiedByApproval.
 	Mechanism string `json:"mechanism,omitempty"`
 	Approver  string `json:"approver,omitempty"`
+	// Decision is the reference policy.decisions gives this rule, such as "ADR-044". It is
+	// evidence and never changes the outcome. A reader older than v1.10 refuses a PERMIT that
+	// carries it.
+	Decision string `json:"decision,omitempty"`
 }
 
 // Denies reports whether the outcome blocks a deploy. It is an allowlist: pass, skipped,

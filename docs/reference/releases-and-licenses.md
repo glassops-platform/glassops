@@ -95,6 +95,8 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | Changed: `glassops test --level` is held to the tier's [`test.level`](config.md#test) list, like `--test-level`, and a level that is not on it exits 2 before any login. It used to take any level. A tier with no list still does | v1.9.0-rc.3 |
 | [`deploy --push-tag=false`](cli.md#glassops-deploy), or `GLASSOPS_PUSH_TAG=false`, for a workflow that pushes the deployed tag in a later step: the tag moves in the checkout and nothing warns. The reusable `glassops-deploy.yml` sets it. The warning after a failed push now says that the tag did move in the checkout | v1.9.0-rc.3 |
 | The fact `test.org_coverage_precise`, the org's coverage with one decimal, see [`glassops test`](cli.md#glassops-test) | v1.9.0-rc.3 |
+| [`policy.decisions`](config.md#policydecisions), which names the recorded decision behind a rule. `gate` writes it as `decision` on the rule's check in the PERMIT, the summary and the SARIF report show it, and `glassops evidence rollup` counts it. A reader older than v1.10 refuses a PERMIT that carries one | v1.10.0-rc.1 |
+| Changed: a null mapping key in `glassops.yaml`, such as `null:` or `~:`, is a config error. It used to be dropped with its value and no message | v1.10.0-rc.1 |
 
 ## Release tags
 

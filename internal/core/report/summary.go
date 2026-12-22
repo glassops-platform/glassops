@@ -2,11 +2,13 @@ package report
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/glassops-platform/glassops/internal/core/permit"
+	"github.com/glassops-platform/glassops/internal/core/policy"
 	"github.com/glassops-platform/glassops/internal/core/redact"
 	"github.com/glassops-platform/glassops/internal/core/run"
 )
@@ -120,9 +122,17 @@ func writePermit(sb *strings.Builder, b *Bundle) {
 		sb.WriteString("\n")
 	}
 	if len(p.Checks) > 0 {
-		sb.WriteString("| Rule | Outcome | Detail |\n|---|---|---|\n")
-		for _, c := range p.Checks {
-			fmt.Fprintf(sb, "| %s | %s | %s |\n", text(c.Rule), c.Outcome, text(c.Detail))
+		// The Decision column is there only when a rule names one, so other summaries are as before.
+		if slices.ContainsFunc(p.Checks, func(c policy.Result) bool { return c.Decision != "" }) {
+			sb.WriteString("| Rule | Outcome | Decision | Detail |\n|---|---|---|---|\n")
+			for _, c := range p.Checks {
+				fmt.Fprintf(sb, "| %s | %s | %s | %s |\n", text(c.Rule), c.Outcome, text(c.Decision), text(c.Detail))
+			}
+		} else {
+			sb.WriteString("| Rule | Outcome | Detail |\n|---|---|---|\n")
+			for _, c := range p.Checks {
+				fmt.Fprintf(sb, "| %s | %s | %s |\n", text(c.Rule), c.Outcome, text(c.Detail))
+			}
 		}
 		sb.WriteString("\n")
 	}

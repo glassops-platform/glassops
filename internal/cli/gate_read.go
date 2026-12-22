@@ -326,7 +326,7 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 	evs := policy.Evaluators(readRules(gateRules(), reviewed), cfg)
 	ok, results, evalErr := policy.EvaluateAll(ctx, evs, in)
 	checks = append(checks, results...)
-	checks = append(checks, policy.Result{Rule: "validate_passed", Outcome: policy.Skipped, Detail: readNoPlanDetail})
+	checks = append(checks, skippedValidate(cfg, readNoPlanDetail))
 	if len(gr.evidence) > 0 {
 		allow = false
 		checks = append(checks, gr.evidence...)
@@ -377,7 +377,7 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 	p.SeparationOfDuties = &permit.SoD{Mode: "reviewed_config", Mechanism: configCommitMech + ":" + cfgCommit, Deployer: actor}
 
 	for _, ch := range checks {
-		res.AddCheck(ch.Rule, ruleStatus(ch), ch.Detail)
+		addPolicyCheck(res, ch)
 	}
 	if err := app.signPermit(ctx, res, &p, signer, cfg.Policy.Permit.SignWaitDuration()); err != nil {
 		return stop("permit", fmt.Errorf("sign: %v", err))

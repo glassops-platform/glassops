@@ -132,6 +132,7 @@ func Check(c *Config) []string {
 	}
 
 	problems = append(problems, checkProtectedPaths(c.Policy.ProtectedPaths)...)
+	problems = append(problems, checkDecisions(c.Policy.Decisions)...)
 
 	if c.Provider == ExecProvider && len(c.Exec.Paths) == 0 {
 		add("exec.paths: provider exec needs at least one path to plan from")

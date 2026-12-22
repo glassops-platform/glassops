@@ -152,6 +152,8 @@ Each entry becomes a failed check named `rego.<rule>` in the PERMIT, and any ent
 
 A rule name starts with a letter or digit and holds only letters, digits, `_`, `.` and `-`, up to 100 characters. A detail is cut at 500 bytes, and email addresses in it are masked.
 
+To name the recorded decision behind a rule, add `rego.<rule>` to [`policy.decisions`](config.md#policydecisions). The denied check then has it as its `decision`. The key `rego` covers the passing `rego` check and every rule without its own key.
+
 ---
 
 ## It fails closed

@@ -333,6 +333,7 @@ It counts:
 - allow and deny, in all and by kind (`deploy`, `operations`, `read`, `policy`) and by target tier. A PERMIT with no kind is a deploy PERMIT, and one with no tier counts under `unknown`
 - the signing method, `HMAC-SHA256` or `sigstore-bundle`
 - for each rule in the PERMITs' `checks`, how many PERMITs list it and how many results were `pass`, `fail`, `skipped`, `waived_by_config`, `satisfied_by_approval` or anything else. A rule a PERMIT does not list is not counted for that PERMIT, so a rule added later shows fewer PERMITs
+- for each rule, how many PERMITs list it under each [decision reference](permit-and-rules.md#the-decision-behind-a-rule), as `references` in the JSON and a last column in the text. A PERMIT with no reference for the rule adds nothing there, so the counts can be lower than the rule's PERMITs. The text has no such column when no PERMIT has a reference
 
 **It checks no signature.** The text says so, and the JSON has `signatures_checked: false`. A changed file is counted as it reads. To check a PERMIT, use [`glassops permit verify`](#glassops-permit-verify), or `cosign` for a [Sigstore PERMIT](../guides/publish-evidence.md#check-a-sigstore-permit-without-glassops).
 

@@ -117,6 +117,7 @@ What `gate` evaluates. The rules are described in [PERMIT and rules](permit-and-
 | `rego` | `files`, a list of Rego policy files that `gate` runs after the built-in rules. See [Rego rules](rego-rules.md) |
 | `protected_paths` | Files, directories and globs that count as policy, see [`policy.protected_paths`](#policyprotected_paths) |
 | `prior_policy` | Also judge a policy change by the policy at the deployed tag, see [`policy.prior_policy`](#policyprior_policy). Default `false` |
+| `decisions` | The recorded decision behind a rule, such as `coverage_min: ADR-044`, see [`policy.decisions`](#policydecisions) |
 | `actors` | Accepted by the schema. No command reads it yet |
 
 ```yaml
@@ -185,6 +186,27 @@ policy:
 - It needs the git history, like [`policy.protected_paths`](#policyprotected_paths). When `gate` cannot read the history, it denies with the evidence failure `evidence.policy`.
 
 See [Policy at the deployed tag](permit-and-rules.md#policy-at-the-deployed-tag) for what is read at the tag and how the results are named.
+
+#### `policy.decisions`
+
+Names the recorded decision behind a rule, such as an architecture decision record. `gate` copies the reference onto the rule's check in the PERMIT, so a reader sees why the rule is what it is.
+
+```yaml
+policy:
+  rules:
+    coverage_min: 80
+  decisions:
+    coverage_min: ADR-044
+    window.prod: ADR-051
+    rego.protected_profile: ADR-060
+```
+
+- **A key is a check name.** It starts with `plan_not_empty`, `window`, `blackout`, `coverage_min`, `destructive_needs_label`, `separation_of_duties`, `analyzer_max_severity`, `validate_passed` or `rego`. Any other name is a config error.
+- **The most specific key wins.** `window` covers every `window.<tier>` check, and `window.prod` replaces it for that tier. `rego` covers every `rego.<rule>` in the same way.
+- **A value is one short reference**, 1 to 32 letters, digits and `.` `_` `#` `-`, starting with a letter or digit. A URL, a path or a sentence is a config error. PERMITs are often published, so a value with a long run of letters and digits, as an org Id, a hash or most tokens have, is an error too, and the error does not repeat it. That check catches a wrong paste. It is not a secret scanner.
+- **It is a label only.** It never changes an outcome. GlassOps does not look the document up, and does not check that it exists.
+
+A check that is not a policy rule, such as `guard`, has no reference. See [The decision behind a rule](permit-and-rules.md#the-decision-behind-a-rule) for where the reference shows, and for what an older GlassOps does with such a PERMIT.
 
 #### `policy.operations`
 
