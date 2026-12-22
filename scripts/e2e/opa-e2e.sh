@@ -19,7 +19,7 @@ set -eu
 . "$(dirname "$0")/lib-exec-project.sh"
 e2e_init "${1:-glassops}"
 SRC=${2:-$(cd "$(dirname "$0")/../.." && pwd)}
-for f in examples/rego/deploy.rego examples/rego/deploy_test.rego testdata/e2e/rego/protected-paths.rego; do
+for f in examples/rego/deploy.rego examples/rego/deploy_test.rego examples/rego/agent-evidence.rego examples/rego/agent-evidence_test.rego testdata/e2e/rego/protected-paths.rego; do
   [ -f "$SRC/$f" ] || { echo "opa e2e: $SRC/$f is missing" >&2; exit 2; }
 done
 
@@ -28,6 +28,12 @@ if opa test "$SRC/examples/rego/deploy.rego" "$SRC/examples/rego/deploy_test.reg
   pass "opa test examples/rego"
 else
   fail "opa test examples/rego"
+  cat "$WORK/opa-test.txt" >&2
+fi
+if opa test "$SRC/examples/rego/agent-evidence.rego" "$SRC/examples/rego/agent-evidence_test.rego" > "$WORK/opa-test.txt" 2>&1; then
+  pass "opa test examples/rego/agent-evidence.rego"
+else
+  fail "opa test examples/rego/agent-evidence.rego"
   cat "$WORK/opa-test.txt" >&2
 fi
 

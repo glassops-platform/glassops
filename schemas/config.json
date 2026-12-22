@@ -418,6 +418,36 @@
           "minProperties": 1,
           "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 32 }
         },
+        "agents": {
+          "description": "Which accounts and commit trailers are coding agents, and whether gate records them. It never changes an outcome.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "evidence": {
+              "description": "When true, gate reads the change's commits and pull requests, sets the change.agent_* facts and records them in the PERMIT as provenance. Default false.",
+              "type": "boolean"
+            },
+            "identities": {
+              "description": "GitHub logins that are agents. doctor also fails when a run one of them started holds a signing credential or the credentials of a target that is not ephemeral.",
+              "type": "array",
+              "maxItems": 100,
+              "items": { "$ref": "#/$defs/githubLogin" }
+            },
+            "ignore": {
+              "description": "Bot logins that are not agents. Replaces the built-in list of dependency and CI bots. An empty list ignores none.",
+              "type": "array",
+              "maxItems": 100,
+              "items": { "$ref": "#/$defs/githubLogin" }
+            },
+            "trailers": {
+              "description": "Regular expressions, ignoring case, that mark a commit trailer such as Co-Authored-By as an agent's. Replaces the built-in list. An empty list turns trailer detection off.",
+              "type": "array",
+              "maxItems": 50,
+              "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+            }
+          }
+        },
         "rego": {
           "description": "Rego policy files gate evaluates after the built-in rules.",
           "type": "object",
@@ -450,6 +480,7 @@
     },
     "clock": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
     "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "githubLogin": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\\[bot\\])?$" },
     "blackout": {
       "type": "object",
       "additionalProperties": false,

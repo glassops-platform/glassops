@@ -59,6 +59,7 @@ type Rollup struct {
 	ByTier            map[string]*DecisionCount `json:"by_tier"`
 	Signing           map[string]int            `json:"signing"`
 	Rules             []RuleCount               `json:"rules"`
+	Agents            *AgentCount               `json:"agents,omitempty"`
 	Conflicts         []Conflict                `json:"conflicts,omitempty"`
 	Skipped           []Skipped                 `json:"skipped,omitempty"`
 }
@@ -108,7 +109,8 @@ type rollupPermit struct {
 		Outcome  string `json:"outcome"`
 		Decision string `json:"decision"`
 	} `json:"checks"`
-	Signature struct {
+	Provenance *rollupProvenance `json:"provenance"`
+	Signature  struct {
 		Alg string `json:"alg"`
 	} `json:"signature"`
 }
@@ -163,6 +165,7 @@ func RollUp(o RollupOptions) (*Rollup, error) {
 	byID := map[string]seen{}
 	conflicts := map[string]*Conflict{}
 	rules := map[string]*RuleCount{}
+	agents := newAgentTally()
 	for _, path := range files {
 		data, p, reason := readRollupPermit(path)
 		if reason != "" {
@@ -192,7 +195,9 @@ func RollUp(o RollupOptions) (*Rollup, error) {
 			continue
 		}
 		r.count(p, issued, rules)
+		agents.count(p)
 	}
+	r.Agents = agents.result()
 
 	for _, rc := range rules {
 		r.Rules = append(r.Rules, *rc)
@@ -428,6 +433,8 @@ func (r *Rollup) WriteText(w io.Writer) error {
 			p("\n")
 		}
 	}
+
+	r.Agents.writeText(p)
 
 	if len(r.Conflicts) > 0 {
 		p("\nPERMIT ids found in files that differ, counted once from the first file:\n")

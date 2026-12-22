@@ -342,6 +342,23 @@ type Policy struct {
 	// a label copied onto the rule's check. It never changes an outcome, and nothing reads the
 	// document it names. Use policy.Reference to read it.
 	Decisions map[string]string `yaml:"decisions,omitempty" json:"decisions,omitempty"`
+	// Agents says which accounts and commit trailers are coding agents, and whether gate records
+	// what it finds of them.
+	Agents AgentsPolicy `yaml:"agents,omitempty" json:"agents,omitempty"`
+}
+
+// AgentsPolicy is policy.agents. A nil Ignore or Trailers means the built-in list and an empty
+// one means none. See the agentevidence package.
+type AgentsPolicy struct {
+	// Evidence makes gate read the change's commits and pull requests for agents, and record
+	// what it finds as facts and in the PERMIT. It never changes a verdict.
+	Evidence bool `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	// Identities are the GitHub logins that are agents.
+	Identities []string `yaml:"identities,omitempty" json:"identities,omitempty"`
+	// Ignore are the bot logins that are not agents.
+	Ignore []string `yaml:"ignore,omitempty" json:"ignore,omitempty"`
+	// Trailers are the regular expressions that mark a commit trailer as an agent's.
+	Trailers []string `yaml:"trailers,omitempty" json:"trailers,omitempty"`
 }
 
 // PERMIT signing methods for policy.permit.signing.

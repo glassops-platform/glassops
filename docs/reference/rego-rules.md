@@ -92,6 +92,45 @@ The `policy-reviewed` label is only an example. Use whatever your project accept
 
 ---
 
+### The agent facts
+
+With [`policy.agents.evidence`](config.md#policyagents) on, `gate` sets these facts for a deploy or policy PERMIT on a target that is not ephemeral.
+
+| Fact | Meaning |
+|---|---|
+| `change.agent_authored` | `true` when a commit or a pull request shows a coding agent. With `incomplete` evidence, `false` means only that none was found in what `gate` read |
+| `change.agent_evidence` | `complete` or `incomplete` |
+| `change.agent_reasons` | Why the evidence is incomplete, see [the reasons](permit-and-rules.md#agent-provenance). Empty when it is complete |
+| `change.agent_commits` | How many commits show an agent. A squash commit and the commits it folds all count |
+| `change.agent_commits_scanned` | How many commits `gate` read |
+| `change.agent_pull_requests` | The numbers of the pull requests it read, at most 50 |
+| `change.agent_identities` | The logins and trailer values found, at most 50 |
+| `change.agent_sources` | How they were found: `configured_identity`, `bot_account` or `commit_trailer` |
+
+**These facts are absent** when the setting is off, and for operations PERMITs, read PERMITs and ephemeral targets. No built-in rule reads them.
+
+This rule asks for a label on a `prod` deploy that shows an agent, or whose evidence is not complete. It reads the evidence first, so an absent fact denies too. It is [`examples/rego/agent-evidence.rego`](https://github.com/glassops-platform/glassops/blob/main/examples/rego/agent-evidence.rego), with its tests next to it:
+
+```rego
+package glassops
+
+import rego.v1
+
+people_only if {
+	input.facts["change.agent_evidence"] == "complete"
+	input.facts["change.agent_authored"] == false
+}
+
+deny contains {"rule": "agent_change_needs_label", "detail": "a change with agent work, or with incomplete evidence, needs the agent-reviewed label on prod"} if {
+	input.facts["target.tier"] == "prod"
+	input.facts["permit.kind"] == "deploy"
+	not people_only
+	not "agent-reviewed" in object.get(input.facts, "ci.labels", [])
+}
+```
+
+Do not build your only control on these facts. An agent that hides leaves `change.agent_authored` at `false` with `complete` evidence. What an agent can reach decides what it can do, see [The credential contract](../guides/deploy-with-github.md#the-credential-contract).
+
 ### The permit kind
 
 Every PERMIT carries `permit.kind` in the facts. It is `deploy`, `operations`, `read` or `policy`. A rule written for deploys should say so, because a [policy PERMIT](permit-and-rules.md#policy-permit) is judged by the same Rego files. This rule denies the tag move outright:

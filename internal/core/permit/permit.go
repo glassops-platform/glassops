@@ -144,6 +144,10 @@ type Permit struct {
 	// switches each agent only to the version named here. A reader older than v1.7 refuses a
 	// PERMIT that carries it.
 	Agents []providers.AgentRelease `json:"agents,omitempty"`
+	// Provenance records what gate found of coding agents in the change, on a deploy or policy
+	// PERMIT when policy.agents.evidence is on. It is what gate saw, not proof. A reader older
+	// than v1.10 refuses a PERMIT that carries it.
+	Provenance *Provenance `json:"provenance,omitempty"`
 	// ValidateResult records the validate result gate read for this run, whatever it said, so
 	// the evidence shows which validation stood behind the decision. It is absent when gate
 	// read none. A reader older than v1.3 refuses a PERMIT that carries it.
@@ -151,6 +155,23 @@ type Permit struct {
 	SeparationOfDuties *SoD            `json:"separation_of_duties,omitempty"`
 	Checks             []policy.Result `json:"checks"`
 	Signature          Signature       `json:"signature"`
+}
+
+// Provenance is the evidence of coding agents in a change. The lists are sorted.
+type Provenance struct {
+	// AgentAuthored is true when a commit or a pull request shows an agent. When Evidence is
+	// incomplete, false means only that none was found in what gate read.
+	AgentAuthored bool `json:"agent_authored"`
+	// Evidence is complete or incomplete, and Reasons says why it is incomplete.
+	Evidence string   `json:"evidence"`
+	Reasons  []string `json:"reasons"`
+	// Commits is how many of the CommitsScanned show an agent.
+	Commits        int   `json:"commits"`
+	CommitsScanned int   `json:"commits_scanned"`
+	PullRequests   []int `json:"pull_requests"`
+	// Identities are the account names and trailer values found.
+	Identities []string `json:"identities"`
+	Sources    []string `json:"sources"`
 }
 
 // Target is the target a PERMIT is for.

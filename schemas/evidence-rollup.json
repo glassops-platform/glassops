@@ -46,6 +46,36 @@
         }
       }
     },
+    "agents": {
+      "description": "What the deploy and policy PERMITs recorded about coding agents. Absent when none recorded any.",
+      "type": "object",
+      "required": ["permits_with_evidence", "permits_without_evidence", "complete", "incomplete", "agent_authored", "none_found_incomplete", "by_source", "identities", "reasons"],
+      "additionalProperties": false,
+      "properties": {
+        "permits_with_evidence": { "type": "integer", "minimum": 1 },
+        "permits_without_evidence": { "type": "integer", "minimum": 0 },
+        "complete": { "type": "integer", "minimum": 0 },
+        "incomplete": { "type": "integer", "minimum": 0 },
+        "agent_authored": { "type": "integer", "minimum": 0 },
+        "none_found_incomplete": { "type": "integer", "minimum": 0 },
+        "by_source": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+        "identities": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": ["identity", "permits"],
+            "additionalProperties": false,
+            "properties": {
+              "identity": { "type": "string", "minLength": 1 },
+              "permits": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "more_identities": { "type": "integer", "minimum": 1 },
+        "reasons": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } }
+      }
+    },
     "conflicts": {
       "type": "array",
       "items": {

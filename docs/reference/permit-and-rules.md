@@ -31,6 +31,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `validation` | Optional. The deploy Id of a passed check-only validation, its test level and `passed` |
 | `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
 | `agents` | Optional. The agents the plan releases as a new version, copied from the plan: `bot`, `target`, `from_version`, `to_version`, `release`, `user_sha256`, `dir` and `tests`. `deploy` switches only these. The change set hash covers them too. `user_sha256` is a plain SHA-256 of the agent user's username, so it confirms a guessed username. A reader older than v1.7 refuses a PERMIT that carries it. See [Release an agent as a new version](../guides/release-an-agent.md) |
+| `provenance` | Optional. What `gate` found of coding agents in the change, for a deploy or policy PERMIT with [`policy.agents.evidence`](config.md#policyagents) on. A reader older than v1.10 refuses a PERMIT that carries it. See [Agent provenance](#agent-provenance) |
 | `separation_of_duties` | How the separation of duties rule was met. See below |
 | `checks` | Every rule result, each with its rule name, outcome and detail, and `decision` when [`policy.decisions`](config.md#policydecisions) names one for the rule. A reader older than v1.10 refuses a PERMIT that carries a `decision` |
 | `signature` | The algorithm, the key id and the signature value |
@@ -532,6 +533,65 @@ A reference never changes an outcome. With [`policy.prior_policy`](#policy-at-th
 
 **Use one release for the whole pipeline.** A GlassOps older than v1.10 refuses a config that has `policy.decisions`, and a PERMIT that carries a reference. A PERMIT made with no `policy.decisions` has no such field.
 
+## Agent provenance
+
+With [`policy.agents.evidence`](config.md#policyagents) on, `gate` reads the change for signs of coding agents and signs what it found into the PERMIT:
+
+```json
+"provenance": {
+  "agent_authored": true,
+  "evidence": "complete",
+  "reasons": [],
+  "commits": 2,
+  "commits_scanned": 14,
+  "pull_requests": [123],
+  "identities": ["Claude <noreply@anthropic.com>"],
+  "sources": ["commit_trailer"]
+}
+```
+
+Rego sees the same values as the [agent facts](rego-rules.md#the-agent-facts), and [`glassops evidence rollup`](cli.md#glassops-evidence-rollup) counts them.
+
+**What it reads.** The change is every commit from the target's deployed tag to the PERMIT's commit, and every pull request those commits came from. Each pull request's own commits are read too, so a squash merge does not hide a trailer. On a pull request run, the change is that pull request.
+
+**What counts as an agent:**
+
+- `configured_identity`: the author of a pull request or a commit, or a commit's committer, is a login in `policy.agents.identities`.
+- `bot_account`: one of those accounts is a bot on GitHub and is not in `policy.agents.ignore`.
+- `commit_trailer`: a trailer in the last paragraph of a commit message matches a pattern in `policy.agents.trailers`. A line in the middle of the text is not a trailer.
+
+The account GitHub uses for a merge made on the web is not a person and never counts.
+
+**It never decides.** `gate` adds one check, `agent.evidence`, and its outcome is always `skipped`. A read that fails makes the evidence `incomplete` and changes neither the verdict nor the exit code. The reasons are:
+
+| Reason | Meaning |
+|---|---|
+| `no_deployed_tag` | The target has no deployed tag, so only this commit and its pull requests were read |
+| `tag_not_ancestor` | The commit does not come from the deployed one, as when an older commit is deployed again, so the change also undoes commits that were not read |
+| `shallow_clone` | The checkout does not hold the whole history. Use `fetch-depth: 0` |
+| `range_unreadable` | Git could not list the commits |
+| `ci_not_supported` | The CI is not GitHub, so only the trailers in git were read |
+| `no_api_token` | No `GITHUB_TOKEN`, so only the trailers in git were read |
+| `api_forbidden` | GitHub refused a read. The job most likely lacks `pull-requests: read` |
+| `rate_limited` | GitHub refused a read because of a rate limit. `gate` does not wait or try again |
+| `api_error` | Another API failure, or the reads took longer than 60 seconds |
+| `too_many_commits` | More than 500 commits, or a pull request with 250 or more, which is where GitHub stops listing them |
+| `too_many_pull_requests` | More than 100 pull requests or merges |
+| `unlinked_commit:<sha>` | GitHub links the commit's author or committer to no account. The first 5 are named |
+| `unlinked_pull_request:<number>` | The pull request's author has no account any more |
+| `unresolved_commit:<sha>` | GitHub did not list the commit, so its accounts are unknown |
+| `internal_error` | A defect in GlassOps. Please report it |
+
+**What it cannot see:**
+
+- An agent that works with a person's account and leaves no trailer looks like that person. A project that strips these trailers from its commits gets `false` for that work.
+- A commit's email decides which account GitHub links it to, and anyone can write any email. A commit made with a person's email counts as that person's.
+- A person can paste an agent's trailer into a commit.
+
+The signature proves what `gate` saw. It does not prove who wrote the change.
+
+**Use one release for the whole pipeline.** A GlassOps older than v1.10 refuses a config that has `policy.agents`, and a PERMIT that carries `provenance`. A PERMIT made with the setting off has no such field.
+
 ## Configuration example
 
 ```yaml
@@ -583,7 +643,9 @@ Some rules need facts that only GitHub knows. When the CI is GitHub and a token 
 | `GET /repos/{repo}/issues/{number}/events` | Who last added a label that `separation_of_duties` or `destructive_needs_label` counts, and when, only when the pull request has that label | `issues: read` |
 | `GET /repos/{repo}/pulls/{number}` when the pull request has such a label | The pull request's final head | `pull-requests: read` |
 | `GET /repos/{repo}/actions/runs?event=pull_request&head_sha={sha}` when the pull request has such a label | When GitHub first saw the final head | `actions: read` |
+| `GET /repos/{repo}/commits/{sha}/pulls`, `GET /repos/{repo}/pulls/{number}` and `GET /repos/{repo}/pulls/{number}/commits`, with [`policy.agents.evidence`](config.md#policyagents) on | Every pull request in the change, its author and its commits, for [agent provenance](#agent-provenance) | `pull-requests: read` |
+| `GET /repos/{repo}/commits?sha={sha}`, with `policy.agents.evidence` on | The accounts of commits that no pull request lists, such as a squash commit | `contents: read` |
 
-On a push, the actor is `GITHUB_ACTOR`, the person who pushed or merged. A push that was not merged from a pull request has no author, and a rule that needs one fails. A call that fails adds an `evidence.ci.*` failure, so `gate` denies and exits 2.
+On a push, the actor is `GITHUB_ACTOR`, the person who pushed or merged. A push that was not merged from a pull request has no author, and a rule that needs one fails. A call that fails adds an `evidence.ci.*` failure, so `gate` denies and exits 2. The reads for agent provenance are the exception: when one fails, the provenance says `incomplete` and nothing is denied.
 
 The job also needs `contents: write` for `deploy`, because it pushes the `glassops/deployed/<target>` tag. Without it the deploy still succeeds and only the tag push warns.

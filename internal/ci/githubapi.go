@@ -423,7 +423,7 @@ func (a *GitHubAPI) fetch(ctx context.Context, url, label string, v any) (int, s
 		if msg == "" {
 			msg = http.StatusText(resp.StatusCode)
 		}
-		return resp.StatusCode, "", fmt.Errorf("github api: GET %s: HTTP %d: %s", label, resp.StatusCode, msg)
+		return resp.StatusCode, "", newStatusError(label, resp, msg)
 	}
 	if err := json.Unmarshal(body, v); err != nil {
 		return resp.StatusCode, "", fmt.Errorf("github api: GET %s: parse body: %w", label, err)
