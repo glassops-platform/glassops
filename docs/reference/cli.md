@@ -330,7 +330,7 @@ In a folder it reads every `permit.json`, as `evidence pack` writes, and every f
 It counts:
 
 - the PERMITs and the first and last `issued_at`
-- allow and deny, in all and by kind (`deploy`, `operations`, `read`) and by target tier. A PERMIT with no kind is a deploy PERMIT, and one with no tier counts under `unknown`
+- allow and deny, in all and by kind (`deploy`, `operations`, `read`, `policy`) and by target tier. A PERMIT with no kind is a deploy PERMIT, and one with no tier counts under `unknown`
 - the signing method, `HMAC-SHA256` or `sigstore-bundle`
 - for each rule in the PERMITs' `checks`, how many PERMITs list it and how many results were `pass`, `fail`, `skipped`, `waived_by_config`, `satisfied_by_approval` or anything else. A rule a PERMIT does not list is not counted for that PERMIT, so a rule added later shows fewer PERMITs
 
