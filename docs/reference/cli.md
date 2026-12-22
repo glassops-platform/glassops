@@ -330,7 +330,7 @@ In a folder it reads every `permit.json`, as `evidence pack` writes, and every f
 It counts:
 
 - the PERMITs and the first and last `issued_at`
-- allow and deny, in all and by kind (`deploy`, `operations`, `read`) and by target tier. A PERMIT with no kind is a deploy PERMIT, and one with no tier counts under `unknown`
+- allow and deny, in all and by kind (`deploy`, `operations`, `read`, `policy`) and by target tier. A PERMIT with no kind is a deploy PERMIT, and one with no tier counts under `unknown`
 - the signing method, `HMAC-SHA256` or `sigstore-bundle`
 - for each rule in the PERMITs' `checks`, how many PERMITs list it and how many results were `pass`, `fail`, `skipped`, `waived_by_config`, `satisfied_by_approval` or anything else. A rule a PERMIT does not list is not counted for that PERMIT, so a rule added later shows fewer PERMITs
 
@@ -731,14 +731,14 @@ Every release is on the [releases page](https://github.com/glassops-platform/gla
 
 | Route | What you get | What you need |
 |---|---|---|
-| Published image `ghcr.io/glassops-platform/glassops:v1`, or `1.8.0` for a fixed release | The release binary with Node 26, the Salesforce CLI and `sfdx-git-delta` | Docker |
+| Published image `ghcr.io/glassops-platform/glassops:v1`, or `1.9.0` for a fixed release | The release binary with Node 26, the Salesforce CLI and `sfdx-git-delta` | Docker |
 | `go build -o glassops ./cmd/glassops` | The current binary | Go 1.27.5 or later, and the host tools below |
 | `docker build -t glassops .` | The current binary in an image with the tools, plus `cosign` and `opa` | Docker. Add `docker build -f Dockerfile.analyzer -t glassops-analyzer .` for `analyze` |
 
 A built Linux binary also runs inside the published image. Mount it over the image's own:
 
 ```bash
-docker run --rm -v "$PWD:/work" -w /work -v "$PWD/glassops:/usr/local/bin/glassops"   ghcr.io/glassops-platform/glassops:1.8.0 doctor
+docker run --rm -v "$PWD:/work" -w /work -v "$PWD/glassops:/usr/local/bin/glassops"   ghcr.io/glassops-platform/glassops:1.9.0 doctor
 ```
 
 **Host prerequisites for `go build`.** `git` always. For a Salesforce project also the Salesforce CLI `sf` and its `sfdx-git-delta` plugin:

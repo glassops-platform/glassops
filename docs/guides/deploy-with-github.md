@@ -181,7 +181,7 @@ With the action, pass `test-level: RunRelevantTests` on the step, for example ne
 2. Installs a `glassops` command on the runner that runs the image with `docker run --rm`, one container per command, with the workspace mounted at `/work`. The checkout, the tag push and the uploads run on the runner, not in the container.
 3. Logs in to each target in `targets`, when set, with `glassops doctor --auth --target <name>`.
 4. Runs `glassops run deploy`. With the default pipeline that is `plan --target prod`, `validate --target prod`, `gate --target prod`, `deploy --target prod`, `verify --target prod` and `report`.
-5. **Pushes the deployed tag.** `deploy` moves the git tag `glassops/deployed/prod` inside the container, but the container has no git credentials, so its own push is only a warning. A runner step after the container exits pushes the `glassops/deployed/*` tags with the checkout's credentials. Without that tag, the next `plan` has no record of this deploy and starts from the merge base instead.
+5. **Pushes the deployed tag.** `deploy` moves the git tag `glassops/deployed/prod` in the checkout. The container has no git credentials, so the workflow sets `GLASSOPS_PUSH_TAG=false` and `deploy` does not push the tag. A runner step after the container exits pushes the `glassops/deployed/*` tags with the checkout's credentials. Without that tag, the next `plan` has no record of this deploy and starts from the merge base instead.
 6. Runs `glassops report` (also after a failure), and uploads `.glassops/results/`, `plan.json`, `permit.json` and `.glassops/evidence/` as the `glassops-deploy-evidence` artifact. The evidence folder is there only when your deploy pipeline runs [`evidence pack`](publish-evidence.md).
 
 One deploy runs at a time per environment. A queued deploy waits and is never cancelled.
@@ -259,10 +259,10 @@ Signing still needs the transparency log to answer at the start of the run. Set 
 
 ### Notes
 
-- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.8.0` or a commit SHA, and set the `image` input to a version tag such as `1.8.0` or to an image digest.
+- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.9.0` or a commit SHA, and set the `image` input to a version tag such as `1.9.0` or to an image digest.
 - Separation of duties needs the rule in `glassops.yaml`. When the person who merges is also the pull request author, the rule fails unless an approval satisfies it. Set `approval.environment: glassops-deploy` so an approval of the environment satisfies the rule. See [PERMIT and rules](../reference/permit-and-rules.md#separation_of_duties).
 - The container runs as root, so files it writes under `.glassops/` are owned by root on the runner.
-- The warning about the tag push inside the container appears on every deploy. That is expected, because the runner step pushes the tag.
+- `deploy` records its `tag` check as `skipped`, because the runner step pushes the tag. With an image older than v1.9.0 it also warns on every deploy that the tag was not pushed, and that warning is expected.
 
 ---
 
@@ -325,8 +325,8 @@ The reusable workflows run each pipeline in one container, so they need none of 
 - uses: actions/cache@v6
   with:
     path: ${{ runner.temp }}/glassops-sf
-    key: glassops-sf-${{ runner.os }}-1.8.0-${{ hashFiles('glassops.yaml') }}
-- uses: glassops-platform/glassops@v1.8.0
+    key: glassops-sf-${{ runner.os }}-1.9.0-${{ hashFiles('glassops.yaml') }}
+- uses: glassops-platform/glassops@v1.9.0
   with:
     command: setup
 ```
