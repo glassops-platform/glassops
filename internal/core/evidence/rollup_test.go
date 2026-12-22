@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -131,7 +132,7 @@ func TestRollUpCountsPermitsAcrossPacksAndReleaseFiles(t *testing.T) {
 		if i > 0 && r.Rules[i-1].Rule >= rc.Rule {
 			t.Fatalf("rules not sorted: %+v", r.Rules)
 		}
-		if rc != want[rc.Rule] {
+		if !reflect.DeepEqual(rc, want[rc.Rule]) {
 			t.Fatalf("rule %s: %+v, want %+v", rc.Rule, rc, want[rc.Rule])
 		}
 	}

@@ -338,6 +338,10 @@ type Policy struct {
 	// PriorPolicy, when true, makes gate also judge a deploy that changes the policy by the
 	// policy at the deployed tag. Turning it off is judged once by the old policy too.
 	PriorPolicy bool `yaml:"prior_policy,omitempty" json:"prior_policy,omitempty"`
+	// Decisions names the recorded decision behind a rule, such as coverage_min: ADR-044. It is
+	// a label copied onto the rule's check. It never changes an outcome, and nothing reads the
+	// document it names. Use policy.Reference to read it.
+	Decisions map[string]string `yaml:"decisions,omitempty" json:"decisions,omitempty"`
 }
 
 // PERMIT signing methods for policy.permit.signing.

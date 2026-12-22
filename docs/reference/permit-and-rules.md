@@ -32,7 +32,7 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `validate_result` | Optional. Present whenever `gate` read `results/validate.json` in this run, whatever it said. It holds the validate `deploy_id`, its `status` as written, its `test_level`, the `target` name in the result, its `plan_sha256`, and `matches`, which is true when that target and plan are this PERMIT's target and plan. It holds no token, user name or URL. It is signed with the rest of the PERMIT. A `gate` older than v1.3 never writes it, and a reader older than v1.3 refuses a PERMIT that carries it |
 | `agents` | Optional. The agents the plan releases as a new version, copied from the plan: `bot`, `target`, `from_version`, `to_version`, `release`, `user_sha256`, `dir` and `tests`. `deploy` switches only these. The change set hash covers them too. `user_sha256` is a plain SHA-256 of the agent user's username, so it confirms a guessed username. A reader older than v1.7 refuses a PERMIT that carries it. See [Release an agent as a new version](../guides/release-an-agent.md) |
 | `separation_of_duties` | How the separation of duties rule was met. See below |
-| `checks` | Every rule result, each with its rule name, outcome and detail |
+| `checks` | Every rule result, each with its rule name, outcome and detail, and `decision` when [`policy.decisions`](config.md#policydecisions) names one for the rule. A reader older than v1.10 refuses a PERMIT that carries a `decision` |
 | `signature` | The algorithm, the key id and the signature value |
 
 A PERMIT binds to a specific target, commit, plan, change set and config. Change any of them after `gate` ran and the PERMIT no longer matches. A PERMIT with no `change_set_sha256` was written by an older `gate` and is refused with a message saying so. Run `gate` again.
@@ -518,6 +518,19 @@ Configured as `policy.rules.analyzer_max_severity`, a whole number from 1 to 5, 
 - `pass` otherwise.
 
 ---
+
+### The decision behind a rule
+
+[`policy.decisions`](config.md#policydecisions) names the recorded decision behind a rule. The reference then shows in these places:
+
+- `decision` on the rule's check in the PERMIT, under the PERMIT's signature, and in `gate.json`
+- a Decision column in the run summary's rule table, when at least one check has a reference
+- the message of a denied rule in the SARIF report
+- `references` in [`glassops evidence rollup`](cli.md#glassops-evidence-rollup), which counts the PERMITs under each reference
+
+A reference never changes an outcome. With [`policy.prior_policy`](#policy-at-the-deployed-tag) on, a `prior.<rule>` denial has the reference from the config at the deployed tag, because that policy denied.
+
+**Use one release for the whole pipeline.** A GlassOps older than v1.10 refuses a config that has `policy.decisions`, and a PERMIT that carries a reference. A PERMIT made with no `policy.decisions` has no such field.
 
 ## Configuration example
 

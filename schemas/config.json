@@ -412,6 +412,12 @@
           "description": "When true, a deploy that changes the policy is also judged by the policy at the target's deployed tag, so a change cannot loosen the rules that judge it. Needs the full git history. Default false. A change that turns it off is still judged once by the policy at the tag.",
           "type": "boolean"
         },
+        "decisions": {
+          "description": "The recorded decision behind a rule, keyed by check name, such as coverage_min: ADR-044. gate copies it onto the rule's check in the PERMIT. A label only: it never changes an outcome and nothing fetches it. 1 to 64 letters, digits and . _ # -.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 64 }
+        },
         "rego": {
           "description": "Rego policy files gate evaluates after the built-in rules.",
           "type": "object",

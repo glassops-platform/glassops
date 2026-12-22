@@ -42,6 +42,8 @@ type Check struct {
 	Name   string `json:"name"`
 	Status Status `json:"status"`
 	Detail string `json:"detail,omitempty"`
+	// Decision is the reference policy.decisions gives a policy rule, such as "ADR-044".
+	Decision string `json:"decision,omitempty"`
 }
 
 // Result is the envelope written to .glassops/results/<step>.json.

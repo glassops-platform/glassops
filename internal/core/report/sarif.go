@@ -50,12 +50,12 @@ func findings(b *Bundle) []sarif.Result {
 	if b.Permit != nil {
 		for _, c := range b.Permit.Checks {
 			if c.Outcome == policy.Fail {
-				out = append(out, finding("glassops.gate."+c.Rule, c.Rule, c.Detail))
+				out = append(out, underDecision(finding("glassops.gate."+c.Rule, c.Rule, c.Detail), c.Decision))
 			}
 		}
 	} else if g := b.stepOf("gate"); g != nil {
 		for _, c := range failingChecks(*g) {
-			out = append(out, finding("glassops.gate."+c.Name, c.Name, c.Detail))
+			out = append(out, underDecision(finding("glassops.gate."+c.Name, c.Name, c.Detail), c.Decision))
 		}
 	}
 
@@ -73,6 +73,14 @@ func findings(b *Bundle) []sarif.Result {
 		}
 	}
 	return out
+}
+
+// underDecision adds the decision behind a denied rule to its message, when it has one.
+func underDecision(res sarif.Result, ref string) sarif.Result {
+	if ref != "" {
+		res.Message.Text += " (decision " + plain(ref) + ")"
+	}
+	return res
 }
 
 // finding builds one error-level result, with a location when the detail names a file.

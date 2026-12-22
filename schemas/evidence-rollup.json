@@ -37,7 +37,12 @@
           "skipped": { "type": "integer", "minimum": 0 },
           "waived_by_config": { "type": "integer", "minimum": 0 },
           "satisfied_by_approval": { "type": "integer", "minimum": 0 },
-          "other": { "type": "integer", "minimum": 0 }
+          "other": { "type": "integer", "minimum": 0 },
+          "references": {
+            "description": "For each decision reference, the PERMITs that list this rule under it. Absent when none names one.",
+            "type": "object",
+            "additionalProperties": { "type": "integer", "minimum": 1 }
+          }
         }
       }
     },

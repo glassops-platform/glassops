@@ -43,7 +43,8 @@ func Evaluators(rules []Rule, cfg *config.Config) []Evaluator {
 // result Denies or any evaluator fails. A failed evaluator adds a Fail result named after it
 // and its error is returned, so the caller can fail closed. An evaluator that returns no
 // results and no error has decided nothing, so it adds a Fail named after it too, and so does
-// an empty evaluator list. Every evaluator runs even after one fails.
+// an empty evaluator list. Every evaluator runs even after one fails. Each result then gets the
+// decision reference in.Config names for it, after the verdict is settled.
 func EvaluateAll(ctx context.Context, evs []Evaluator, in Input) (allow bool, results []Result, err error) {
 	allow = true
 	results = []Result{}
@@ -70,5 +71,6 @@ func EvaluateAll(ctx context.Context, evs []Evaluator, in Input) (allow bool, re
 			errs = append(errs, fmt.Errorf("%s: %w", ev.Name(), evErr))
 		}
 	}
+	Annotate(in.Config, results)
 	return allow, results, errors.Join(errs...)
 }

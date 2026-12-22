@@ -23,7 +23,8 @@
         "properties": {
           "name": { "type": "string" },
           "status": { "enum": ["pass", "fail", "error", "skipped", "empty"] },
-          "detail": { "type": "string" }
+          "detail": { "type": "string" },
+          "decision": { "type": "string", "description": "The recorded decision behind a policy rule, from policy.decisions." }
         }
       }
     },

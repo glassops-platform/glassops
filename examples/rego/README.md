@@ -48,6 +48,15 @@ files and a hash of their contents.
 A rule name starts with a letter or digit and holds only letters, digits, `_`, `.` and `-`, up
 to 100 characters. A detail is cut at 500 bytes, and email addresses in it are masked.
 
+To name the recorded decision behind a rule, add it to `policy.decisions` in `glassops.yaml`.
+The denied check then carries it in the PERMIT:
+
+```yaml
+policy:
+  decisions:
+    rego.protected_profile: ADR-060
+```
+
 ## What Rego cannot do
 
 - The built-in rules always run first and their results never change. Rego can only add
