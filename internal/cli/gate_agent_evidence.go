@@ -26,6 +26,15 @@ const (
 	maxAgentCommitPages = 5
 )
 
+// maxAgentErrorText is how much of an error the check repeats. The text may come from the API.
+const maxAgentErrorText = 300
+
+// Permissions a refused read most likely lacks.
+const (
+	readPullsPermission   = "Reading pull requests needs the pull-requests: read permission"
+	readCommitsPermission = "Reading commits needs the contents: read permission"
+)
+
 // agentReadBudget is the longest gate spends reading a change for agents. Tests shorten it.
 var agentReadBudget = 60 * time.Second
 
@@ -104,18 +113,19 @@ type agentReader struct {
 func (a *agentReader) stop(reason string, err error) {
 	a.col.Reason(reason)
 	if err != nil {
-		a.why = append(a.why, err.Error())
+		a.why = append(a.why, agentevidence.CleanText(err.Error(), maxAgentErrorText))
 	}
 }
 
-// api records an API error. The caller reads no more from the API after one, because the next
+// api records an API error, with the permission to name when GitHub refused the read. The caller reads no more from the API after one, because the next
 // request would most likely fail the same way and the evidence is incomplete already.
-func (a *agentReader) api(err error) {
+func (a *agentReader) api(err error, permission string) {
 	switch {
 	case ci.RateLimited(err):
 		a.stop(agentevidence.ReasonRateLimited, err)
 	case ci.Forbidden(err):
-		a.stop(agentevidence.ReasonForbidden, fmt.Errorf("%w. Reading pull requests needs the pull-requests: read permission", err))
+		a.stop(agentevidence.ReasonForbidden, err)
+		a.why = append(a.why, permission)
 	default:
 		a.stop(agentevidence.ReasonAPI, err)
 	}
@@ -137,7 +147,7 @@ func (a *agentReader) change(ctx context.Context) {
 	if n, err := strconv.Atoi(c.PRNumber); api != nil && err == nil {
 		pull, err := api.PullAuthor(ctx, c.Repo, n)
 		if err != nil {
-			a.api(err)
+			a.api(err, readPullsPermission)
 			return
 		}
 		a.pull(ctx, api, pull)
@@ -163,7 +173,7 @@ func (a *agentReader) change(ctx context.Context) {
 	for _, sha := range landed {
 		pulls, more, err := api.PullsForCommit(ctx, c.Repo, sha)
 		if err != nil {
-			a.api(err)
+			a.api(err, readPullsPermission)
 			return
 		}
 		if more {
@@ -192,7 +202,7 @@ func (a *agentReader) change(ctx context.Context) {
 			return a.col.Unresolved() > 0
 		})
 		if err != nil {
-			a.api(err)
+			a.api(err, readCommitsPermission)
 			return
 		}
 	}
@@ -204,7 +214,7 @@ func (a *agentReader) pull(ctx context.Context, api *ci.GitHubAPI, p ci.PullAuth
 	a.col.Pull(p.Number, agentAccount(p.Author))
 	commits, err := api.PullCommits(ctx, a.in.ci.Repo, p.Number)
 	if err != nil {
-		a.api(err)
+		a.api(err, readPullsPermission)
 		return false
 	}
 	if len(commits) >= ci.MaxPullCommits {

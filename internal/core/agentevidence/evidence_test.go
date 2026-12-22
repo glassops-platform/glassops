@@ -12,7 +12,8 @@ import (
 
 func trailerText(message string) []string {
 	var out []string
-	for _, t := range Trailers(message) {
+	trailers, _ := Trailers(message)
+	for _, t := range trailers {
 		out = append(out, t.String())
 	}
 	return out
@@ -31,6 +32,12 @@ func TestTrailers(t *testing.T) {
 		"one space after colon":    {"feat: a\n\nCo-Authored-By:    Claude <noreply@anthropic.com>  ", []string{claude}},
 		"continuation":             {"feat: a\n\nCo-Authored-By: Claude\n  <noreply@anthropic.com>", []string{claude}},
 		"cherry picked":            {"feat: a\n\n" + claude + "\n(cherry picked from commit 15b07ba17c22f4c70fc0ac57e97cf70500a81b9c)", []string{claude}},
+		"cherry picked, own block": {"feat: a\n\n" + claude + "\n\n(cherry picked from commit 15b07ba17c22f4c70fc0ac57e97cf70500a81b9c)", []string{claude}},
+		"cherry picked subject":    {claude + "\n\n(cherry picked from commit 15b07ba17c22f4c70fc0ac57e97cf70500a81b9c)", nil},
+		"after an issue line":      {"feat: a\n\nbody\n\nFixes #12\n" + claude, []string{claude}},
+		"after a CI marker":        {"feat: a\n\n[skip ci]\n" + claude, []string{claude}},
+		"after prose with a colon": {"feat: a\n\nNote: this\nis prose\n  indented\n" + claude, []string{claude}},
+		"before other text":        {"feat: a\n\n" + claude + "\nFixes #12", nil},
 		"squash separator":         {"feat: a (#1)\n\n* one\n\n* two\n\n---------\n\n" + claude, []string{claude}},
 		"subject only":             {claude, nil},
 		"subject paragraph":        {"feat: a\n" + claude, nil},
@@ -52,14 +59,13 @@ func TestTrailers(t *testing.T) {
 func TestTrailersOnAHostileMessage(t *testing.T) {
 	start := time.Now()
 	long := "feat: a\n\n" + strings.Repeat("X-Note: "+strings.Repeat("é", 2000)+"\n", 10000)
-	got := Trailers(long)
-	if len(got) != maxTrailerLines {
-		t.Fatalf("%d trailers, want %d", len(got), maxTrailerLines)
-	}
+	got, whole := Trailers(long)
+	size := 0
 	for _, tr := range got {
-		if len(tr.Value) > maxTrailerLine || !utf8.ValidString(tr.Value) {
-			t.Fatalf("value of %d bytes, valid %v", len(tr.Value), utf8.ValidString(tr.Value))
-		}
+		size += len(tr.String())
+	}
+	if whole || len(got) == 0 || size > maxTrailerBlock {
+		t.Fatalf("%d trailers of %d bytes, whole %v", len(got), size, whole)
 	}
 	rules, err := NewRules(nil, nil, []string{`^(([a-z-]+)+)+: .*(a+)+$`})
 	if err != nil {
@@ -68,8 +74,47 @@ func TestTrailersOnAHostileMessage(t *testing.T) {
 	NewCollector(rules).Message("a", long)
 	NewCollector(rules).Message("a", "feat: a\n\nX: "+strings.Repeat("a", 1<<20))
 	NewCollector(rules).Message("a", "feat: a\n\nX: a\n"+strings.Repeat(" "+strings.Repeat("a", 900)+"\n", 5000))
+	NewCollector(rules).Message("a", "feat: a\n\nX: a\n"+strings.Repeat(" a\n", 1<<20))
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("took %s", d)
+	}
+}
+
+// However many trailers a message has and however long one is, the last is read, or the evidence
+// says that some were not.
+func TestNoTrailerIsMissedInSilence(t *testing.T) {
+	const claude = "Co-Authored-By: Claude <noreply@anthropic.com>"
+	signed := "Signed-off-by: A <a@example.org>\n"
+	long := "Co-Authored-By: " + strings.Repeat("Claude ", 300) + "<noreply@anthropic.com>"
+	unread := []string{"unread_trailers:abcdefa"}
+	for name, tc := range map[string]struct {
+		message  string
+		authored bool
+		reasons  []string
+	}{
+		"after 60 others":              {"feat: a\n\n" + strings.Repeat(signed, 60) + claude, true, nil},
+		"a long value":                 {"feat: a\n\n" + long, true, nil},
+		"at the end of a huge block":   {"feat: a\n\n" + strings.Repeat(signed, 5000) + claude, true, unread},
+		"at the start of a huge block": {"feat: a\n\n" + claude + "\n" + strings.Repeat(signed, 5000), false, unread},
+		"one huge line":                {"feat: a\n\nX: " + strings.Repeat("a", maxTrailerBlock), false, unread},
+		"a huge body before the block": {"feat: a\n\n" + strings.Repeat("prose\n", 50000) + "\n" + claude, true, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := NewCollector(rules(t, nil, nil, nil))
+			c.Message("abcdefabcdef", tc.message)
+			if r := c.Result(); r.Authored != tc.authored || !slices.Equal(r.Reasons, tc.reasons) || (r.Evidence == Complete) != (tc.reasons == nil) {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+}
+
+func TestCleanText(t *testing.T) {
+	if got := CleanText("  a\r\nb\x1b[31m\u202e\tc\xff ", 300); got != "a  b[31m c" {
+		t.Fatalf("%q", got)
+	}
+	if got := CleanText(strings.Repeat("é", 400), 300); utf8.RuneCountInString(got) != 300 {
+		t.Fatalf("%d characters", utf8.RuneCountInString(got))
 	}
 }
 

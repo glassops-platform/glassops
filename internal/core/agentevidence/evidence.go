@@ -38,6 +38,7 @@ const (
 	reasonUnlinkedCommit = "unlinked_commit"
 	reasonUnlinkedPull   = "unlinked_pull_request"
 	reasonUnresolved     = "unresolved_commit"
+	reasonUnreadTrailers = "unread_trailers"
 )
 
 // Values of Result.Evidence.
@@ -174,7 +175,11 @@ func NewCollector(rules Rules) *Collector {
 // Message reads the trailers of a commit's message.
 func (c *Collector) Message(sha, message string) {
 	c.messages[sha] = true
-	for _, t := range Trailers(message) {
+	trailers, whole := Trailers(message)
+	if !whole {
+		c.name(reasonUnreadTrailers, short(sha))
+	}
+	for _, t := range trailers {
 		line := t.String()
 		for _, re := range c.rules.trailers {
 			if re.MatchString(line) {
@@ -314,17 +319,23 @@ func (c *Collector) Result() Result {
 
 // Clean makes a value taken from a commit or an account safe to sign and to print: valid text,
 // no control or formatting characters, and at most 100 characters.
-func Clean(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if r == unicode.ReplacementChar || !unicode.IsPrint(r) {
+func Clean(s string) string { return CleanText(s, maxIdentityLen) }
+
+// CleanText is Clean for a longer text, of at most limit characters. A line break becomes a space.
+func CleanText(s string, limit int) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case r == unicode.ReplacementChar || !unicode.IsPrint(r):
 			return -1
 		}
 		return r
-	}, s)
-	if r := []rune(s); len(r) > maxIdentityLen {
-		s = string(r[:maxIdentityLen])
+	}, s))
+	if r := []rune(s); len(r) > limit {
+		s = strings.TrimSpace(string(r[:limit]))
 	}
-	return strings.TrimSpace(s)
+	return s
 }
 
 func keys(set map[string]bool) []string {

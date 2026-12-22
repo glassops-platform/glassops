@@ -77,10 +77,13 @@ func (t *agentTally) count(p *rollupPermit) {
 	if pr.AgentAuthored {
 		t.total.AgentAuthored++
 	}
-	once(t.total.BySource, pr.Sources, func(s string) string { return s })
+	once(t.total.BySource, pr.Sources, agentevidence.Clean)
 	once(t.identities, pr.Identities, agentevidence.Clean)
 	// A reason may name a commit or a pull request after a colon. Only its code is counted.
-	once(t.total.Reasons, pr.Reasons, func(s string) string { s, _, _ = strings.Cut(s, ":"); return s })
+	once(t.total.Reasons, pr.Reasons, func(s string) string {
+		code, _, _ := strings.Cut(s, ":")
+		return agentevidence.Clean(code)
+	})
 }
 
 // once adds one to m for each different key that values give.

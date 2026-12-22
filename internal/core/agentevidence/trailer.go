@@ -5,11 +5,9 @@ import (
 	"strings"
 )
 
-// Caps on what one commit message can make the parser do.
-const (
-	maxTrailerLines = 50
-	maxTrailerLine  = 1000
-)
+// maxTrailerBlock is how many bytes of a commit message's last paragraph are read, from its end.
+// A longer one is reported, so a trailer in the rest is never missed without a word.
+const maxTrailerBlock = 64 << 10
 
 var (
 	tokenPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
@@ -25,29 +23,42 @@ type Trailer struct {
 // String is the trailer as "Key: value", the text a pattern is matched against.
 func (t Trailer) String() string { return t.Key + ": " + t.Value }
 
-// Trailers returns the trailers of a commit message. Only the last paragraph counts, only when
-// it is not the subject, and only when every line of it is "Token: value", the start of a
-// continuation, or the line git cherry-pick -x adds. That is stricter than git on purpose, so a
-// sentence that mentions a trailer is never one.
-func Trailers(message string) []Trailer {
-	message = strings.ReplaceAll(message, "\r\n", "\n")
-	lines := strings.Split(strings.TrimRight(message, " \t\r\n"), "\n")
-	start := len(lines)
-	for start > 0 && strings.TrimSpace(lines[start-1]) != "" {
+// Trailers returns the trailers of a commit message: the unbroken run of "Token: value" lines
+// that ends its last paragraph, when that paragraph is not the subject. A line that starts with a
+// space continues the trailer before it, and the line git cherry-pick -x adds is skipped. Lines
+// before the run may be anything, such as "Fixes #12", but a trailer with other text after it is
+// part of that text and not a trailer. whole is false when the paragraph is too long to read all
+// of it.
+func Trailers(message string) (trailers []Trailer, whole bool) {
+	lines := strings.Split(strings.ReplaceAll(message, "\r\n", "\n"), "\n")
+	end := len(lines)
+	for end > 0 && (blank(lines[end-1]) || cherryPick.MatchString(lines[end-1])) {
+		end--
+	}
+	start := end
+	for start > 0 && !blank(lines[start-1]) {
 		start--
 	}
-	if start == 0 || strings.TrimSpace(strings.Join(lines[:start], "")) == "" {
+	if blank(strings.Join(lines[:start], "")) {
 		// One paragraph is the subject.
-		return nil
+		return nil, true
 	}
-	var out []Trailer
-	for i, line := range lines[start:] {
+	first, size := end, 0
+	for first > start && size+len(lines[first-1])+1 <= maxTrailerBlock {
+		first--
+		size += len(lines[first]) + 1
+	}
+
+	// Each trailer is the parts of its value, joined once at the end.
+	type open struct {
+		key   string
+		parts []string
+	}
+	var run []open
+	for _, line := range lines[first:end] {
 		if line[0] == ' ' || line[0] == '\t' {
-			if i == 0 {
-				return nil
-			}
-			if n := len(out); n > 0 {
-				out[n-1].Value = cut(out[n-1].Value+" "+strings.TrimSpace(cut(line, maxTrailerLine)), maxTrailerLine)
+			if n := len(run); n > 0 {
+				run[n-1].parts = append(run[n-1].parts, strings.TrimSpace(line))
 			}
 			continue
 		}
@@ -56,19 +67,15 @@ func Trailers(message string) []Trailer {
 		}
 		key, value, ok := strings.Cut(line, ":")
 		if !ok || !tokenPattern.MatchString(key) {
-			return nil
+			run = nil
+			continue
 		}
-		if len(out) < maxTrailerLines {
-			out = append(out, Trailer{Key: key, Value: strings.TrimSpace(cut(value, maxTrailerLine))})
-		}
+		run = append(run, open{key, []string{strings.TrimSpace(value)}})
 	}
-	return out
+	for _, o := range run {
+		trailers = append(trailers, Trailer{Key: o.key, Value: strings.Join(o.parts, " ")})
+	}
+	return trailers, first == start
 }
 
-// cut shortens s to at most n bytes without splitting a character.
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return strings.ToValidUTF8(s[:n], "")
-}
+func blank(line string) bool { return strings.TrimSpace(line) == "" }

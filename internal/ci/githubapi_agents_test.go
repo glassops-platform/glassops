@@ -127,6 +127,17 @@ func TestCommitPagesNeverSendTheTokenElsewhere(t *testing.T) {
 	}
 }
 
+func TestCommitPagesRefuseABadSHA(t *testing.T) {
+	for _, bad := range []string{"", "\x1b[31mabcdef", "main"} {
+		api := agentsServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(jsonText(t, []map[string]any{{"sha": bad}})))
+		})
+		if got, err := api.PullCommits(context.Background(), "o/r", 7); err == nil || len(got) != 0 || strings.Contains(err.Error(), "\x1b") {
+			t.Errorf("%q gave %+v, %v", bad, got, err)
+		}
+	}
+}
+
 func TestCommitsFromStops(t *testing.T) {
 	pages := 0
 	var api *GitHubAPI

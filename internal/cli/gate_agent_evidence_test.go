@@ -77,6 +77,8 @@ type agentGitHub struct {
 	failHeader map[string]string
 	sleep      time.Duration
 	hits       []string
+	// next makes the pull request list of every commit name a further page.
+	next bool
 }
 
 func newAgentGitHub(t *testing.T) *agentGitHub {
@@ -122,6 +124,9 @@ func (g *agentGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		write(out)
 	case parts[0] == "commits" && len(parts) == 3:
+		if g.next {
+			w.Header().Set("Link", `<`+g.URL+`/more>; rel="next"`)
+		}
 		out := []any{}
 		for _, n := range g.from[parts[1]] {
 			out = append(out, g.pull(n))
@@ -405,6 +410,13 @@ func TestAgentEvidenceIncompleteNeverChangesTheVerdict(t *testing.T) {
 		"longest pull request": {func(_ *testing.T, r *agentRepo, _ string) {
 			r.api.pulls[7] = agentPull{author: personLogin, commits: many(250)}
 		}, nil, agentevidence.ReasonManyCommits},
+		"more pull requests than a page": {func(_ *testing.T, r *agentRepo, _ string) { r.api.next = true }, nil, agentevidence.ReasonManyPulls},
+		"more pull requests than the cap": {func(_ *testing.T, r *agentRepo, head string) {
+			for n := range maxAgentPulls {
+				r.api.from[head] = append(r.api.from[head], 100+n)
+				r.api.pulls[100+n] = agentPull{author: personLogin}
+			}
+		}, nil, agentevidence.ReasonManyPulls},
 		"no deployed tag": {func(t *testing.T, r *agentRepo, _ string) {
 			realGit(t, r.root, "tag", "-d", "glassops/deployed/qa")
 		}, nil, agentevidence.ReasonNoTag},
@@ -463,6 +475,27 @@ func TestAgentEvidenceKeepsWhatItFoundBeforeAFailure(t *testing.T) {
 		AgentAuthored: true, Evidence: agentevidence.Incomplete, Reasons: []string{agentevidence.ReasonAPI}, Commits: 1, CommitsScanned: 1,
 		Identities: []string{claudeIdentity}, Sources: []string{agentevidence.SourceTrailer},
 	})
+}
+
+// The check names the permission the refused read needs, and repeats only a clean start of what
+// the API said.
+func TestAgentEvidenceErrorText(t *testing.T) {
+	cfg := policyConfig(agentsOn)
+	for path, want := range map[string]string{"/pulls": "pull-requests: read", agentCommits: "contents: read"} {
+		r := newAgentRepo(t, cfg)
+		r.land(t, "feat: a", personLogin)
+		body, _ := json.Marshal(map[string]string{"message": "no\x1b[31m\n" + strings.Repeat("x", 5000)})
+		r.api.failPath, r.api.failStatus, r.api.failBody = path, 403, string(body)
+		h, code := r.gate(t, cfg, nil)
+		if code != exitcode.OK {
+			t.Fatalf("exit %d, output:\n%s", code, h.out)
+		}
+		provenance(t, h)
+		c, _ := findCheck(readPermit(t, h).Checks, agentEvidenceCheck)
+		if !strings.Contains(c.Detail, "needs the "+want+" permission") || strings.ContainsAny(c.Detail, "\x1b\n") || len(c.Detail) > 600 {
+			t.Errorf("%s: %d bytes: %q", path, len(c.Detail), c.Detail)
+		}
+	}
 }
 
 func TestAgentEvidenceShallowCloneAndOtherCI(t *testing.T) {

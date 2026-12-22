@@ -552,13 +552,13 @@ With [`policy.agents.evidence`](config.md#policyagents) on, `gate` reads the cha
 
 Rego sees the same values as the [agent facts](rego-rules.md#the-agent-facts), and [`glassops evidence rollup`](cli.md#glassops-evidence-rollup) counts them.
 
-**What it reads.** The change is every commit from the target's deployed tag to the PERMIT's commit, and every pull request those commits came from. Each pull request's own commits are read too, so a squash merge does not hide a trailer. On a pull request run, the change is that pull request.
+**What it reads.** The change is every commit from the target's deployed tag to the PERMIT's commit, and every pull request those commits came from. Each pull request's own commits are read too, so a squash merge does not hide a trailer. On a pull request run, the change is that pull request. Deploying the commit that is already deployed is no change, so the evidence is `complete` with no commits read.
 
 **What counts as an agent:**
 
 - `configured_identity`: the author of a pull request or a commit, or a commit's committer, is a login in `policy.agents.identities`.
 - `bot_account`: one of those accounts is a bot on GitHub and is not in `policy.agents.ignore`.
-- `commit_trailer`: a trailer in the last paragraph of a commit message matches a pattern in `policy.agents.trailers`. A line in the middle of the text is not a trailer.
+- `commit_trailer`: a trailer of a commit message matches a pattern in `policy.agents.trailers`. The trailers are the `Key: value` lines that end the last paragraph. Another line, such as `Fixes #12`, may come before them but not after them. The line that `git cherry-pick -x` adds may come after them.
 
 The account GitHub uses for a merge made on the web is not a person and never counts.
 
@@ -572,19 +572,21 @@ The account GitHub uses for a merge made on the web is not a person and never co
 | `range_unreadable` | Git could not list the commits |
 | `ci_not_supported` | The CI is not GitHub, so only the trailers in git were read |
 | `no_api_token` | No `GITHUB_TOKEN`, so only the trailers in git were read |
-| `api_forbidden` | GitHub refused a read. The job most likely lacks `pull-requests: read` |
+| `api_forbidden` | GitHub refused a read. The job most likely lacks `pull-requests: read` or `contents: read`, and the check names the one that the read needs |
 | `rate_limited` | GitHub refused a read because of a rate limit. `gate` does not wait or try again |
 | `api_error` | Another API failure, or the reads took longer than 60 seconds |
 | `too_many_commits` | More than 500 commits, or a pull request with 250 or more, which is where GitHub stops listing them |
 | `too_many_pull_requests` | More than 100 pull requests or merges |
 | `unlinked_commit:<sha>` | GitHub links the commit's author or committer to no account. The first 5 are named |
 | `unlinked_pull_request:<number>` | The pull request's author has no account any more |
+| `unread_trailers:<sha>` | The last paragraph of the commit's message is longer than 64 KB, and only the end of it was read |
 | `unresolved_commit:<sha>` | GitHub did not list the commit, so its accounts are unknown |
 | `internal_error` | A defect in GlassOps. Please report it |
 
 **What it cannot see:**
 
 - An agent that works with a person's account and leaves no trailer looks like that person. A project that strips these trailers from its commits gets `false` for that work.
+- An agent's trailer with other text after it in the same paragraph is read as part of that text and does not count.
 - A commit's email decides which account GitHub links it to, and anyone can write any email. A commit made with a person's email counts as that person's.
 - A person can paste an agent's trailer into a commit.
 

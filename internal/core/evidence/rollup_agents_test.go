@@ -73,12 +73,17 @@ func TestRollupAgentIdentitiesAreCappedAndClean(t *testing.T) {
 		ids = append(ids, fmt.Sprintf("agent-%02d", i))
 	}
 	list, _ := json.Marshal(ids)
-	r := rollUpFiles(t, map[string][]byte{"1": provenancePermit("a", "", `{"agent_authored":true,"evidence":"complete","identities":`+string(list)+`}`)})
+	// A PERMIT is only a file here, so no word in it is trusted.
+	words, _ := json.Marshal([]string{"\x1b[2Jevil\nline:x"})
+	r := rollUpFiles(t, map[string][]byte{"1": provenancePermit("a", "", `{"agent_authored":true,"evidence":"complete","identities":`+string(list)+`,"sources":`+string(words)+`,"reasons":`+string(words)+`}`)})
 	if len(r.Agents.Identities) != maxRollupIdentities || r.Agents.MoreIdentities != 6 {
 		t.Fatalf("%d listed, %d more", len(r.Agents.Identities), r.Agents.MoreIdentities)
 	}
 	var out bytes.Buffer
 	_ = r.WriteText(&out)
+	if !strings.Contains(out.String(), "source [2Jevil line") || !strings.Contains(out.String(), "reason [2Jevil line") {
+		t.Fatalf("no source or reason in: %q", out.String())
+	}
 	if strings.ContainsAny(out.String(), "\x1b") || strings.Contains(out.String(), "\nline") {
 		t.Fatalf("control characters printed: %q", out.String())
 	}

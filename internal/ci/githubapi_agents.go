@@ -154,6 +154,9 @@ func (a *GitHubAPI) commitPages(ctx context.Context, repo, rel, query string, ma
 			return err
 		}
 		for _, c := range raw {
+			if !shaPattern.MatchString(c.SHA) {
+				return fmt.Errorf("github api: GET %s: a commit in the answer has no valid SHA", path)
+			}
 			if !visit(c.authors()) {
 				return nil
 			}

@@ -344,7 +344,7 @@ type Policy struct {
 	Decisions map[string]string `yaml:"decisions,omitempty" json:"decisions,omitempty"`
 	// Agents says which accounts and commit trailers are coding agents, and whether gate records
 	// what it finds of them.
-	Agents AgentsPolicy `yaml:"agents,omitempty" json:"agents,omitempty"`
+	Agents AgentsPolicy `yaml:"agents,omitempty" json:"agents,omitzero"`
 }
 
 // AgentsPolicy is policy.agents. A nil Ignore or Trailers means the built-in list and an empty
