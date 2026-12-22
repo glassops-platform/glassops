@@ -137,6 +137,13 @@ for wf in glassops-pr.yml glassops-deploy.yml; do
     && grep -q "^GITHUB_EVENT_PATH$" "$work/docker.log" && ok "wrapper mounts the event file read only" || bad "wrapper event file mount"
 done
 
+# deploy must not push the tag itself, because the step after it does. The value reaches the
+# container only when GLASSOPS_PASS_ENV names it too.
+echo "== glassops-deploy.yml leaves the tag push to its own step"
+wf="$root/.github/workflows/glassops-deploy.yml"
+grep -Eq "^ +GLASSOPS_PUSH_TAG: 'false'" "$wf" && ok "sets GLASSOPS_PUSH_TAG to false" || bad "GLASSOPS_PUSH_TAG is not false"
+grep -Eq "^ +GLASSOPS_PASS_ENV:.* GLASSOPS_PUSH_TAG" "$wf" && ok "passes GLASSOPS_PUSH_TAG to the container" || bad "GLASSOPS_PUSH_TAG is not passed"
+
 # The tag push step of glassops-deploy.yml, with real git and local repositories. ssh and curl are
 # stubs: ssh records its arguments and serves the push from a second local repository, curl
 # prints a meta response with two host keys.

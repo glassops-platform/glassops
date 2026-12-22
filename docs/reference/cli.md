@@ -210,7 +210,7 @@ For an operations PERMIT it reads no plan. It checks that each operation the PER
 
 ### `glassops deploy`
 
-Verifies the PERMIT before it logs in. Then it runs the [guard](#the-guard) and deploys the change set in `.glassops/plan.json`. When the PERMIT holds a validated deploy Id, it quick deploys that validation. See [validation binding](permit-and-rules.md#validation-binding-and-quick-deploy). Success is read from the target's result body. After a successful deploy it moves the git tag `glassops/deployed/<target>` to the deployed commit and pushes it. The tag is lightweight. A failed move or push is a warning, because the deploy has already happened: the `tag` check is `skipped`, `deploy.tag_pushed` is `false`, and the CI gets a warning annotation. A checkout with no remote called `origin` gets that warning too, never a failure. A target of tier `ephemeral` keeps no tag, because its org does not outlive the run. `deploy` then moves and pushes nothing, the `tag` check is `skipped` with no warning, and `deploy.tag_pushed` is `false`.
+Verifies the PERMIT before it logs in. Then it runs the [guard](#the-guard) and deploys the change set in `.glassops/plan.json`. When the PERMIT holds a validated deploy Id, it quick deploys that validation. See [validation binding](permit-and-rules.md#validation-binding-and-quick-deploy). Success is read from the target's result body. After a successful deploy it moves the git tag `glassops/deployed/<target>` to the deployed commit and pushes it. The tag is lightweight. A failed move or push is a warning, because the deploy has already happened: the `tag` check is `skipped`, `deploy.tag_pushed` is `false`, and the CI gets a warning annotation that says whether the tag moved in the checkout. A checkout with no remote called `origin` gets that warning too, never a failure. A target of tier `ephemeral` keeps no tag, because its org does not outlive the run. `deploy` then moves and pushes nothing, the `tag` check is `skipped` with no warning, and `deploy.tag_pushed` is `false`.
 
 **The local tag stays.** The tag is moved in your checkout before the push, so it stays there when the push fails. A rerun of `plan --target <target>` then starts from the deployed commit and finds nothing to deploy. If the push did not happen and you want the plan to start from the old base again, delete the local tag:
 
@@ -222,7 +222,9 @@ A change set that releases agents switches each agent to its new version after t
 
 A deploy the target reports as failed lists one problem line per component failure, per test failure and, when the status is not Succeeded, per coverage warning.
 
-**With a policy PERMIT.** Given a PERMIT of kind `policy`, `deploy` verifies it, checks the tree, logs in to nothing, deploys nothing, then moves the tag `glassops/deployed/<target>` to the commit and pushes it. A tag it cannot move in the checkout fails the step, because moving the tag is the whole deploy. A failed push is a warning, as for a metadata deploy, so a runner that pushes the tag after the step, as `glassops-deploy.yml` does, still completes the move. It records the fact `deploy.policy_move` as `true`. See [Policy PERMIT](permit-and-rules.md#policy-permit). A metadata deploy refuses a policy PERMIT, and `verify` skips one.
+**When a later step pushes the tag.** A container often has no git credentials, and a tag ruleset may let only one deploy key through, so the workflow pushes the tag after `deploy`. Set `--push-tag=false`, or `GLASSOPS_PUSH_TAG=false` for a whole pipeline. `deploy` then moves the tag in the checkout only, the `tag` check is `skipped` with no warning, `deploy.tag` names the tag and `deploy.tag_pushed` is `false`. The later step must push it, or the next plan does not start from this deploy. `glassops-deploy.yml` does this for you.
+
+**With a policy PERMIT.** Given a PERMIT of kind `policy`, `deploy` verifies it, checks the tree, logs in to nothing, deploys nothing, then moves the tag `glassops/deployed/<target>` to the commit and pushes it. A tag it cannot move in the checkout fails the step, because moving the tag is the whole deploy. A failed push is a warning, as for a metadata deploy, so a runner that pushes the tag after the step still completes the move. `--push-tag=false` works here too. It records the fact `deploy.policy_move` as `true`. See [Policy PERMIT](permit-and-rules.md#policy-permit). A metadata deploy refuses a policy PERMIT, and `verify` skips one.
 
 **Test level.** `deploy` uses the PERMIT's test level. A `--test-level` that differs from it exits 2 before any login.
 
@@ -233,6 +235,7 @@ A deploy the target reports as failed lists one problem line per component failu
 | `--permit` | `<dir>/.glassops/permit.json` | PERMIT file |
 | `--wait` | the provider's | How long to wait for the deploy, such as `30m`. The Salesforce provider waits 60 minutes |
 | `--resume` | | Job Id of an earlier deploy to wait on again. Skips quick deploy. Accepted only when `.glassops/results/deploy.json` records that job timing out under the same PERMIT and target |
+| `--push-tag` | `GLASSOPS_PUSH_TAG`, else `true` | Push the deployed tag. `false` moves it in the checkout only, for a workflow that pushes it in a later step |
 
 With provider `exec`, a command after `--` runs instead of `exec.deploy`: `glassops deploy --target prod -- ./ci/deploy.sh`. See [the exec provider](exec-provider.md#deploying). A command after `--` with any other provider is an error.
 
@@ -241,8 +244,8 @@ Needs `GLASSOPS_PERMIT_KEY` and a git checkout. The deployed commit is the CI's 
 | Exit | When |
 |---|---|
 | `0` | The deploy succeeded, or the change set was empty |
-| `1` | The deploy ran and the target reported failures, an agent test failed or an agent switch failed with the earlier version still serving, or `salesforce.deploy.quick` is `require` and the PERMIT holds no passed validation to quick deploy |
-| `2` | The PERMIT is missing, unreadable, denied, expired or does not match, or does not name the plan's agent releases, `--test-level` differs from the PERMIT's level or is not in the tier's list, a policy PERMIT's tag could not be moved in the checkout, an agent user is not set, an agent's versions on the target changed since `plan` (nothing is deployed), the plan files changed, the working tree is not the PERMIT's commit or git cannot tell, `--resume` names a job the last deploy did not time out on, login or the guard failed, or the deploy did not finish within `--wait`. A timeout keeps the job Id and prints the `--resume` command, and does not move the tag |
+| `1` | The deploy ran and the target reported failures, an agent test failed or an agent switch failed with the earlier version still serving, a policy PERMIT's tag could not be moved in the checkout, or `salesforce.deploy.quick` is `require` and the PERMIT holds no passed validation to quick deploy |
+| `2` | The PERMIT is missing, unreadable, denied, expired or does not match, or does not name the plan's agent releases, `--test-level` differs from the PERMIT's level or is not in the tier's list, `GLASSOPS_PUSH_TAG` is not a boolean, an agent user is not set, an agent's versions on the target changed since `plan` (nothing is deployed), the plan files changed, the working tree is not the PERMIT's commit or git cannot tell, `--resume` names a job the last deploy did not time out on, login or the guard failed, or the deploy did not finish within `--wait`. A timeout keeps the job Id and prints the `--resume` command, and does not move the tag |
 | `6` | An agent switch failed and the agent's earlier version could not be made active again, or its active version could not be read, so the agent may have no active version |
 
 Result facts: `deploy.permit_id`, `deploy.plan_sha256`, `deploy.test_level`, `deploy.quick_mode`, `deploy.id`, `deploy.quick`, `deploy.timed_out`, `deploy.commit`, `deploy.tag` and `deploy.tag_pushed`, plus the provider's own facts. `deploy.plan_sha256` is the plan the deploy sent. `deploy.test_level` is the level the deploy was sent with, or for a quick deploy the level of the validation it reused.
@@ -439,7 +442,7 @@ Logs in to the target, runs the guard, and runs the target's Apex tests with cod
 | Flag | Default | Meaning |
 |---|---|---|
 | `--target` | | Target name from `glassops.yaml` (required) |
-| `--level` | the first level of `test.level` for the target's tier, then of `test.level.default` | Test level, such as `RunLocalTests`. The global `--test-level` picks one from the list, and `test` records `test.level_source` |
+| `--level` | the first level of `test.level` for the target's tier, then of `test.level.default` | Test level, such as `RunLocalTests`. It must be on the tier's `test.level` list, and a level that is not exits 2 before any login. A tier with no list takes any level. The global `--test-level` picks one from the same list, `--level` wins when both are given, and `test` records `test.level_source` |
 | `--tests` | | Comma separated tests to run, for a level that names them |
 | `--wait` | the provider's | How long to wait for the run, such as `30m` |
 | `--resume` | | Run Id of an earlier run to wait on again, instead of starting a new one |
@@ -454,13 +457,13 @@ If a minimum is set and its figure is not reported, that is a failure, never a p
 
 **No tests found.** When `sf` reports that no Apex tests were found, `test` records the fact `test.none_found`. It fails when `org_min` or `class_min` is set, because coverage cannot be checked. When neither is set, the status is `empty`, the `tests` check is `skipped`, and it exits 0.
 
-Writes `.glassops/results/test.json` and the JUnit file (listed as an artifact). Facts: `test.ran`, `test.setup_ran`, `test.methods_ran`, `test.failed`, `test.finished`, `test.run_id`, `test.org_coverage` (a whole percent, absent when unknown), `test.coverage.<Class>.percent` and `target.source`. `test.ran` counts every result sf reports, `@TestSetup` methods included. `test.setup_ran` counts the setup methods and `test.methods_ran` the rest, which are the test methods the JUnit file lists.
+Writes `.glassops/results/test.json` and the JUnit file (listed as an artifact). Facts: `test.ran`, `test.setup_ran`, `test.methods_ran`, `test.failed`, `test.finished`, `test.run_id`, `test.org_coverage` (a whole percent, absent when unknown), `test.org_coverage_precise` (see below), `test.coverage.<Class>.percent` and `target.source`. `test.ran` counts every result sf reports, `@TestSetup` methods included. `test.setup_ran` counts the setup methods and `test.methods_ran` the rest, which are the test methods the JUnit file lists. `test.org_coverage_precise` is the org's coverage with one decimal, rounded down, such as `99.1`. `test` works it out from the covered and uncovered lines of every class and trigger in the org, because `sf` reports only a whole percent. It is absent when those lines cannot be read. The coverage checks use `test.org_coverage`.
 
 | Exit | When |
 |---|---|
 | `0` | The tests passed and every set minimum is met, or no tests were found and no minimum is set |
 | `1` | A test failed, the run did not finish, coverage is below a minimum or was not reported, or no tests ran while a minimum is set |
-| `2` | The target could not be resolved, the login or guard failed, or the tests could not be run |
+| `2` | The target could not be resolved, the test level is not on the tier's list, the login or guard failed, or the tests could not be run |
 
 ### `glassops run`
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -252,8 +253,44 @@ func TestRunTestsFindsUntouchedClassInAggregate(t *testing.T) {
 	if _, bad := res.Facts["test.coverage_unavailable"]; bad {
 		t.Fatalf("facts: %v", res.Facts)
 	}
+	// 2 of 4 lines, the same org sf reports as "50%".
+	if res.OrgCoverage != 50 || res.Facts["test.org_coverage_precise"] != 50.0 {
+		t.Fatalf("org %d, precise %v", res.OrgCoverage, res.Facts["test.org_coverage_precise"])
+	}
 	if cmds := f.commands(); !strings.Contains(cmds[1], "FROM ApexCodeCoverageAggregate") {
 		t.Fatalf("commands: %v", cmds)
+	}
+}
+
+// The rows are synthetic. The figure is rounded down, and an org with no lines has none.
+func TestOrgCoveragePreciseIsRoundedDown(t *testing.T) {
+	row := func(c, u int) string {
+		return fmt.Sprintf(`{"ApexClassOrTrigger":{"Name":"C%d"},"NumLinesCovered":%d,"NumLinesUncovered":%d}`, c, c, u)
+	}
+	cases := []struct {
+		name, rows string
+		want       any
+	}{
+		{"one decimal", row(991, 9), 99.1},
+		{"never up to 100", row(9999, 1), 99.9},
+		{"sums the rows", row(1, 0) + "," + row(0, 2), 33.3},
+		{"no lines", row(0, 0), nil},
+		{"no rows", "", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, s := testerSetup(t, map[string]fakeReply{
+				runTestPrefix:        {Stdout: fixture(t, "apex-test-with-orphan.json")},
+				aggregateQueryPrefix: {Stdout: []byte(`{"status":0,"result":{"records":[` + tc.rows + `],"done":true}}`)},
+			})
+			res, err := p.RunTests(context.Background(), s, providers.TestRequest{Dir: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.Facts["test.org_coverage_precise"]; got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -271,5 +308,8 @@ func TestRunTestsAggregateFailureIsRecordedNotHidden(t *testing.T) {
 	}
 	if _, ok := res.Facts["test.coverage_untouched"]; ok {
 		t.Fatalf("a failed query produced a list: %v", res.Facts)
+	}
+	if _, ok := res.Facts["test.org_coverage_precise"]; ok {
+		t.Fatalf("a failed query produced a coverage figure: %v", res.Facts)
 	}
 }

@@ -395,7 +395,7 @@ Settings for [`glassops test`](cli.md#glassops-test).
 
 | Field | Meaning |
 |---|---|
-| `level` | Map of tier to test level, with a `default` key. Each tier takes a string or a list of levels, and the first is the default, as for [`salesforce.test_level`](#salesforce). `--test-level` picks another one from the list, and `--level` overrides it |
+| `level` | Map of tier to test level, with a `default` key. Each tier takes a string or a list of levels, and the first is the default, as for [`salesforce.test_level`](#salesforce). `--test-level` picks another one from the list. The older flag `--level` wins over it and is held to the same list, except on a tier with no list, where it takes any level |
 | `coverage.org_min` | Minimum org-wide coverage, 0 to 100 |
 | `coverage.class_min` | Minimum coverage for each class the test run reports, 0 to 100 |
 | `coverage.class_scope` | Which classes no test touched count at 0%: `changed` (the default) or `all`. See [Verify, coverage and YAML settings](verify-and-coverage-settings.md#testcoverageclass_scope) |

@@ -163,6 +163,46 @@ func TestTestCommandUsesAndChecksTheChosenLevel(t *testing.T) {
 	}
 }
 
+// --level is the older flag of test. It wins over --test-level, and the tier's list holds it too.
+// A tier with no list takes any level, as before lists existed.
+func TestTestLevelFlagIsHeldToTheTiersList(t *testing.T) {
+	list := "test: { level: { qa: [RunLocalTests, RunAllTestsInOrg] } }\n"
+	byDefault := "test: { level: { default: RunLocalTests } }\n"
+	cases := []struct {
+		name, test string
+		args       []string
+		code       int
+		level      string
+	}{
+		{"listed", list, []string{"--level", "RunAllTestsInOrg"}, exitcode.OK, "RunAllTestsInOrg"},
+		{"not listed", list, []string{"--level", "RunSpecifiedTests", "--tests", "A"}, exitcode.Error, ""},
+		{"not listed, with a listed --test-level", list, []string{"--level", "RunSpecifiedTests", "--test-level", "RunLocalTests"}, exitcode.Error, ""},
+		{"wins over --test-level", list, []string{"--level", "RunAllTestsInOrg", "--test-level", "RunLocalTests"}, exitcode.OK, "RunAllTestsInOrg"},
+		{"the default list holds it", byDefault, []string{"--level", "RunSpecifiedTests"}, exitcode.Error, ""},
+		{"no list", "", []string{"--level", "RunSpecifiedTests", "--tests", "A"}, exitcode.OK, "RunSpecifiedTests"},
+		{"no list, --test-level", "", []string{"--test-level", "RunSpecifiedTests"}, exitcode.Error, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, fp := testHarness(t, "")
+			base, _, _ := strings.Cut(testConfigHead, "test:")
+			h.write(t, "glassops.yaml", base+tc.test)
+			got := ""
+			fp.runTests = func(_ providers.Session, r providers.TestRequest) (providers.TestResult, error) {
+				got = r.TestLevel
+				return goodTestResult(), nil
+			}
+			code := h.exec(append([]string{"test", "--target", "qa"}, tc.args...)...)
+			if code != tc.code || got != tc.level {
+				t.Fatalf("exit %d, level %q, want %d and %q. output:\n%s", code, got, tc.code, tc.level, h.out)
+			}
+			if tc.code != exitcode.OK && len(fp.sessions) != 0 {
+				t.Fatal("logged in before refusing the level")
+			}
+		})
+	}
+}
+
 func TestGateBindsTheChosenLevelInThePermit(t *testing.T) {
 	cfg := strings.Replace(gateConfig, "test_level: { prod: RunLocalTests }", "test_level: { prod: [RunLocalTests, RunRelevantTests] }", 1)
 	installGateFakes(t, fixedRule("plan_not_empty", policy.Pass))

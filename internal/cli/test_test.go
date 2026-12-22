@@ -105,6 +105,7 @@ func TestTestPassWritesFactsAndJUnit(t *testing.T) {
 
 func TestTestLevelFlagAndTierDefault(t *testing.T) {
 	h, fp := testHarness(t, "")
+	h.write(t, "glassops.yaml", strings.Replace(testConfigHead, "qa: RunAllTestsInOrg", "qa: [RunAllTestsInOrg, RunSpecifiedTests]", 1))
 	var levels []string
 	fp.runTests = func(_ providers.Session, r providers.TestRequest) (providers.TestResult, error) {
 		levels = append(levels, r.TestLevel)
