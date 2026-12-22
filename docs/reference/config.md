@@ -225,7 +225,7 @@ policy:
 | `evidence` | `false` | Read the change and record what it shows |
 | `identities` | none | GitHub logins that are agents, at most 100. `doctor` also uses this list, whether or not `evidence` is on: it fails when a run that one of them started holds a signing credential or the credentials of a target that is not ephemeral, see [`glassops doctor`](cli.md#glassops-doctor) |
 | `ignore` | the list below | Bot logins that are not agents, at most 100. A login that is also in `identities` is an agent |
-| `trailers` | the list below | Regular expressions that mark a commit trailer as an agent's, at most 50. Each is matched against the whole trailer, `Key: value`, and ignores case |
+| `trailers` | the list below | Regular expressions that mark a commit trailer as an agent's, at most 50. Each is matched against the whole trailer, `Key: value`, and ignores case. See [what counts as a trailer](permit-and-rules.md#agent-provenance) |
 
 Logins are compared without case. A bot's login ends in `[bot]`, except `Copilot`.
 
