@@ -129,6 +129,10 @@ func (w *yamlWalk) value(n *yaml.Node, depth int) (any, error) {
 			if k.Kind != yaml.ScalarNode {
 				return nil, fmt.Errorf("line %d: mapping keys must be plain strings", k.Line)
 			}
+			if k.ShortTag() == "!!null" {
+				// The decoder drops a null key with its value, so the setting would be lost silently.
+				return nil, fmt.Errorf("line %d: a mapping key is null. Quote it if the name is meant", k.Line)
+			}
 			v, err := w.value(n.Content[i+1], depth+1)
 			if err != nil {
 				return nil, err

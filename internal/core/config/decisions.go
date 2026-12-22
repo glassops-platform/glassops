@@ -16,12 +16,13 @@ var DecisionRules = []string{
 
 var (
 	decisionKeyPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$`)
-	decisionValuePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._#-]{0,63}$`)
-	decisionRunPattern   = regexp.MustCompile(`[A-Za-z0-9]{15,}`)
+	decisionValuePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._#-]{0,31}$`)
+	decisionRunPattern   = regexp.MustCompile(`[A-Za-z0-9]{10,}`)
 )
 
-// longestPlainRun is the longest run of only letters or only digits a reference may hold.
-const longestPlainRun = 24
+// longestWord is the longest run of letters a reference may hold. A run of 10 or more that has a
+// digit in it is refused whatever its length, which still leaves room for a date.
+const longestWord = 16
 
 // checkDecisions checks policy.decisions. A value ends up in signed, published PERMITs, so it
 // must be a short reference, never a URL, an address, an Id or a key. A refused value is not
@@ -33,6 +34,10 @@ func checkDecisions(decisions map[string]string) []string {
 			problems = append(problems, fmt.Sprintf("policy.decisions.%s: ", key)+fmt.Sprintf(format, args...))
 		}
 		first, _, _ := strings.Cut(key, ".")
+		if !slices.Contains(DecisionRules, first) && (len(key) > 40 || looksLikeSecret(key)) {
+			problems = append(problems, "policy.decisions: a key is not a rule name and is not shown, because it looks like a secret. A key is a check name and the value is the reference")
+			continue
+		}
 		switch {
 		case !decisionKeyPattern.MatchString(key) || strings.HasSuffix(key, ".") || strings.Contains(key, ".."):
 			add("not a rule name. Use letters, digits, _ and -, with single dots between parts")
@@ -43,7 +48,7 @@ func checkDecisions(decisions map[string]string) []string {
 		}
 		switch v := decisions[key]; {
 		case !decisionValuePattern.MatchString(v):
-			add("not a decision reference. Use 1 to 64 letters, digits and . _ # -, such as ADR-044. A URL or a sentence is not accepted")
+			add("not a decision reference. Use 1 to 32 letters, digits and . _ # -, such as ADR-044. A URL or a sentence is not accepted")
 		case looksLikeSecret(v):
 			add("the value looks like a secret or an Id. Use a short reference, such as ADR-044")
 		}
@@ -51,12 +56,12 @@ func checkDecisions(decisions map[string]string) []string {
 	return problems
 }
 
-// looksLikeSecret reports a run of 15 or more letters and digits that mixes both, as an org Id,
-// a hash or a token does, or a longer run of one of them than any reference needs.
+// looksLikeSecret reports a run of letters and digits that an org Id, a hash or a token has and a
+// reference does not need. It catches a value pasted by mistake. It is not a secret scanner: a
+// secret made of short parts passes.
 func looksLikeSecret(v string) bool {
 	for _, run := range decisionRunPattern.FindAllString(v, -1) {
-		mixed := strings.ContainsAny(run, "0123456789") && strings.Trim(run, "0123456789") != ""
-		if mixed || len(run) > longestPlainRun {
+		if strings.ContainsAny(run, "0123456789") || len(run) > longestWord {
 			return true
 		}
 	}

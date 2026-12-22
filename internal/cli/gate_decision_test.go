@@ -118,3 +118,39 @@ func TestGatePriorDenialKeepsTheOldPolicysReference(t *testing.T) {
 		}
 	}
 }
+
+// Every PERMIT kind that lists validate_passed gives it its reference, also when it is skipped
+// because there is no plan.
+func TestOperationsAndReadPermitsCarryDecisions(t *testing.T) {
+	const decisions = "  decisions:\n    validate_passed: ADR-044\n    plan_not_empty: ADR-013\n    separation_of_duties: ADR-021\n"
+	want := map[string]string{"validate_passed": "ADR-044", "plan_not_empty": "ADR-013", "separation_of_duties": "ADR-021"}
+	check := func(t *testing.T, checks []policy.Result) {
+		t.Helper()
+		seen := 0
+		for _, c := range checks {
+			if c.Decision != want[c.Rule] {
+				t.Errorf("%s has decision %q, want %q", c.Rule, c.Decision, want[c.Rule])
+			}
+			if want[c.Rule] != "" {
+				seen++
+			}
+		}
+		if seen != len(want) {
+			t.Errorf("%d of the %d rules with a reference are listed: %+v", seen, len(want), checks)
+		}
+	}
+	t.Run("operations", func(t *testing.T) {
+		h, _ := opsHarness(t, "policy:\n"+decisions)
+		if code := h.ops("heartbeat"); code != exitcode.OK {
+			t.Fatalf("exit %d, output %s", code, h.out.String())
+		}
+		check(t, readPermit(t, h).Checks)
+	})
+	t.Run("read", func(t *testing.T) {
+		e := newReadEnv(t, readSigstorePermit, decisions)
+		if code := e.gateRead(); code != exitcode.OK {
+			t.Fatalf("exit %d, output %s", code, e.out.String())
+		}
+		check(t, readPermit(t, e.harness).Checks)
+	})
+}

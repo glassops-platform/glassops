@@ -203,7 +203,7 @@ policy:
 
 - **A key is a check name.** It starts with `plan_not_empty`, `window`, `blackout`, `coverage_min`, `destructive_needs_label`, `separation_of_duties`, `analyzer_max_severity`, `validate_passed` or `rego`. Any other name is a config error.
 - **The most specific key wins.** `window` covers every `window.<tier>` check, and `window.prod` replaces it for that tier. `rego` covers every `rego.<rule>` in the same way.
-- **A value is one short reference**, 1 to 64 letters, digits and `.` `_` `#` `-`, starting with a letter or digit. A URL, a path or a sentence is a config error. So is a value that looks like a secret or an Id, because PERMITs are often published. The error does not repeat the value.
+- **A value is one short reference**, 1 to 32 letters, digits and `.` `_` `#` `-`, starting with a letter or digit. A URL, a path or a sentence is a config error. PERMITs are often published, so a value with a long run of letters and digits, as an org Id, a hash or most tokens have, is an error too, and the error does not repeat it. That check catches a wrong paste. It is not a secret scanner.
 - **It is a label only.** It never changes an outcome. GlassOps does not look the document up, and does not check that it exists.
 
 A check that is not a policy rule, such as `guard`, has no reference. See [The decision behind a rule](permit-and-rules.md#the-decision-behind-a-rule) for where the reference shows, and for what an older GlassOps does with such a PERMIT.

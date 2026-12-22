@@ -359,7 +359,7 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 	ok, results, evalErr := policy.EvaluateAll(ctx, evs, in)
 	allow = allow && ok
 	checks = append(checks, results...)
-	checks = append(checks, policy.Result{Rule: "validate_passed", Outcome: policy.Skipped, Detail: opsNoPlanDetail})
+	checks = append(checks, skippedValidate(cfg, opsNoPlanDetail))
 	if len(gr.evidence) > 0 {
 		allow = false
 		checks = append(checks, gr.evidence...)

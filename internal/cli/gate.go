@@ -635,9 +635,16 @@ func (r *gateRun) validatePassedFor(cfg *config.Config, t providers.Target, cs p
 	return results[0]
 }
 
+// skippedValidate is validate_passed for a PERMIT that has no plan to validate.
+func skippedValidate(cfg *config.Config, why string) policy.Result {
+	return policy.Result{Rule: validateRule, Outcome: policy.Skipped, Detail: why, Decision: policy.Reference(cfg, validateRule)}
+}
+
+const validateRule = "validate_passed"
+
 // judgeValidate decides validate_passed.
 func (r *gateRun) judgeValidate(cfg *config.Config, t providers.Target, cs providers.ChangeSet) policy.Result {
-	const rule = "validate_passed"
+	const rule = validateRule
 	skip := func(why string) policy.Result { return policy.Result{Rule: rule, Outcome: policy.Skipped, Detail: why} }
 	if r.policyMove {
 		return skip(policyNoMetadata)

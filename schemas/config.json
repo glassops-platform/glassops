@@ -413,10 +413,10 @@
           "type": "boolean"
         },
         "decisions": {
-          "description": "The recorded decision behind a rule, keyed by check name, such as coverage_min: ADR-044. gate copies it onto the rule's check in the PERMIT. A label only: it never changes an outcome and nothing fetches it. 1 to 64 letters, digits and . _ # -.",
+          "description": "The recorded decision behind a rule, keyed by check name, such as coverage_min: ADR-044. gate copies it onto the rule's check in the PERMIT. A label only: it never changes an outcome and nothing fetches it. 1 to 32 letters, digits and . _ # -.",
           "type": "object",
           "minProperties": 1,
-          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 64 }
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 32 }
         },
         "rego": {
           "description": "Rego policy files gate evaluates after the built-in rules.",
