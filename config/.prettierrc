@@ -7,13 +7,6 @@
   "singleQuote": true,
   "overrides": [
     {
-      "files": "**/*.{cls,trigger}",
-      "options": {
-        "parser": "apex",
-        "tabWidth": 4
-      }
-    },
-    {
       "files": "**/*.{cmp,page,component}",
       "options": {
         "parser": "html"

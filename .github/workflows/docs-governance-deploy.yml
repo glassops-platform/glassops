@@ -59,7 +59,7 @@ jobs:
 
             - name: Install MkDocs
               run: |
-                  pip install mkdocs mkdocs-material
+                  pip install -r config/requirements.txt
 
             - name: Build Site
               run: |
