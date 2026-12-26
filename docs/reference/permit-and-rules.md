@@ -213,7 +213,7 @@ An operations PERMIT differs from a deploy PERMIT in these ways:
 
 What `gate --ops` checks, in the PERMIT's `checks`:
 
-- `guard`: the org Id and tier guard on the operations' one target, logged in as the operations' one login, the login `op` runs them as. That is the named login the operations' `login` names, and the target's default login when they name none. A named login's check detail starts with `login <name>:`. Before v1.6.0-rc.3 the guard logged in with the default login.
+- `guard`: the org Id and tier guard on the operations' one target, logged in as the operations' one login, the login `op` runs them as. That is the named login the operations' `login` names, and the target's default login when they name none. A named login's check detail starts with `login <name>:`. A read-only login is guarded [through its inspector](cli.md#the-guard), and the inspector's own guard is the check `guard.inspector`. The PERMIT holds no read-only proof and no reserve reading for it, because only a [read PERMIT](#read-permit) does. Before v1.6.0-rc.3 the guard logged in with the default login.
 - `default_branch`: the run's ref is the repository's default branch. See [`glassops gate`](cli.md#glassops-gate) for where the default branch comes from. A pull request, a tag or any other branch is denied, so a branch cannot add an operation and run it.
 - `tree`: git `HEAD` is the run's commit and no tracked file is modified, the check `deploy` makes. The script a command runs is then the reviewed one.
 - `config_commit`: `glassops.yaml` is committed. The commit that last changed it is recorded.

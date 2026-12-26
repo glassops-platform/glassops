@@ -219,20 +219,10 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 		}
 	}
 
-	// Both logins are checked against the same target Id by the guard. The inspector goes
-	// first, with the full guard. A least-privilege read login often cannot read the target's
-	// own record, so its Id comes from its own login and its kind from the inspector.
-	_, inspCheck, inspSess, inspInfo := gr.targetFactsVia(ctx, it, false, func() (providers.Session, providers.TargetInfo, error) {
-		return app.connect(ctx, proj.provider, it)
-	}, "")
+	tgt, guardCheck, inspCheck, readSess, inspSess := gr.readLoginFacts(ctx, t, it, inspectorName)
 	if inspSess != nil {
 		defer inspSess.Close()
 	}
-	inspCheck.Rule = "guard.inspector"
-	inspCheck.Detail = fmt.Sprintf("inspector login %s: %s", inspectorName, inspCheck.Detail)
-	tgt, guardCheck, readSess, _ := gr.targetFactsVia(ctx, t, false, func() (providers.Session, providers.TargetInfo, error) {
-		return app.connectRead(ctx, proj.provider, t, inspInfo)
-	}, fmt.Sprintf(", the Id from read login %s, the kind from inspector login %s", login, inspectorName))
 	if readSess != nil {
 		defer readSess.Close()
 	}
@@ -411,6 +401,24 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 		res.AddCheck("policy.evaluate", run.StatusError, evalErr.Error())
 	}
 	return app.finish(res, c, g)
+}
+
+// readLoginFacts sets the target.* facts for read-only login t and runs the guard on it through
+// its inspector, it. Both logins are checked against the same target Id. The inspector goes
+// first, with the full guard. A least-privilege read login often cannot read the target's own
+// record, so its Id comes from its own login and its kind from the inspector. It returns the
+// guard check and the guard.inspector check. A session is nil when its login did not pass, and
+// the caller closes the others.
+func (r *gateRun) readLoginFacts(ctx context.Context, t, it providers.Target, inspectorName string) (tgt permit.Target, guardCheck, inspCheck policy.Result, readSess, inspSess providers.Session) {
+	_, inspCheck, inspSess, inspInfo := r.targetFactsVia(ctx, it, false, func() (providers.Session, providers.TargetInfo, error) {
+		return r.app.connect(ctx, r.proj.provider, it)
+	}, "")
+	inspCheck.Rule = "guard.inspector"
+	inspCheck.Detail = fmt.Sprintf("inspector login %s: %s", inspectorName, inspCheck.Detail)
+	tgt, guardCheck, readSess, _ = r.targetFactsVia(ctx, t, false, func() (providers.Session, providers.TargetInfo, error) {
+		return r.app.connectRead(ctx, r.proj.provider, t, inspInfo)
+	}, fmt.Sprintf(", the Id from read login %s, the kind from inspector login %s", t.Login, inspectorName))
+	return tgt, guardCheck, inspCheck, readSess, inspSess
 }
 
 // nameList returns names from flag, trimmed, without repeats and sorted. An empty name is an
