@@ -153,9 +153,9 @@ func opsRules(cfg *config.Config, all []policy.Rule, reviewed *opsReviewed) []po
 // gateOps is gate --ops. It issues a PERMIT of kind operations for named operations, with no
 // plan. A name that is not declared, operations on different targets or with different logins, a
 // tier ephemeral target and a flag that belongs to a plan based gate stop it with exit 2 before any
-// PERMIT is written. The guard logs in as the operations' login. Every
-// later problem, such as a ref that is not the default branch, a modified tree, a blackout or a
-// failed guard, still produces a signed PERMIT that denies.
+// PERMIT is written. The guard logs in as the operations' login, and guards a read-only one
+// through its inspector. Every later problem, such as a ref that is not the default branch, a
+// modified tree, a blackout or a failed guard, still produces a signed PERMIT that denies.
 func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI, proj *project, loaded *config.Loaded) error {
 	cfg := loaded.Config
 	rememberProjectDir(cfg, g.dir)
@@ -241,6 +241,16 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		return stop("ops", fmt.Errorf("target %s is tier %s. Operations are for long lived targets, and an ephemeral target needs no PERMIT", targetName, guard.TierEphemeral))
 	}
 
+	// A read-only login is guarded through its inspector, as op guards it. With --no-connect
+	// neither logs in.
+	var inspector providers.Target
+	inspectorName := ""
+	if isReadOnlyLogin(cfg, t) && !o.noConnect {
+		if inspector, inspectorName, err = app.readInspector(cfg, targetName, login); err != nil {
+			return stop("target", err)
+		}
+	}
+
 	// Each value is checked against its limits before any rule runs, and a bad or missing one
 	// stops gate here, with no PERMIT written.
 	given, err := parseParamFlags(o.params, names)
@@ -284,7 +294,22 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 			gr.doc.Set(factPermitParams+op+"."+name, v.Value)
 		}
 	}
-	tgt, guardCheck, _ := gr.targetFacts(ctx, t, o.noConnect)
+	var tgt permit.Target
+	var guardCheck policy.Result
+	var checks []policy.Result
+	if inspectorName != "" {
+		var inspCheck policy.Result
+		var readSess, inspSess providers.Session
+		tgt, guardCheck, inspCheck, readSess, inspSess = gr.readLoginFacts(ctx, t, inspector, inspectorName)
+		for _, s := range []providers.Session{readSess, inspSess} {
+			if s != nil {
+				_ = s.Close()
+			}
+		}
+		checks = append(checks, inspCheck)
+	} else {
+		tgt, guardCheck, _ = gr.targetFacts(ctx, t, o.noConnect)
+	}
 	if login != "" {
 		guardCheck.Detail = fmt.Sprintf("login %s: %s", login, guardCheck.Detail)
 	}
@@ -304,8 +329,13 @@ func (app *App) gateOps(ctx context.Context, g *globals, o *gateOptions, c ci.CI
 		runApproval = a
 	}
 
-	checks := []policy.Result{guardCheck}
-	allow := guardCheck.Outcome != policy.Fail
+	checks = append([]policy.Result{guardCheck}, checks...)
+	allow := true
+	for _, ch := range checks {
+		if ch.Outcome.Denies() {
+			allow = false
+		}
+	}
 	// The exact argument list of each list run goes into the signed checks, so whoever reads
 	// the PERMIT or the report sees what will run.
 	for _, b := range bindings {
