@@ -19,6 +19,11 @@ salesforce:
 test:
   level: { default: RunLocalTests }
   coverage: { org_min: 75, class_min: 75 }
+policy:
+  rules:
+    coverage_min: 75
+  decisions:
+    coverage_min: E2E-001
 pipelines:
   e2e:
     - plan --from HEAD~1 --to HEAD

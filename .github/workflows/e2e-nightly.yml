@@ -65,6 +65,7 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/repo/.glassops/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
           sh scripts/e2e/scratch-pipeline-check.sh "$RUNNER_TEMP/repo/.glassops/results"
+          sh scripts/e2e/permit-decision-check.sh "$RUNNER_TEMP/repo/.glassops/permit.json" E2E-001
           exit $code
 
       # env delete is the last pipeline step and runs even after a failure. This sweep catches

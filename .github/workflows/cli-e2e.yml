@@ -484,6 +484,8 @@ jobs:
             }
             console.log("PERMIT allows the deploy and binds validation " + p.validation.deploy_id);
           ' "$RUNNER_TEMP/repo/.glassops/permit.json"
+          # The full plan holds an Apex class, so coverage_min runs and its check names the decision.
+          sh scripts/e2e/permit-decision-check.sh "$RUNNER_TEMP/repo/.glassops/permit.json" E2E-001
 
       - name: A tampered PERMIT is refused before any login
         if: env.HAS_SF_SECRETS == 'true' && inputs.scope != 'pipeline'
@@ -595,6 +597,7 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/repo4/.glassops/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
           sh scripts/e2e/scratch-pipeline-check.sh "$RUNNER_TEMP/repo4/.glassops/results"
+          sh scripts/e2e/permit-decision-check.sh "$RUNNER_TEMP/repo4/.glassops/permit.json" E2E-001
           exit $code
 
       - name: Sweep any scratch org the pipeline left
