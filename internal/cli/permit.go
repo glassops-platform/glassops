@@ -59,7 +59,7 @@ func newPermitVerifyCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.planPath, "plan", "", "change set file (default <dir>/.glassops/plan.json)")
 	f.StringVar(&o.deployCommand, "deploy-command", "", `provider exec only: the command deploy -- is about to run, as a JSON array of strings, as gate takes it. The PERMIT must bind exactly this command`)
 	f.IntVar(&o.pr, "pr", 0, "a read PERMIT only: require the PERMIT to be for this pull request number")
-	f.BoolVar(&o.defaultBranch, "default-branch", false, "a read PERMIT only: require the PERMIT to be for the default branch, and not for a pull request")
+	f.BoolVar(&o.defaultBranch, "default-branch", false, "a read PERMIT only: require the PERMIT to be for the default branch and made in this GitHub Actions run")
 	_ = cmd.MarkFlagRequired("target")
 	return cmd
 }

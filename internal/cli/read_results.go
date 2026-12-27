@@ -212,7 +212,7 @@ func (app *App) signStatement(ctx context.Context, res *run.Result, data []byte,
 type verifyResultsOptions struct {
 	bundle, dir, permit, prHead string
 	pr                          int
-	// defaultBranch requires a statement for the default branch, and on GitHub from this run.
+	// defaultBranch requires a statement for the default branch, from this GitHub Actions run.
 	defaultBranch bool
 	// The flags given, so a flag given an empty value, such as an unset variable, is refused
 	// and never read as a check left off.
@@ -229,8 +229,7 @@ func newEvidenceVerifyResultsCommand(app *App, g *globals) *cobra.Command {
 			"glassops.yaml, from the pinned repository. Every file in the output folder must be in\n" +
 			"the statement with the same SHA-256 and size, and the folder must hold no other file.\n" +
 			"--permit, --pr and --pr-head also tie the statement to a PERMIT file and a pull request.\n" +
-			"--default-branch requires a read made for the default branch, and in a GitHub Actions\n" +
-			"run one made in this same run.\n" +
+			"--default-branch requires a read for the default branch, made in this GitHub Actions run.\n" +
 			"It never logs in and writes no result file. It exits 0 when everything matches, 1 when\n" +
 			"something does not, and 2 when a file cannot be read or the config is not set up for it.",
 		Args: cobra.ExactArgs(1),
@@ -246,7 +245,7 @@ func newEvidenceVerifyResultsCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.permit, "permit", "", "a PERMIT file the statement must name, by id and by the SHA-256 of its signed bytes")
 	f.IntVar(&o.pr, "pr", 0, "the pull request number the statement must be for")
 	f.StringVar(&o.prHead, "pr-head", "", "the pull request head commit the statement must be for")
-	f.BoolVar(&o.defaultBranch, "default-branch", false, "require a statement of a read for the default branch, made in this GitHub Actions run when there is one")
+	f.BoolVar(&o.defaultBranch, "default-branch", false, "require a statement of a read for the default branch, made in this GitHub Actions run")
 	return cmd
 }
 

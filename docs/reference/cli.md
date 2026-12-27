@@ -201,7 +201,7 @@ Checks a PERMIT without logging in to the target, so any deploy tool can honour 
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--deploy-command` | | Provider `exec` only. The command `deploy --` is about to run, as the same JSON array of strings `gate --deploy-command` takes. The PERMIT must bind exactly this command. With any other provider it is an error |
 | `--pr` | | For a read PERMIT only. The pull request number the PERMIT must be for. It is an error for any other PERMIT |
-| `--default-branch` | `false` | For a read PERMIT only. The PERMIT must be [for the default branch](permit-and-rules.md#a-read-for-the-default-branch). It cannot be combined with `--pr` |
+| `--default-branch` | `false` | For a read PERMIT only. The PERMIT must be [for the default branch](permit-and-rules.md#a-read-for-the-default-branch), and made in this GitHub Actions run. Where the run is not known it exits 2. It cannot be combined with `--pr` |
 
 Without `--deploy-command` the command is not checked, as `deploy` without `--` does not check it. With it, a PERMIT that binds no command, or another one, fails (exit 1).
 
@@ -378,7 +378,7 @@ It checks, and prints a line for each:
 3. **files**: every file in the output folder is in the statement with the same SHA-256 and size, every file in the statement is in the folder, and the folder holds nothing else. A link or a special file in the folder is an error
 4. **permit**, with `--permit`: the statement names that PERMIT, by id and by the SHA-256 of the bytes its signature covers. It does not check the PERMIT's own signature. Use `permit verify` for that
 5. **pull_request**, with `--pr` or `--pr-head`: the statement is for that pull request number and head commit
-6. **default_branch**, with `--default-branch`: the statement is of a read [for the default branch](permit-and-rules.md#a-read-for-the-default-branch), and in a GitHub Actions run it came from that same run. In a container, pass `GITHUB_ACTIONS`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID`. Without the run Id it exits 2
+6. **default_branch**, with `--default-branch`: the statement is of a read [for the default branch](permit-and-rules.md#a-read-for-the-default-branch), and it came from the GitHub Actions run the check happens in. Where that run is not known, such as on a laptop or in a container that was not given `GITHUB_ACTIONS`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID`, it exits 2 and does not pass
 
 With none of `--pr`, `--pr-head` and `--default-branch` it prints an `info` line that says what the read was for, and does not check it. Give the one you expect, so a preview's results are never taken for the default branch's.
 
@@ -391,7 +391,7 @@ A flag given an empty value, such as `--pr-head "$HEAD_SHA"` with the variable u
 | `--permit` | | A PERMIT file the statement must name |
 | `--pr` | | The pull request number the statement must be for |
 | `--pr-head` | | The pull request head commit the statement must be for |
-| `--default-branch` | `false` | The statement must be of a read for the default branch, and from this run on GitHub Actions |
+| `--default-branch` | `false` | The statement must be of a read for the default branch, and from this GitHub Actions run |
 
 | Exit | When |
 |---|---|

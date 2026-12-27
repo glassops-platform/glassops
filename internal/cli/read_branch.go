@@ -23,6 +23,13 @@ const (
 	readForDefaultBranch = "default_branch"
 )
 
+// errDefaultBranchNoRun is the refusal of --default-branch on the two verify commands where the
+// GitHub Actions run is not known.
+var errDefaultBranchNoRun = errors.New("--default-branch checks that the read is from this GitHub Actions run, and this run is not known. In a container, pass GITHUB_ACTIONS, GITHUB_REPOSITORY and GITHUB_RUN_ID. Outside a run, leave the flag out, and the output says what the read was for")
+
+// checkPermitRun is the check permit verify adds for the run of a default branch read PERMIT.
+const checkPermitRun = "permit.run"
+
 // readSubject says what a read PERMIT is for, in a message.
 func readSubject(p permit.Permit) string {
 	switch {
@@ -80,9 +87,9 @@ func recheckReadEvent(c ci.CI, pm permit.Permit, res *run.Result) error {
 }
 
 // checkBranchStatement checks a results statement of a read for the default branch, and returns
-// a problem when it does not hold. When required, on GitHub, the statement must be from the run
-// the check happens in, and a run GitHub does not name is an error, never a check left out.
-// Outside GitHub Actions there is no run to compare with, and the output says so.
+// a problem when it does not hold. When required, the statement must be from the run the check
+// happens in. Where that run is not known it is an error, never a check left out: a container
+// that was not given GITHUB_ACTIONS looks like a laptop from inside.
 func (app *App) checkBranchStatement(g *globals, st opresults.Statement, required bool) (problem string, err error) {
 	about := fmt.Sprintf("%s at %s, a %s run", st.DefaultBranch.Name, short(st.DefaultBranch.Commit), st.DefaultBranch.Event)
 	if !required {
@@ -93,13 +100,9 @@ func (app *App) checkBranchStatement(g *globals, st opresults.Statement, require
 	if err != nil {
 		return "", err
 	}
-	if c.Name() != "github" {
-		fmt.Fprintf(app.Stdout, "pass     default_branch %s. The run is not checked outside GitHub Actions\n", about)
-		return "", nil
-	}
 	here := currentRun(c)
 	if here == nil {
-		return "", errors.New("--default-branch checks that the statement is from this run, and GitHub gave no run Id or repository. Pass GITHUB_RUN_ID and GITHUB_REPOSITORY into the container")
+		return "", errDefaultBranchNoRun
 	}
 	from := permit.Run{CI: st.Run.CI, Repository: st.Run.Repository, ID: st.Run.ID}
 	if from != *here {

@@ -497,6 +497,12 @@ func (app *App) permitVerifyRead(g *globals, o *permitVerifyOptions, res *run.Re
 			res.Facts["permit.run"] = p.Run.String()
 		}
 	}
+	if o.defaultBranch && currentRun(c) == nil {
+		return stop(checkPermitRun, errDefaultBranchNoRun)
+	}
+	if p.DefaultBranch != nil && c.Name() != "github" {
+		res.AddCheck(checkPermitRun, run.StatusSkipped, fmt.Sprintf("the PERMIT was made in %s, and this is not a GitHub Actions run, so the run was not checked", p.Run))
+	}
 
 	commit := c.Context().SHA
 	if commit == "" {
@@ -526,8 +532,8 @@ func (app *App) permitVerifyRead(g *globals, o *permitVerifyOptions, res *run.Re
 			OperationConfig: &op,
 			PRNumber:        o.pr,
 			DefaultBranch:   o.defaultBranch,
-			// Off GitHub the run is reported, not checked. On GitHub a missing run Id is a refusal,
-			// never a check left out.
+			// Off GitHub, without --default-branch, the check above says the run was not checked.
+			// On GitHub a missing run Id is a refusal.
 			Run:    currentRun(c),
 			AnyRun: c.Name() != "github",
 			Now:    app.Now(),

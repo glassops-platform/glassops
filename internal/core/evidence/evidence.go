@@ -513,7 +513,7 @@ func packResults(dir string, idx *Index) ([]entry, error) {
 			e.file.Status = string(r.Status)
 			e.started = r.Started
 			out = append(out, e)
-		case opresults.Schema:
+		case opresults.Schema, opresults.SchemaDefaultBranch:
 			if _, err := opresults.Parse(data); err != nil {
 				idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: "it is not a results statement glassops op wrote: " + err.Error()})
 				continue

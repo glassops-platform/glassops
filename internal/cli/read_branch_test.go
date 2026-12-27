@@ -159,6 +159,11 @@ func TestDefaultBranchReadEndToEnd(t *testing.T) {
 			validates(t, schemas.EvidenceIndex, idx)
 			if s := mustRead(t, idx); !strings.Contains(s, `"default_branch"`) || !strings.Contains(s, `"SiteExportResource"`) {
 				t.Fatalf("index:\n%s", s)
+			} else if strings.Contains(s, `"skipped"`) || !strings.Contains(s, `"read-results"`) {
+				t.Fatalf("the statement was not packed:\n%s", s)
+			}
+			if mustRead(t, filepath.Join(dir, opresults.StatementName("site-export"))) != mustRead(t, statement) {
+				t.Fatal("the packed statement differs")
 			}
 		})
 	}
@@ -336,6 +341,19 @@ func TestVerifyResultsKeepsTheTwoKindsApart(t *testing.T) {
 			t.Fatalf("exit %d, output:\n%s", code, branch.out)
 		}
 	})
+	// A container that was not given GITHUB_ACTIONS is detected as local, and so is --ci local.
+	// The flag asks for this run, so it must not pass where the run is not known.
+	t.Run("CI not detected as GitHub is an error", func(t *testing.T) {
+		args := []string{"evidence", "verify-results", filepath.Join(branch.resultsDir(), opresults.StatementName("site-export")), "--dir", branch.dir, "--ci", "local"}
+		branch.out.Reset()
+		if code := Execute(branch.app, append(args, "--default-branch")); code != exitcode.Error || !strings.Contains(branch.out.String(), "this run is not known") {
+			t.Fatalf("exit %d, output:\n%s", code, branch.out)
+		}
+		branch.out.Reset()
+		if code := Execute(branch.app, args); code != exitcode.OK || !strings.Contains(branch.out.String(), "not checked without --default-branch") {
+			t.Fatalf("without the flag: exit %d, output:\n%s", code, branch.out)
+		}
+	})
 	t.Run("a run GitHub does not name is an error", func(t *testing.T) {
 		delete(branch.env, "GITHUB_RUN_ID")
 		if code := branch.verifyResults("--default-branch"); code != exitcode.Error || !strings.Contains(branch.out.String(), "GITHUB_RUN_ID") {
@@ -360,6 +378,11 @@ func TestPermitVerifyKeepsTheTwoKindsApart(t *testing.T) {
 	check("another run", branch, exitcode.Fail, "Run gate --read in this run")
 	delete(branch.env, "GITHUB_RUN_ID")
 	check("a run GitHub does not name", branch, exitcode.Fail, "outside a GitHub Actions run")
+	check("a run GitHub does not name, asked for", branch, exitcode.Error, "this run is not known", "--default-branch")
+	// GitLab gives a commit, so this gets as far as the run.
+	branch.env["CI_COMMIT_SHA"] = gateSHA
+	check("another CI, asked for", branch, exitcode.Error, "this run is not known", "--ci", "gitlab", "--default-branch")
+	check("another CI says the run was not checked", branch, exitcode.OK, "so the run was not checked", "--ci", "gitlab")
 
 	pr := outputReadEnv(t)
 	pr.mustGate(t)

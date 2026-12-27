@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 	"unicode/utf8"
@@ -166,6 +167,8 @@ func Parse(data []byte) (Statement, error) {
 		return Statement{}, fmt.Errorf("a %s statement names the pull request it is for and nothing else, and this one does not", Schema)
 	case s.Schema == SchemaDefaultBranch && (s.DefaultBranch == nil || s.PullRequest != nil || s.Run == nil):
 		return Statement{}, fmt.Errorf("a %s statement names the default branch it is for and its run and no pull request, and this one does not", SchemaDefaultBranch)
+	case s.DefaultBranch != nil && !slices.Contains(permit.DefaultBranchReadEvents, s.DefaultBranch.Event):
+		return Statement{}, fmt.Errorf("the statement is for a run started by %q, which cannot ask for a read for the default branch", s.DefaultBranch.Event)
 	case !operationName.MatchString(s.Operation):
 		return Statement{}, fmt.Errorf("the statement's operation %q is not an operation name", s.Operation)
 	case s.Permit.Kind != permit.KindRead:
