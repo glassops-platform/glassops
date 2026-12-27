@@ -383,7 +383,7 @@ jobs:
         if: env.HAS_SF_SECRETS == 'true'
         run: |
           sh testdata/sfdx/build-repo.sh "$RUNNER_TEMP/repo"
-          cp testdata/e2e/glassops.yaml testdata/e2e/glassops-full.yaml "$RUNNER_TEMP/repo/"
+          cp testdata/e2e/glassops.yaml testdata/e2e/glassops-full.yaml testdata/e2e/glassops-drill.yaml "$RUNNER_TEMP/repo/"
           mkdir -p "$RUNNER_TEMP/scratch"
 
       - name: Doctor, with a login to the Dev Hub
@@ -580,6 +580,28 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/repo:/work" -w /work \
             glassops:e2e report --ci local --summary /work/.glassops/summary.md --sarif /work/.glassops/report.sarif
           cat "$RUNNER_TEMP/repo/.glassops/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # The same org under tier drill. An ephemeral target gets an automatic PERMIT with no policy
+      # rule, so only this part runs the rules against a real org: coverage_min on a real Apex
+      # class, the decision reference on its check, and a deploy that accepts that PERMIT.
+      - name: Gate and deploy under the policy rules, with a decision reference
+        if: env.HAS_SF_SECRETS == 'true' && inputs.scope != 'pipeline'
+        run: |
+          run() {
+            docker run --rm -e SF_EPHEMERAL_ORG_ID -e SF_EPHEMERAL_AUTH_URL -e GLASSOPS_PERMIT_KEY \
+              -v "$RUNNER_TEMP/repo:/work" -v "$RUNNER_TEMP/origin.git:/origin.git" -w /work \
+              glassops:e2e "$@" --target drill --config /work/glassops-drill.yaml --ci local
+          }
+          run plan
+          run validate
+          run gate
+          sh scripts/e2e/permit-decision-check.sh "$RUNNER_TEMP/repo/.glassops/permit.json" E2E-001
+          run deploy
+          node -e '
+            const f = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).facts || {};
+            if (f["salesforce.deploy_status"] !== "Succeeded") { console.error("unexpected deploy facts: " + JSON.stringify(f)); process.exit(1); }
+            console.log("deployed " + f["salesforce.deploy_id"] + " on the PERMIT that names the decision");
+          ' "$RUNNER_TEMP/repo/.glassops/results/deploy.json"
 
       # Phase 4 and 5: one glassops run in one container. It plans a delta that deletes a field,
       # creates a scratch org from a definition with settings, checks the org's Mobile settings,

@@ -1,0 +1,20 @@
+# The scratch org under a tier of its own. The tier decides which rules gate runs, so this target
+# gets every policy rule, while a tier ephemeral target gets an automatic PERMIT with none.
+version: 1
+provider: salesforce
+targets:
+  drill:
+    id: $SF_EPHEMERAL_ORG_ID
+    tier: drill
+    kind: scratch
+    auth: { method: sfdx-url, url: $SF_EPHEMERAL_AUTH_URL }
+salesforce:
+  test_level:
+    drill: RunLocalTests
+  delta:
+    enabled: false
+policy:
+  rules:
+    coverage_min: 75
+  decisions:
+    coverage_min: E2E-001
