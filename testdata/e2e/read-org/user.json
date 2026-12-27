@@ -1,0 +1,10 @@
+{
+  "LastName": "E2E Reader",
+  "Alias": "e2eread",
+  "Email": "e2e-reader@example.invalid",
+  "TimeZoneSidKey": "GMT",
+  "LocaleSidKey": "en_US",
+  "EmailEncodingKey": "UTF-8",
+  "LanguageLocaleKey": "en_US",
+  "profileName": "Minimum Access - API Only Integrations"
+}
