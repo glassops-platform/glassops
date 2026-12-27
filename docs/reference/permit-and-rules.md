@@ -184,6 +184,15 @@ A caller that filters its push trigger by path must include the policy paths, wh
 
 Every deploy PERMIT that runs the policy at the tag records `gate.prior_policy` as `evaluated`, the tag's commit in `gate.prior_policy_commit`, the hash of the tag's config in `gate.prior_policy_config_sha256`, and the check `policy.prior` or the denials `prior.<rule>`. A loosening needs no extra approval from GlassOps. The approvals your policy already asks for, such as a protected environment, still apply.
 
+### Going back to an older release
+
+An older GlassOps refuses a config with a setting it does not know, such as `policy.decisions` or `policy.agents` before v1.10. With `policy.prior_policy` on it also reads the config at the deployed tag, so it denies every deploy with `evidence.policy.prior` while that config still has the setting. Turning `policy.prior_policy` off in the same change does not help, because the config at the tag has it on. Go back with two changes:
+
+1. Stay on the newer release and merge a change that only removes the setting. It gets a [policy PERMIT](#policy-permit), and `deploy` moves the tag.
+2. When the tag has moved, merge the change that pins the older release.
+
+With `policy.protected_paths` set and `policy.prior_policy` off, the older release denies too, with `evidence.policy`. There is no policy PERMIT then, so the tag moves only when the first change also deploys metadata. When neither config sets either key, one change can remove the setting and pin the older release.
+
 ### The tag is a trust root
 
 With `policy.prior_policy` on, the tag chooses which policy judges the next deploy. Moving the tag to another commit changes that policy without a deploy. Deleting it makes the next deploy a first deploy: `plan` plans the whole source, `gate.prior_policy` is `none`, and no earlier policy is evaluated. A Rego rule can deny a production deploy when `gate.prior_policy` is `none` if you never expect another first deploy there. Only the deploy job may write `glassops/deployed/*`. Use a GitHub tag ruleset that restricts both updates and deletions to enforce it. In a repository owned by a personal account, the ruleset cannot exempt the job's `GITHUB_TOKEN`, so the deploy job must push the tag with a deploy key or a GitHub App token. The reusable `glassops-deploy.yml` pushes it with the deploy key in the secret `GLASSOPS_TAG_PUSH_KEY`, see [the credential contract](../guides/deploy-with-github.md#the-credential-contract).
@@ -531,7 +540,7 @@ Configured as `policy.rules.analyzer_max_severity`, a whole number from 1 to 5, 
 
 A reference never changes an outcome. With [`policy.prior_policy`](#policy-at-the-deployed-tag) on, a `prior.<rule>` denial has the reference from the config at the deployed tag, because that policy denied.
 
-**Use one release for the whole pipeline.** A GlassOps older than v1.10 refuses a config that has `policy.decisions`, and a PERMIT that carries a reference. A PERMIT made with no `policy.decisions` has no such field.
+**Use one release for the whole pipeline.** A GlassOps older than v1.10 refuses a config that has `policy.decisions`, and a PERMIT that carries a reference. A PERMIT made with no `policy.decisions` has no such field. To go back to an older release, see [Going back to an older release](#going-back-to-an-older-release).
 
 ## Agent provenance
 
@@ -592,7 +601,7 @@ The account GitHub uses for a merge made on the web is not a person and never co
 
 The signature proves what `gate` saw. It does not prove who wrote the change.
 
-**Use one release for the whole pipeline.** A GlassOps older than v1.10 refuses a config that has `policy.agents`, and a PERMIT that carries `provenance`. A PERMIT made with the setting off has no such field.
+**Use one release for the whole pipeline.** A GlassOps older than v1.10 refuses a config that has `policy.agents`, and a PERMIT that carries `provenance`. A PERMIT made with the setting off has no such field. To go back to an older release, see [Going back to an older release](#going-back-to-an-older-release).
 
 ## Configuration example
 
