@@ -1,0 +1,38 @@
+# The scratch org under tier drill, for the read end-to-end run. The reader is an integration
+# user that can only read. The org's admin is its inspector.
+version: 1
+provider: salesforce
+targets:
+  drill:
+    id: $SF_EPHEMERAL_ORG_ID
+    tier: drill
+    kind: scratch
+    reserve: { api_requests: 100 }
+    logins:
+      reader:
+        method: sfdx-url
+        url: $SF_READER_AUTH_URL
+        read_only:
+          inspector: inspector
+          apex: [E2eReadExport]
+      inspector: { method: sfdx-url, url: $SF_EPHEMERAL_AUTH_URL }
+operations:
+  notes:
+    target: drill
+    login: reader
+    read: true
+    schedule_ok: true
+    run: [node, read.mjs, "{reads}", "{output}/results.json"]
+    params:
+      reads: { data: true, max_bytes: 4096, format: json }
+  # An ordinary operation with the same least-privilege login.
+  ping:
+    target: drill
+    login: reader
+    schedule_ok: true
+    run: [node, read.mjs, reads.json, "-"]
+policy:
+  permit:
+    signing: sigstore
+    identity: E2E_IDENTITY
+    issuer: https://token.actions.githubusercontent.com

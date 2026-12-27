@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 	"unicode/utf8"
@@ -24,8 +25,13 @@ import (
 	"github.com/glassops-platform/glassops/internal/core/permit"
 )
 
-// Schema names the statement format.
+// Schema names the statement format of a read for a pull request.
 const Schema = "glassops.op-results/v1"
+
+// SchemaDefaultBranch names the format of a read for the default branch. It has default_branch in
+// place of pull_request, and always has run. It is a schema of its own, so a reader that knows
+// only pull request reads refuses it by name.
+const SchemaDefaultBranch = "glassops.op-results/v2"
 
 // operationName is the rule for an operation name.
 var operationName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
@@ -90,6 +96,14 @@ type PullRequest struct {
 	RunAttempt string `json:"run_attempt,omitempty"`
 }
 
+// DefaultBranch is the build of the default branch the read was for: the branch, the commit the
+// PERMIT binds, and the event that started the run.
+type DefaultBranch struct {
+	Name   string `json:"name"`
+	Commit string `json:"commit"`
+	Event  string `json:"event"`
+}
+
 // Run is the CI run the read itself ran in.
 type Run struct {
 	CI         string `json:"ci"`
@@ -98,20 +112,21 @@ type Run struct {
 	Attempt    string `json:"attempt,omitempty"`
 }
 
-// Statement is the results statement.
+// Statement is the results statement. It has exactly one of PullRequest and DefaultBranch.
 type Statement struct {
-	Schema          string      `json:"schema"`
-	Operation       string      `json:"operation"`
-	GlassOpsVersion string      `json:"glassops_version"`
-	Permit          PermitRef   `json:"permit"`
-	Request         Request     `json:"request"`
-	Target          Target      `json:"target"`
-	PullRequest     PullRequest `json:"pull_request"`
-	Run             *Run        `json:"run,omitempty"`
-	StartedAt       time.Time   `json:"started_at"`
-	FinishedAt      time.Time   `json:"finished_at"`
-	ExitCode        int         `json:"exit_code"`
-	Files           []File      `json:"files"`
+	Schema          string         `json:"schema"`
+	Operation       string         `json:"operation"`
+	GlassOpsVersion string         `json:"glassops_version"`
+	Permit          PermitRef      `json:"permit"`
+	Request         Request        `json:"request"`
+	Target          Target         `json:"target"`
+	PullRequest     *PullRequest   `json:"pull_request,omitempty"`
+	DefaultBranch   *DefaultBranch `json:"default_branch,omitempty"`
+	Run             *Run           `json:"run,omitempty"`
+	StartedAt       time.Time      `json:"started_at"`
+	FinishedAt      time.Time      `json:"finished_at"`
+	ExitCode        int            `json:"exit_code"`
+	Files           []File         `json:"files"`
 }
 
 // Canonical returns the bytes that are written and signed: the statement as JSON with keys
@@ -146,8 +161,14 @@ func Parse(data []byte) (Statement, error) {
 		return Statement{}, fmt.Errorf("the statement is not valid JSON: %w", err)
 	}
 	switch {
-	case s.Schema != Schema:
-		return Statement{}, fmt.Errorf("the statement's schema is %q, not %s", s.Schema, Schema)
+	case s.Schema != Schema && s.Schema != SchemaDefaultBranch:
+		return Statement{}, fmt.Errorf("the statement's schema is %q, not %s or %s", s.Schema, Schema, SchemaDefaultBranch)
+	case s.Schema == Schema && (s.PullRequest == nil || s.DefaultBranch != nil):
+		return Statement{}, fmt.Errorf("a %s statement names the pull request it is for and nothing else, and this one does not", Schema)
+	case s.Schema == SchemaDefaultBranch && (s.DefaultBranch == nil || s.PullRequest != nil || s.Run == nil):
+		return Statement{}, fmt.Errorf("a %s statement names the default branch it is for and its run and no pull request, and this one does not", SchemaDefaultBranch)
+	case s.DefaultBranch != nil && !slices.Contains(permit.DefaultBranchReadEvents, s.DefaultBranch.Event):
+		return Statement{}, fmt.Errorf("the statement is for a run started by %q, which cannot ask for a read for the default branch", s.DefaultBranch.Event)
 	case !operationName.MatchString(s.Operation):
 		return Statement{}, fmt.Errorf("the statement's operation %q is not an operation name", s.Operation)
 	case s.Permit.Kind != permit.KindRead:

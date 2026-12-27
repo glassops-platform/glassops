@@ -118,12 +118,14 @@ type DataFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-// ReadSummary is what the index says about a read PERMIT: the pull request it served, the
-// read-only proof and the data files, so a reader sees what was read and for whom.
+// ReadSummary is what the index says about a read PERMIT: the pull request or the default branch
+// build it served, the read-only proof and the data files, so a reader sees what was read and
+// for whom.
 type ReadSummary struct {
-	PullRequest permit.PullRequest `json:"pull_request"`
-	ReadOnly    permit.ReadOnly    `json:"read_only"`
-	Data        []DataFile         `json:"data,omitempty"`
+	PullRequest   *permit.PullRequest   `json:"pull_request,omitempty"`
+	DefaultBranch *permit.DefaultBranch `json:"default_branch,omitempty"`
+	ReadOnly      permit.ReadOnly       `json:"read_only"`
+	Data          []DataFile            `json:"data,omitempty"`
 }
 
 // File is one file in the evidence folder.
@@ -389,10 +391,10 @@ func packPermit(path, dir string, idx *Index, first time.Time) ([]entry, error) 
 // each data param file it bound. A file that is missing, or whose digest differs from the one
 // the PERMIT recorded, is listed as skipped and not copied, because it is not what was read.
 func packRead(p permit.Permit, dir string, idx *Index) []entry {
-	if p.PullRequest == nil || p.ReadOnly == nil {
+	if (p.PullRequest == nil && p.DefaultBranch == nil) || p.ReadOnly == nil {
 		return nil
 	}
-	sum := &ReadSummary{PullRequest: *p.PullRequest, ReadOnly: *p.ReadOnly}
+	sum := &ReadSummary{PullRequest: p.PullRequest, DefaultBranch: p.DefaultBranch, ReadOnly: *p.ReadOnly}
 	var out []entry
 	ops := make([]string, 0, len(p.OperationParams))
 	for op := range p.OperationParams {
@@ -511,7 +513,7 @@ func packResults(dir string, idx *Index) ([]entry, error) {
 			e.file.Status = string(r.Status)
 			e.started = r.Started
 			out = append(out, e)
-		case opresults.Schema:
+		case opresults.Schema, opresults.SchemaDefaultBranch:
 			if _, err := opresults.Parse(data); err != nil {
 				idx.Skipped = append(idx.Skipped, Skipped{Name: name, Reason: "it is not a results statement glassops op wrote: " + err.Error()})
 				continue

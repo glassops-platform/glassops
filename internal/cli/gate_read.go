@@ -25,6 +25,7 @@ import (
 // Fact keys gate --read adds to the facts document, for Rego rules.
 const (
 	factReadLogin      = "read.login"
+	factReadFor        = "read.for"
 	factReadPRNumber   = "read.pr.number"
 	factReadPRFork     = "read.pr.fork"
 	factReadObjects    = "read.objects_writable"
@@ -86,7 +87,7 @@ func readExpiry(cfg *config.Config, tier string, now time.Time) (expires time.Ti
 }
 
 // gateRead is gate --read. It issues a PERMIT of kind read for named read operations and one
-// pull request, with no plan. A flag that does not fit, a name that is not a read operation,
+// pull request, or with --default-branch for this run on the default branch, with no plan. A flag that does not fit, a name that is not a read operation,
 // operations on different targets or logins, an ephemeral target, HMAC signing and a value
 // that fails its limits stop it with exit 2 before any PERMIT is written. Every later problem,
 // such as a ref that is not the default branch, a pull request that moved, a login that is not
@@ -121,10 +122,16 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 		return stop("read", err)
 	}
 	res.Facts["gate.operations"] = names
-	if o.prNumber <= 0 {
-		return stop("read", errors.New("--read needs --pr, the number of the pull request the reads are for"))
-	}
-	if !headSHAPattern.MatchString(o.prHead) {
+	// What the read is for is always asked for by name. If a missing --pr meant the default
+	// branch, a trusted pull request job that lost the number would skip every check of the
+	// pull request.
+	switch {
+	case o.defaultBranch && o.prGiven:
+		return stop("read", errors.New("--default-branch makes a read PERMIT for this run on the default branch, and --pr and --pr-head make one for a pull request, so give only one"))
+	case o.defaultBranch:
+	case o.prNumber <= 0:
+		return stop("read", errors.New("--read needs --pr, the number of the pull request the reads are for, or --default-branch for a build of the default branch"))
+	case !headSHAPattern.MatchString(o.prHead):
 		return stop("read", errors.New("--read needs --pr-head, the full head commit of the pull request"))
 	}
 	if permit.Method(cfg) != config.SigningSigstore {
@@ -212,7 +219,12 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 	gr.doc.Set(factPermitKind, permit.KindRead)
 	gr.doc.Set(factOpsNames, names)
 	gr.doc.Set(factReadLogin, login)
-	gr.doc.Set(factReadPRNumber, o.prNumber)
+	if o.defaultBranch {
+		gr.doc.Set(factReadFor, readForDefaultBranch)
+	} else {
+		gr.doc.Set(factReadFor, readForPullRequest)
+		gr.doc.Set(factReadPRNumber, o.prNumber)
+	}
 	for op, ps := range opParams {
 		for name, v := range ps {
 			gr.doc.Set(factPermitParams+op+"."+name, v.Value)
@@ -257,11 +269,24 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 	gr.doc.Set(factOpsConfigSHA, cfgCommit)
 	checks = append(checks, cfgCheck)
 
-	// The pull request.
-	prCheck, pr := app.readPullRequest(ctx, gr, cfg, cictx, o)
-	checks = append(checks, prCheck)
-	if pr != nil {
-		gr.doc.Set(factReadPRFork, pr.Fork)
+	// What the read is for: the pull request, or this run on the default branch.
+	var pr *permit.PullRequest
+	var db *permit.DefaultBranch
+	var boundRun *permit.Run
+	if o.defaultBranch {
+		checks = append(checks, readEventCheck(cfg, names, c))
+		db, boundRun = &permit.DefaultBranch{Name: branch, Event: cictx.Event}, currentRun(c)
+	} else {
+		var prCheck policy.Result
+		prCheck, pr = app.readPullRequest(ctx, gr, cfg, cictx, o)
+		checks = append(checks, prCheck)
+		if pr != nil {
+			gr.doc.Set(factReadPRFork, pr.Fork)
+		} else {
+			// The PERMIT always names the pull request it was asked for, and a deny without a
+			// read of it says what was asked.
+			pr = &permit.PullRequest{Number: o.prNumber, HeadSHA: o.prHead}
+		}
 	}
 
 	// What the read login can change, read by the inspector.
@@ -351,14 +376,11 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 		Operations:         names,
 		OperationParams:    opParams,
 		PullRequest:        pr,
+		DefaultBranch:      db,
+		Run:                boundRun,
 		ReadOnly:           &proof,
 		Reserve:            reading,
 		Checks:             checks,
-	}
-	if p.PullRequest == nil {
-		// A PERMIT always names the pull request it was asked for, and a deny without a read
-		// of it says what was asked.
-		p.PullRequest = &permit.PullRequest{Number: o.prNumber, HeadSHA: o.prHead}
 	}
 	if p.ID == "" {
 		return stop("permit", errors.New("could not generate a PERMIT Id"))
@@ -393,7 +415,7 @@ func (app *App) gateRead(ctx context.Context, g *globals, o *gateOptions, c ci.C
 	if blackoutCapped {
 		expiry += ", when a blackout starts"
 	}
-	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("read PERMIT for %s, pull request %d: %s, signed, written to %s, expires %s", strings.Join(names, ", "), o.prNumber, verdict, permitPath, expiry))
+	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("read PERMIT for %s, %s: %s, signed, written to %s, expires %s", strings.Join(names, ", "), readSubject(p), verdict, permitPath, expiry))
 	if !allow {
 		res.Degrade(run.StatusFail)
 	}
@@ -445,8 +467,9 @@ func nameList(flag string, in []string) ([]string, error) {
 // checks the signature (Sigstore only), expiry, a lifetime of at most policy.reads.ttl, the
 // target, the commit and the config hash, that each operation the PERMIT lists is still a read
 // operation on this target with the command the PERMIT binds, that each data file still has the
-// digest the PERMIT recorded, and with --pr that the PERMIT is for that pull request. It prints
-// the kind and the pull request.
+// digest the PERMIT recorded, and with --pr or --default-branch that the PERMIT is for that. In a
+// GitHub Actions run a PERMIT for the default branch must be this run's. It prints the kind and
+// what the PERMIT is for.
 func (app *App) permitVerifyRead(g *globals, o *permitVerifyOptions, res *run.Result, c ci.CI, proj *project,
 	loaded *config.Loaded, t providers.Target, p permit.Permit, stop func(string, error) error) error {
 	if permit.Method(proj.cfg) != config.SigningSigstore {
@@ -466,6 +489,19 @@ func (app *App) permitVerifyRead(g *globals, o *permitVerifyOptions, res *run.Re
 	if p.PullRequest != nil {
 		res.Facts["permit.pull_request"] = p.PullRequest.Number
 		res.Facts["permit.pull_request_fork"] = p.PullRequest.Fork
+	}
+	if p.DefaultBranch != nil {
+		res.Facts["permit.default_branch"] = p.DefaultBranch.Name
+		res.Facts["permit.event"] = p.DefaultBranch.Event
+		if p.Run != nil {
+			res.Facts["permit.run"] = p.Run.String()
+		}
+	}
+	if o.defaultBranch && currentRun(c) == nil {
+		return stop(checkPermitRun, errDefaultBranchNoRun)
+	}
+	if p.DefaultBranch != nil && c.Name() != "github" {
+		res.AddCheck(checkPermitRun, run.StatusSkipped, fmt.Sprintf("the PERMIT was made in %s, and this is not a GitHub Actions run, so the run was not checked", p.Run))
 	}
 
 	commit := c.Context().SHA
@@ -495,8 +531,13 @@ func (app *App) permitVerifyRead(g *globals, o *permitVerifyOptions, res *run.Re
 			Operation:       name,
 			OperationConfig: &op,
 			PRNumber:        o.pr,
-			Now:             app.Now(),
-			MaxTTL:          proj.cfg.Policy.Reads.TTLDuration(),
+			DefaultBranch:   o.defaultBranch,
+			// Off GitHub, without --default-branch, the check above says the run was not checked.
+			// On GitHub a missing run Id is a refusal.
+			Run:    currentRun(c),
+			AnyRun: c.Name() != "github",
+			Now:    app.Now(),
+			MaxTTL: proj.cfg.Policy.Reads.TTLDuration(),
 		})
 		if err == nil {
 			err = checkDataParams(g, name, op, p.OperationParams[name])
@@ -509,7 +550,7 @@ func (app *App) permitVerifyRead(g *globals, o *permitVerifyOptions, res *run.Re
 			return stop("permit", err)
 		}
 	}
-	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("read permit %s allows %s on %s for pull request %d until %s", p.ID,
-		strings.Join(p.Operations, ", "), o.target, p.PullRequest.Number, p.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z")))
+	res.AddCheck("permit", run.StatusPass, fmt.Sprintf("read permit %s allows %s on %s for %s until %s", p.ID,
+		strings.Join(p.Operations, ", "), o.target, readSubject(p), p.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z")))
 	return app.finish(res, c, g)
 }

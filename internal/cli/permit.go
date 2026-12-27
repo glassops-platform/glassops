@@ -21,6 +21,8 @@ type permitVerifyOptions struct {
 	deployCommand string
 	// pr is the pull request number a read PERMIT must be for. Zero means any.
 	pr int
+	// defaultBranch requires a read PERMIT made for the default branch.
+	defaultBranch bool
 }
 
 func newPermitCommand(app *App, g *globals) *cobra.Command {
@@ -57,6 +59,7 @@ func newPermitVerifyCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.planPath, "plan", "", "change set file (default <dir>/.glassops/plan.json)")
 	f.StringVar(&o.deployCommand, "deploy-command", "", `provider exec only: the command deploy -- is about to run, as a JSON array of strings, as gate takes it. The PERMIT must bind exactly this command`)
 	f.IntVar(&o.pr, "pr", 0, "a read PERMIT only: require the PERMIT to be for this pull request number")
+	f.BoolVar(&o.defaultBranch, "default-branch", false, "a read PERMIT only: require the PERMIT to be for the default branch and made in this GitHub Actions run")
 	_ = cmd.MarkFlagRequired("target")
 	return cmd
 }
@@ -105,6 +108,15 @@ func (app *App) permitVerify(g *globals, o *permitVerifyOptions) error {
 	t, err := app.target(proj.cfg, o.target)
 	if err != nil {
 		return stop("target", err)
+	}
+
+	if o.defaultBranch {
+		if o.pr != 0 {
+			return stop("default_branch", errors.New("--default-branch and --pr ask for different read PERMITs, so give only one"))
+		}
+		if peek, perr := permit.Read(permitPathOf(g, o.permitPath)); perr == nil && peek.KindOf() != permit.KindRead {
+			return stop("default_branch", errors.New("--default-branch applies to a read PERMIT, and this PERMIT is not one"))
+		}
 	}
 
 	// An operations PERMIT binds no plan, so it has its own check, which reads none.

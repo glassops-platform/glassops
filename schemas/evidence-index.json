@@ -51,11 +51,21 @@
       }
     },
     "read": {
-      "description": "Set for a read PERMIT: the pull request it served, the read-only proof and the data files it bound.",
+      "description": "Set for a read PERMIT: the pull request or the default branch build it served, the read-only proof and the data files it bound.",
       "type": "object",
-      "required": ["pull_request", "read_only"],
+      "required": ["read_only"],
+      "oneOf": [{ "required": ["pull_request"] }, { "required": ["default_branch"] }],
       "additionalProperties": false,
       "properties": {
+        "default_branch": {
+          "type": "object",
+          "required": ["name", "event"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "event": { "type": "string" }
+          }
+        },
         "pull_request": {
           "type": "object",
           "required": ["number", "head_sha", "fork"],
@@ -64,7 +74,8 @@
             "number": { "type": "integer", "minimum": 1 },
             "head_sha": { "type": "string" },
             "fork": { "type": "boolean" },
-            "label": { "type": "string" }
+            "label": { "type": "string" },
+            "run_id": { "type": "string" }
           }
         },
         "read_only": {

@@ -36,7 +36,8 @@ type Operation struct {
 	// must be a list.
 	Read bool `yaml:"read,omitempty" json:"read,omitempty"`
 	// ScheduleOK says the operation may run with no person approving at run time. The reviewed
-	// config on the default branch is its approval.
+	// config on the default branch is its approval. A read operation needs it for a read for the
+	// default branch (gate --read --default-branch), and not for one for a pull request.
 	ScheduleOK bool `yaml:"schedule_ok,omitempty" json:"schedule_ok,omitempty"`
 }
 

@@ -30,8 +30,12 @@ const checkResults = "results"
 
 // requestingAttempt returns the attempt of the pull request's run that requested the read,
 // from the workflow_run event GitHub wrote for this job. The event's run must be the one the
-// PERMIT records. It returns "" when the payload carries no attempt.
+// PERMIT records. It returns "" when the payload carries no attempt, and for a read for the
+// default branch, which no other run requested.
 func (app *App) requestingAttempt(c ci.CI, pm permit.Permit) (string, error) {
+	if pm.DefaultBranch != nil {
+		return "", nil
+	}
 	wr, why := readWorkflowRun(c.Context().Event, app.Getenv("GITHUB_EVENT_PATH"))
 	if why != "" {
 		return "", fmt.Errorf("the results statement names the pull request's run that asked for this read, and it cannot be read: %s", why)
@@ -124,7 +128,11 @@ func (app *App) writeReadResults(ctx context.Context, g *globals, c ci.CI, s pip
 		Files:      files,
 	}
 	if pr := op.pm.PullRequest; pr != nil {
-		st.PullRequest = opresults.PullRequest{Number: pr.Number, HeadSHA: pr.HeadSHA, RunID: pr.RunID, RunAttempt: op.prRunAttempt}
+		st.PullRequest = &opresults.PullRequest{Number: pr.Number, HeadSHA: pr.HeadSHA, RunID: pr.RunID, RunAttempt: op.prRunAttempt}
+	}
+	if db := op.pm.DefaultBranch; db != nil {
+		st.Schema = opresults.SchemaDefaultBranch
+		st.DefaultBranch = &opresults.DefaultBranch{Name: db.Name, Commit: op.pm.Commit, Event: db.Event}
 	}
 	if r := currentRun(c); r != nil {
 		st.Run = &opresults.Run{CI: r.CI, Repository: r.Repository, ID: r.ID, Attempt: c.Context().RunAttempt}
@@ -204,6 +212,8 @@ func (app *App) signStatement(ctx context.Context, res *run.Result, data []byte,
 type verifyResultsOptions struct {
 	bundle, dir, permit, prHead string
 	pr                          int
+	// defaultBranch requires a statement for the default branch, from this GitHub Actions run.
+	defaultBranch bool
 	// The flags given, so a flag given an empty value, such as an unset variable, is refused
 	// and never read as a check left off.
 	permitSet, prSet, prHeadSet bool
@@ -219,6 +229,7 @@ func newEvidenceVerifyResultsCommand(app *App, g *globals) *cobra.Command {
 			"glassops.yaml, from the pinned repository. Every file in the output folder must be in\n" +
 			"the statement with the same SHA-256 and size, and the folder must hold no other file.\n" +
 			"--permit, --pr and --pr-head also tie the statement to a PERMIT file and a pull request.\n" +
+			"--default-branch requires a read for the default branch, made in this GitHub Actions run.\n" +
 			"It never logs in and writes no result file. It exits 0 when everything matches, 1 when\n" +
 			"something does not, and 2 when a file cannot be read or the config is not set up for it.",
 		Args: cobra.ExactArgs(1),
@@ -234,6 +245,7 @@ func newEvidenceVerifyResultsCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.permit, "permit", "", "a PERMIT file the statement must name, by id and by the SHA-256 of its signed bytes")
 	f.IntVar(&o.pr, "pr", 0, "the pull request number the statement must be for")
 	f.StringVar(&o.prHead, "pr-head", "", "the pull request head commit the statement must be for")
+	f.BoolVar(&o.defaultBranch, "default-branch", false, "require a statement of a read for the default branch, made in this GitHub Actions run")
 	return cmd
 }
 
@@ -254,6 +266,8 @@ func (app *App) verifyResults(g *globals, path string, o *verifyResultsOptions) 
 		return stop(fmt.Errorf("--pr %d is not a pull request number", o.pr))
 	case o.prHeadSet && strings.TrimSpace(o.prHead) == "":
 		return stop(errors.New("--pr-head was given an empty commit"))
+	case o.defaultBranch && (o.prSet || o.prHeadSet):
+		return stop(errors.New("--default-branch asks for a read for the default branch, and --pr and --pr-head for one for a pull request, so give only one"))
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -318,6 +332,27 @@ func (app *App) verifyResults(g *globals, path string, o *verifyResultsOptions) 
 		default:
 			fmt.Fprintf(app.Stdout, "pass     permit     PERMIT %s\n", p.ID)
 		}
+	}
+	if st.DefaultBranch != nil {
+		if o.prSet || o.prHeadSet {
+			problems = append(problems, fmt.Sprintf("pull_request: the statement is for the default branch %s, not for a pull request", st.DefaultBranch.Name))
+			return app.verifyResultsEnd(problems)
+		}
+		problem, err := app.checkBranchStatement(g, st, o.defaultBranch)
+		if err != nil {
+			return stop(err)
+		}
+		if problem != "" {
+			problems = append(problems, problem)
+		}
+		return app.verifyResultsEnd(problems)
+	}
+	if o.defaultBranch {
+		problems = append(problems, fmt.Sprintf("default_branch: the statement is for pull request %d, not for the default branch", st.PullRequest.Number))
+		return app.verifyResultsEnd(problems)
+	}
+	if !o.prSet && !o.prHeadSet {
+		fmt.Fprintf(app.Stdout, "info     pull_request %d at %s, not checked without --pr and --pr-head\n", st.PullRequest.Number, short(st.PullRequest.HeadSHA))
 	}
 	prOK := true
 	if o.prSet && st.PullRequest.Number != o.pr {

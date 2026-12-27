@@ -108,7 +108,7 @@ func statement() Statement {
 			"site":  {Value: "home"},
 		}},
 		Target:      Target{Name: "prod", ID: "00D000000000001AAA", Login: "site-build"},
-		PullRequest: PullRequest{Number: 7, HeadSHA: "abcdef", RunID: "4242", RunAttempt: "2"},
+		PullRequest: &PullRequest{Number: 7, HeadSHA: "abcdef", RunID: "4242", RunAttempt: "2"},
 		Run:         &Run{CI: "github", Repository: "acme/app", ID: "99", Attempt: "1"},
 		StartedAt:   time.Date(2026, 12, 16, 10, 0, 0, 0, time.FixedZone("x", 3600)),
 		FinishedAt:  time.Date(2026, 12, 16, 9, 0, 42, 0, time.UTC),

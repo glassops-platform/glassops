@@ -2,12 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/glassops-platform/glassops/schemas/op-results.json",
   "title": "glassops read operation results statement",
-  "description": "The op.<name>.results.json glassops op writes and signs after a read operation exits 0: every file in its output folder, tied to the read PERMIT it ran under. The file holds exactly the signed bytes, in canonical form.",
+  "description": "The op.<name>.results.json glassops op writes and signs after a read operation exits 0: every file in its output folder, tied to the read PERMIT it ran under. The file holds exactly the signed bytes, in canonical form. A read for a pull request is v1 and names the pull request. A read for the default branch is v2 and names the branch and its run.",
   "type": "object",
-  "required": ["schema", "operation", "glassops_version", "permit", "request", "target", "pull_request", "started_at", "finished_at", "exit_code", "files"],
+  "required": ["schema", "operation", "glassops_version", "permit", "request", "target", "started_at", "finished_at", "exit_code", "files"],
   "additionalProperties": false,
+  "oneOf": [
+    {
+      "required": ["pull_request"],
+      "properties": { "schema": { "const": "glassops.op-results/v1" }, "default_branch": false }
+    },
+    {
+      "required": ["default_branch", "run"],
+      "properties": { "schema": { "const": "glassops.op-results/v2" }, "pull_request": false }
+    }
+  ],
   "properties": {
-    "schema": { "const": "glassops.op-results/v1" },
+    "schema": { "enum": ["glassops.op-results/v1", "glassops.op-results/v2"] },
     "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
     "glassops_version": { "type": "string" },
     "permit": {
@@ -65,6 +75,16 @@
         "head_sha": { "type": "string" },
         "run_id": { "type": "string" },
         "run_attempt": { "type": "string" }
+      }
+    },
+    "default_branch": {
+      "type": "object",
+      "required": ["name", "commit", "event"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "commit": { "type": "string", "minLength": 1 },
+        "event": { "enum": ["push", "schedule", "workflow_dispatch"] }
       }
     },
     "run": {

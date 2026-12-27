@@ -174,16 +174,21 @@ Needs `GLASSOPS_PERMIT_KEY`, unless `policy.permit.signing` is `sigstore`. Then 
 
 Result facts: `gate.allow`, `gate.ephemeral`, `gate.permit_id`, `gate.expires_at`, `gate.expires_at_window_end` (true when the window end set the expiry), `gate.kind` (`policy` for a policy PERMIT, `operations` with `--ops`), `gate.expires_at_blackout_start` (true when a blackout start set the expiry), `gate.deploy_command_sha256` when `--deploy-command` was given, and `gate.exec_commands_sha256` when `--exec-command` or `--ops` was given. When signing fails in `cosign`, `gate.sign_output` holds the end of what `cosign` wrote to its error output, up to 4 KB, with certificates, tokens and email addresses masked, and `gate.sign_probe` holds what one read of the public Rekor log saw right after (see [Sigstore signing](sigstore-signing.md#when-signing-fails)). With `policy.permit.sign_wait` set there are also `gate.sign_tries`, `gate.sign_failures` (one entry per failed try) and, when a later try passed, `gate.sign_lifetime_left`. With `--ops-permit` there is also `gate.ops_permits`, the Ids of the operations PERMITs the deploy PERMIT lists. With `--ops` there are also `gate.kind` (`operations`), `gate.operations`, `gate.run` when the PERMIT records a run, `ops.login` when the operations run as a named login, and, when any operation takes params, `gate.operation_params` (the values by operation and param). The facts document carries `permit.kind` (`deploy` or `operations`) and one `permit.params.<operation>.<param>` fact per value, which a [Rego rule](rego-rules.md) can read.
 
-**`gate --read`.** A mode of `gate` that issues a [read PERMIT](permit-and-rules.md#read-permit) for read-only operations, for a trusted workflow that checks a pull request against production. `glassops gate --read site-export --pr 12 --pr-head <sha> --param reads=artifacts/reads.json` needs a Sigstore policy: with HMAC configured it exits 2 and writes no PERMIT. The operations must be declared with `read: true`, on one target and one login, and `--target` is optional. It cannot be combined with `--ops`, `--plan`, `--deploy-command` or `--exec-command`, and `--no-connect` and an `ephemeral` target are refused, because the proof needs the org.
+**`gate --read`.** A mode of `gate` that issues a [read PERMIT](permit-and-rules.md#read-permit) for read-only operations, for a trusted workflow that checks a pull request against production, or for a build of the default branch. `glassops gate --read site-export --pr 12 --pr-head <sha> --param reads=artifacts/reads.json` needs a Sigstore policy: with HMAC configured it exits 2 and writes no PERMIT. The operations must be declared with `read: true`, on one target and one login, and `--target` is optional. It cannot be combined with `--ops`, `--plan`, `--deploy-command` or `--exec-command`, and `--no-connect` and an `ephemeral` target are refused, because the proof needs the org.
 
 | Flag | Meaning |
 |---|---|
 | `--read` | The read operations to authorize, comma separated |
-| `--pr` | The pull request number. Required with `--read` |
-| `--pr-head` | The head commit of the pull request that the caller checked. Required with `--read`, and the pull request's head at gate must be this commit |
+| `--pr` | The pull request number. Required with `--read`, unless `--default-branch` is given |
+| `--pr-head` | The head commit of the pull request that the caller checked. Required with `--pr`, and the pull request's head at gate must be this commit |
+| `--default-branch` | Make the PERMIT for this run on the default branch and not for a pull request. It cannot be combined with `--pr` or `--pr-head`, not even with an empty value |
 | `--param` | A value for a param, as for `--ops`. A `data` param takes the path of the file |
 
-It runs only in a job that a `workflow_run` event started, and checks `--pr` and `--pr-head` against that event, see [`pull_request`](permit-and-rules.md#read-permit). It logs in as the login's inspector and then as the operation's login, runs the guard on both (the read login [through its inspector](#the-guard)), reads the pull request from the CI's API (a fork's pull request needs the fork label, added after its head first appeared, and the job needs `actions: read`, `issues: read` and `pull-requests: read`), reads the proof about the login as the inspector, and reads the API reserve. A login that is not proven read only, a pull request that is closed or has moved, or a reserve that is reached is exit 1, with the PERMIT written and `allow` false. A usage error, a missing Sigstore policy or a read that fails is exit 2.
+With `--default-branch`, each operation needs `schedule_ok: true`, and a `push`, a `schedule` or a `workflow_dispatch` must have started the run. Any other event is exit 1, with the PERMIT written and `allow` false. See [A read for the default branch](permit-and-rules.md#a-read-for-the-default-branch).
+
+With `--pr` it runs only in a job that a `workflow_run` event started, and checks `--pr` and `--pr-head` against that event, see [`pull_request`](permit-and-rules.md#read-permit).
+
+Both kinds log in as the login's inspector and then as the operation's login, and run the guard on both (the read login [through its inspector](#the-guard)). With `--pr`, `gate` then reads the pull request from the CI's API (a fork's pull request needs the fork label, added after its head first appeared, and the job needs `actions: read`, `issues: read` and `pull-requests: read`). Both kinds then read the proof about the login as the inspector, and the API reserve. A login that is not proven read only, a pull request that is closed or has moved, or a reserve that is reached is exit 1, with the PERMIT written and `allow` false. A usage error, a missing Sigstore policy or a read that fails is exit 2.
 
 ### `glassops permit verify`
 
@@ -196,6 +201,7 @@ Checks a PERMIT without logging in to the target, so any deploy tool can honour 
 | `--plan` | `<dir>/.glassops/plan.json` | Change set file |
 | `--deploy-command` | | Provider `exec` only. The command `deploy --` is about to run, as the same JSON array of strings `gate --deploy-command` takes. The PERMIT must bind exactly this command. With any other provider it is an error |
 | `--pr` | | For a read PERMIT only. The pull request number the PERMIT must be for. It is an error for any other PERMIT |
+| `--default-branch` | `false` | For a read PERMIT only. The PERMIT must be [for the default branch](permit-and-rules.md#a-read-for-the-default-branch), and made in this GitHub Actions run. Where the run is not known it exits 2. It cannot be combined with `--pr` |
 
 Without `--deploy-command` the command is not checked, as `deploy` without `--` does not check it. With it, a PERMIT that binds no command, or another one, fails (exit 1).
 
@@ -368,10 +374,13 @@ glassops evidence verify-results downloaded/op.site-read.results.json \
 It checks, and prints a line for each:
 
 1. **signature**: the bundle is a Sigstore signature over the statement's exact bytes, by the identity that signs read PERMITs (`policy.reads.identity`, or `policy.permit.identity`), from the configured issuer, in the pinned repository. This is the same check [`permit verify`](#glassops-permit-verify) makes of a read PERMIT
-2. **statement**: the file is a `glassops.op-results/v1` statement in the canonical form `op` writes, for an operation name, a read PERMIT and exit code 0
+2. **statement**: the file is a `glassops.op-results/v1` or `v2` statement in the canonical form `op` writes, for an operation name, a read PERMIT and exit code 0
 3. **files**: every file in the output folder is in the statement with the same SHA-256 and size, every file in the statement is in the folder, and the folder holds nothing else. A link or a special file in the folder is an error
 4. **permit**, with `--permit`: the statement names that PERMIT, by id and by the SHA-256 of the bytes its signature covers. It does not check the PERMIT's own signature. Use `permit verify` for that
 5. **pull_request**, with `--pr` or `--pr-head`: the statement is for that pull request number and head commit
+6. **default_branch**, with `--default-branch`: the statement is of a read [for the default branch](permit-and-rules.md#a-read-for-the-default-branch), and it came from the GitHub Actions run the check happens in. Where that run is not known, such as on a laptop or in a container that was not given `GITHUB_ACTIONS`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID`, it exits 2 and does not pass
+
+With none of `--pr`, `--pr-head` and `--default-branch` it prints an `info` line that says what the read was for, and does not check it. Give the one you expect, so a preview's results are never taken for the default branch's.
 
 A flag given an empty value, such as `--pr-head "$HEAD_SHA"` with the variable unset, is refused with exit 2 and never read as a check left off. After it passes, read anything else you need, such as the requesting run's `run_id` and `run_attempt`, from the statement itself. It needs `policy.permit.signing: sigstore` and `cosign` on the PATH. It never logs in and writes no result file.
 
@@ -382,6 +391,7 @@ A flag given an empty value, such as `--pr-head "$HEAD_SHA"` with the variable u
 | `--permit` | | A PERMIT file the statement must name |
 | `--pr` | | The pull request number the statement must be for |
 | `--pr-head` | | The pull request head commit the statement must be for |
+| `--default-branch` | `false` | The statement must be of a read for the default branch, and from this GitHub Actions run |
 
 | Exit | When |
 |---|---|
@@ -553,7 +563,7 @@ A read operation needs a [read PERMIT](permit-and-rules.md#read-permit) made by 
 
 A read operation also gets an output folder and a signed [results statement](permit-and-rules.md#results-statement). Before the command runs, `op` makes the empty folder `op.<name>.out` in the results directory, and stops with exit 2 when that folder, `op.<name>.results.json` or `op.<name>.results.sigstore.json` already exists, so nothing an earlier run left can pass for this run's. The command finds the folder in the variable `GLASSOPS_OP_OUTPUT`, or as `{output}` in a list `run`, such as `"{output}/results.json"`. When the command exits 0, `op` lists every file in the folder with its SHA-256 and size and signs the list with the read PERMIT's Sigstore identity. It writes `op.<name>.results.json` and its bundle `op.<name>.results.sigstore.json` in the results directory and adds the check `results` and the facts `op.results_sha256`, `op.results_files` and `op.results_bytes`. A command that exits with any other code gets no statement, and the check is `skipped`. When the folder cannot be listed or signing fails, the check is an error and `op` exits 2 although the command passed, and nothing vouches for the files. Whenever no statement is signed, no statement or bundle is left in the results directory. [`policy.permit.sign_wait`](sigstore-signing.md#waiting-for-the-log-to-come-back) applies to this signing too. The `op` step needs the OIDC request variables, as `gate --read` does, see [Read PERMITs](sigstore-signing.md#read-permits).
 
-Before the command runs, a read operation also reads the `workflow_run` event that started the job, from the file `GITHUB_EVENT_PATH` names, because the statement records the attempt of the pull request's run. It stops with exit 2 and the check `results` when it cannot read the event, or when the event's run is not the one the PERMIT names. The action, the reusable workflows and the workflow [`glassops init`](#glassops-init) writes mount the event file read only into the container. A step that runs the image with its own `docker run` must do the same, with `-e GITHUB_EVENT_NAME -e GITHUB_EVENT_PATH -v "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro"`, as for `gate --read`.
+Before the command runs, a read operation under a PERMIT for the default branch checks that this job is in the run the PERMIT records and that the same event started it. One for a pull request also reads the `workflow_run` event that started the job, from the file `GITHUB_EVENT_PATH` names, because the statement records the attempt of the pull request's run. It stops with exit 2 and the check `results` when it cannot read the event, or when the event's run is not the one the PERMIT names. The action, the reusable workflows and the workflow [`glassops init`](#glassops-init) writes mount the event file read only into the container. A step that runs the image with its own `docker run` must do the same, with `-e GITHUB_EVENT_NAME -e GITHUB_EVENT_PATH -v "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro"`, as for `gate --read`.
 
 ### `glassops setup`
 

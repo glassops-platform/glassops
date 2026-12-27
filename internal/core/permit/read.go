@@ -24,6 +24,22 @@ type PullRequest struct {
 	RunID string `json:"run_id,omitempty"`
 }
 
+// DefaultBranch is the build of the default branch a read PERMIT was made for, in place of a
+// pull request. The PERMIT's Run is the run that asked, and no other run can use it.
+type DefaultBranch struct {
+	// Name is the default branch the run was on.
+	Name string `json:"name"`
+	// Event is the event that started the run, one of DefaultBranchReadEvents.
+	Event string `json:"event"`
+}
+
+// DefaultBranchReadEvents are the events whose runs may ask for a read for the default branch.
+// GitHub also runs a job on the default branch for events someone outside the repository can
+// cause, such as workflow_run after a fork's pull request, pull_request_target and
+// issue_comment. So being on the default branch is not enough, and any event not listed here is
+// refused.
+var DefaultBranchReadEvents = []string{"push", "schedule", "workflow_dispatch"}
+
 // CodeItem is one piece of executable code the read login can run, with the SHA-256 of its body
 // as the target holds it.
 type CodeItem struct {
@@ -73,7 +89,16 @@ type ExpectRead struct {
 	OperationConfig *config.Operation
 	// PRNumber, when not zero, is the pull request number the PERMIT must be for.
 	PRNumber int
-	Now      time.Time
+	// DefaultBranch, when true, requires a PERMIT made for the default branch.
+	DefaultBranch bool
+	// Run is the run the check happens in, or nil outside a GitHub Actions run. A PERMIT made for
+	// the default branch must have been made in it, unless AnyRun is set. A PERMIT for a pull
+	// request records the pull request's run instead, and this is not used for it.
+	Run *Run
+	// AnyRun skips the run check, for a check made after the fact outside the run, such as
+	// permit verify on a laptop. An op step never sets it.
+	AnyRun bool
+	Now    time.Time
 	// MaxTTL is the longest lifetime the PERMIT may have, which is policy.reads.ttl. Zero means
 	// config.MaxReadsTTL.
 	MaxTTL time.Duration
@@ -83,7 +108,7 @@ type ExpectRead struct {
 // in want. It refuses a PERMIT of another kind first, then runs the checks every PERMIT shares
 // (signature, allow, expiry, lifetime, target), then requires that the PERMIT binds no plan,
 // and that its commit, config hash, operation, command (with the digest of each data file),
-// login and pull request match. The error wraps the matching sentinel, never any key material.
+// login and pull request, or default branch run, match. The error wraps the matching sentinel, never any key material.
 func VerifyRead(p Permit, s Signer, want ExpectRead) error {
 	if err := refuseKind(p, KindRead); err != nil {
 		return err
@@ -118,12 +143,8 @@ func VerifyRead(p Permit, s Signer, want ExpectRead) error {
 	if want.OperationConfig == nil || !want.OperationConfig.Read {
 		return fmt.Errorf("%w: operation %q is not a read operation, which is all a read PERMIT can authorize", ErrKind, want.Operation)
 	}
-	pr := p.PullRequest
-	if pr == nil || pr.Number <= 0 || pr.HeadSHA == "" {
-		return fmt.Errorf("%w: a read permit names the pull request it serves, and this one does not", ErrMismatch)
-	}
-	if want.PRNumber != 0 && pr.Number != want.PRNumber {
-		return fmt.Errorf("%w: the permit is for pull request %d, not %d", ErrMismatch, pr.Number, want.PRNumber)
+	if err := checkReadSubject(p, want); err != nil {
+		return err
 	}
 	if p.Login != "" {
 		return fmt.Errorf("%w: a read permit records its login under read_only, and this one has a login of its own", ErrMismatch)
@@ -146,4 +167,45 @@ func VerifyRead(p Permit, s Signer, want ExpectRead) error {
 		return fmt.Errorf("%w: the permit does not bind this operation's command. Run gate --read again", ErrMismatch)
 	}
 	return nil
+}
+
+// checkReadSubject checks what a read PERMIT was made for: exactly one of a pull request and the
+// default branch, the one want asks for, and for the default branch an operation that may run
+// with nobody approving, an event on the list and the run the check happens in.
+func checkReadSubject(p Permit, want ExpectRead) error {
+	pr, db := p.PullRequest, p.DefaultBranch
+	switch {
+	case pr != nil && db != nil:
+		return fmt.Errorf("%w: a read permit serves a pull request or the default branch, and this one names both", ErrMismatch)
+	case pr == nil && db == nil:
+		return fmt.Errorf("%w: a read permit names the pull request it serves, or the default branch, and this one names neither", ErrMismatch)
+	case pr != nil:
+		switch {
+		case pr.Number <= 0 || pr.HeadSHA == "":
+			return fmt.Errorf("%w: a read permit names the pull request it serves, and this one does not", ErrMismatch)
+		case p.Run != nil:
+			return fmt.Errorf("%w: a read permit for a pull request records that pull request's run, and this one has a run of its own", ErrMismatch)
+		case want.DefaultBranch:
+			return fmt.Errorf("%w: the permit is for pull request %d, not for the default branch", ErrMismatch, pr.Number)
+		case want.PRNumber != 0 && pr.Number != want.PRNumber:
+			return fmt.Errorf("%w: the permit is for pull request %d, not %d", ErrMismatch, pr.Number, want.PRNumber)
+		}
+		return nil
+	}
+	switch {
+	case want.PRNumber != 0:
+		return fmt.Errorf("%w: the permit is for the default branch %s, not for pull request %d", ErrMismatch, db.Name, want.PRNumber)
+	case db.Name == "":
+		return fmt.Errorf("%w: a read permit for the default branch names the branch, and this one does not", ErrMismatch)
+	case !slices.Contains(DefaultBranchReadEvents, db.Event):
+		return fmt.Errorf("%w: a run started by %q cannot ask for a read for the default branch", ErrMismatch, db.Event)
+	case p.Run == nil:
+		return fmt.Errorf("%w: a read permit for the default branch records the run it was made in, and this one does not", ErrMismatch)
+	case !want.OperationConfig.ScheduleOK:
+		return fmt.Errorf("%w: operation %q has no schedule_ok: true, so it can be read only for a pull request", ErrMismatch, want.Operation)
+	}
+	if want.AnyRun {
+		return nil
+	}
+	return checkRun(p.Run, want.Run, "gate --read")
 }

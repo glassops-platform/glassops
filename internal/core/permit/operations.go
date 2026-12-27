@@ -104,16 +104,19 @@ type ExpectOps struct {
 
 // CheckRun returns an ErrMismatch error unless got, the run a PERMIT records, is want, the run
 // the check happens in.
-func CheckRun(got, want *Run) error {
+func CheckRun(got, want *Run) error { return checkRun(got, want, "gate --ops") }
+
+// checkRun is CheckRun with the gate command its message names.
+func checkRun(got, want *Run, gate string) error {
 	switch {
 	case got == nil && want == nil:
 		return nil
 	case got == nil:
-		return fmt.Errorf("%w: the permit is bound to no run, and this step runs in %s. Run gate --ops in this run", ErrMismatch, want)
+		return fmt.Errorf("%w: the permit is bound to no run, and this step runs in %s. Run %s in this run", ErrMismatch, want, gate)
 	case want == nil:
 		return fmt.Errorf("%w: the permit was made in %s, and this step runs outside a GitHub Actions run", ErrMismatch, got)
 	case *got != *want:
-		return fmt.Errorf("%w: the permit was made in %s, and this step runs in %s. Run gate --ops in this run", ErrMismatch, got, want)
+		return fmt.Errorf("%w: the permit was made in %s, and this step runs in %s. Run %s in this run", ErrMismatch, got, want, gate)
 	}
 	return nil
 }

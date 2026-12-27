@@ -24,6 +24,8 @@ The PERMIT is JSON in `.glassops/permit.json`, with the schema name `glassops.pe
 | `operations` | Only for an operations PERMIT. The sorted names of the operations it was issued for. It is evidence, and the signature covers it. The command hashes above are what bind |
 | `operation_params` | Only for an operations PERMIT whose operations take [params](config.md#operation-params). For each operation, the value `gate` bound for each param: `{"publish-site": {"site": "Portfolio"}}`. A `file` param records `{"value": "scripts/apex/x.apex", "blob": "<sha>"}`, the file's git blob at the commit. The run takes its values from here and nowhere else. A `data` param records `{"value": "artifacts/reads.json", "sha256": "<hash of the file's bytes>"}`, and a command that has one is hashed as `argv:v2`, which adds the hash of each data file. A reader older than v1.4 refuses a PERMIT that carries it |
 | `login` | Only for an operations PERMIT whose operations run as a [named login](config.md#targets). The login's name, which `gate --ops` logged in as. An operation runs under the PERMIT only when it runs as this login. Absent for the target's default login. A reader older than v1.6.0-rc.3 refuses a PERMIT that carries it |
+| `default_branch` | Only for a read PERMIT made [for the default branch](#a-read-for-the-default-branch), in place of `pull_request`. The branch `name` and the `event` that started the run. `run` is then always set. A reader older than v1.11 refuses a PERMIT that carries it |
+| `run` | Only for an operations PERMIT, or a read PERMIT for the default branch, made on GitHub Actions. The `ci`, `repository` and `id` of the run it was made in. `op` refuses the PERMIT in any other run. Re-running a failed job of the same run still works |
 | `pull_request` | Only for a read PERMIT. The pull request `number`, its `head_sha`, whether it is from a `fork`, the fork `label` found, and the `run_id` of the workflow run that started the trusted job. See [Read PERMIT](#read-permit) |
 | `read_only` | Only for a read PERMIT. The proof for the one login: `login`, `writable_objects`, `system_permissions` and `code`, the Apex classes and pages it can run with the SHA-256 of each body |
 | `reserve` | Only for a read PERMIT on a target or login with a reserve. The daily API requests `remaining`, the `max`, and the `floor` that had to stay left |
@@ -296,6 +298,8 @@ A policy PERMIT does not review the policy change. The same two policies judge i
 
 A read PERMIT lets a trusted workflow run a read-only command against production for one pull request. The usual case is a pull request check that exports live data from production to compare it with a branch. The check must be able to read production, and the pull request's code must not be able to write to it. `glassops gate --read <name>[,<name>] --pr <n> --pr-head <sha>` issues a PERMIT of kind `read`. The operations are declared with `read: true`, see [Read operations](config.md#read-operations-and-read-only-logins).
 
+A build of the default branch can have one too, with no pull request. See [A read for the default branch](#a-read-for-the-default-branch). The rest of this section is about a pull request, and says where the two differ.
+
 The pattern is a trusted reader. The workflow that holds the credentials runs on `workflow_run`, so it runs the default branch's code and not the pull request's. It checks out the pull request's files as data and never runs them. A fork's pull request is read only after a maintainer puts the label `glassops:read` (or `policy.reads.fork_label`) on it, and the label is read again at gate. The job needs `actions: read`, `issues: read` and `pull-requests: read`. After a maintainer labels a fork's pull request, the maintainer runs the trusted job again.
 
 A read PERMIT differs from an operations PERMIT in these ways:
@@ -305,22 +309,48 @@ A read PERMIT differs from an operations PERMIT in these ways:
 | `kind` | `operations` | `read` |
 | Signing | `policy.operations.signing` | Sigstore only. With HMAC configured, `gate --read` exits 2 and writes no PERMIT |
 | Lifetime | `policy.operations.ttl`, default 15 minutes | `policy.reads.ttl`, default 10 minutes, from 1 minute to 24 hours |
-| `pull_request` | absent | `number`, `head_sha`, `fork` and `label` |
+| `pull_request` | absent | `number`, `head_sha`, `fork` and `label`. A read for the default branch has `default_branch` and `run` instead |
 | `read_only` | absent | The proof for one login: `login`, `writable_objects`, `system_permissions` and `code` with the SHA-256 of each class and page body |
 | `reserve` | absent | `remaining`, `max` and `floor` of the daily API requests, when a reserve is configured |
 | `operation_params` | the value, and the blob of a `file` param | also `{value, sha256}` for a `data` param, the hash of the file's bytes |
 | Approval | reviewed config, or the approval a deploy needs | always the reviewed config |
-| One PERMIT is for | any operations on one target and one login | one target and one login, and one pull request |
+| One PERMIT is for | any operations on one target and one login | one target and one login, and one pull request or one run on the default branch |
 
 What `gate --read` checks, in the PERMIT's `checks`:
 
 - `guard` and `guard.inspector`: the org Id and tier guard, for the read login and for its inspector. Both log in as named logins, never the default login. The inspector passes the full guard first. The read login's org Id comes from its own login and its kind from the inspector, because a least-privilege read login often cannot read the org's own record (see [the guard](cli.md#the-guard)).
 - `default_branch`, `tree` and `config_commit`, as for an operations PERMIT. The default branch is the branch whose code runs, so a pull request cannot change the commands.
-- `pull_request`: `gate --read` runs only in a job that a `workflow_run` event started, and it reads that event's payload, which GitHub wrote. `--pr` and `--pr-head` usually come from an artifact the pull request's own workflow made, so they are checked against the event, and a mismatch is a deny. The event's `event` must be `pull_request`. Its `head_sha` must be `--pr-head`. Its `head_repository` must be the head repository the API gives for pull request `--pr`. When the event lists pull requests, as it does for a pull request from the same repository, `--pr` must be one of them. A fork's event lists none, so the head repository and head commit carry the binding there. The run id goes into the PERMIT's `pull_request` block as `run_id`. Then the pull request, read from the API, must be open with head `--pr-head`. For a fork, the newest `labeled` event for the label must come after the time GitHub first created a `pull_request` workflow run for this head. That time is set by GitHub, not by the commit's author. A label added for an earlier head is therefore not enough, because a push after it makes a later head. A head with no such run, or an answer that cannot be read, is a deny. `op` makes the same check of the pull request again just before it runs the command, and stops with exit 2 and the `pull_request` check when the pull request is closed, has moved, or for a fork has lost its label.
+- `pull_request`, for a read for a pull request: the job must be one that a `workflow_run` event started, and `gate --read` reads that event's payload, which GitHub wrote. `--pr` and `--pr-head` usually come from an artifact the pull request's own workflow made, so they are checked against the event, and a mismatch is a deny. The event's `event` must be `pull_request`. Its `head_sha` must be `--pr-head`. Its `head_repository` must be the head repository the API gives for pull request `--pr`. When the event lists pull requests, as it does for a pull request from the same repository, `--pr` must be one of them. A fork's event lists none, so the head repository and head commit carry the binding there. The run id goes into the PERMIT's `pull_request` block as `run_id`. Then the pull request, read from the API, must be open with head `--pr-head`. For a fork, the newest `labeled` event for the label must come after the time GitHub first created a `pull_request` workflow run for this head. That time is set by GitHub, not by the commit's author. A label added for an earlier head is therefore not enough, because a push after it makes a later head. A head with no such run, or an answer that cannot be read, is a deny. `op` makes the same check of the pull request again just before it runs the command, and stops with exit 2 and the `pull_request` check when the pull request is closed, has moved, or for a fork has lost its label.
+- `read_event`, for a read for the default branch, in place of `pull_request`. See [A read for the default branch](#a-read-for-the-default-branch).
 - `read_only.objects`, `read_only.system` and `read_only.code`: the proof described below.
 - `reserve`: the daily API requests left are at least the configured floor. See [`reserve`](config.md#read-operations-and-read-only-logins).
 - `blackout`, and `separation_of_duties` with the mode `reviewed_config`.
 - The plan rules (`plan_not_empty`, `coverage_min`, `destructive_needs_label`, `analyzer_max_severity` and `validate_passed`) are skipped with the detail `read PERMIT, no plan`.
+
+### A read for the default branch
+
+A site or report built from the default branch often reads production too, and no pull request is involved. `glassops gate --read <name> --default-branch` issues a read PERMIT for that run. The login gets the same proof, the reserve is read the same way, and `op` signs the same kind of results statement.
+
+What differs:
+
+- **It is asked for by name.** Leaving out `--pr` never means the default branch. With neither, `gate` exits 2.
+- **Each operation needs [`schedule_ok: true`](config.md#operations)**, because nobody approves the read when it runs. An operation without it can still be read for a pull request.
+- **A `push`, a `schedule` or a `workflow_dispatch` must have started the run.** The `read_event` check denies any other event. The ref alone does not settle this, because GitHub also runs jobs on the default branch for `workflow_run`, `pull_request_target`, `repository_dispatch`, issues and comments, and someone outside the repository can cause some of those. A workflow called with `workflow_call` has the event of the run that called it.
+- **It works on GitHub Actions only.** On any other CI `read_event` denies.
+- **The PERMIT is good for one run.** It records the run, and `op` refuses it in another.
+- **It needs fewer permissions**: `contents: read` and `id-token: write`. It reads nothing from the GitHub API.
+
+Anyone who can put a commit on the default branch can change what is read, as with an operations PERMIT, so protect that branch. Re-running an old run uses the config and the code of that run's commit, which the PERMIT records.
+
+#### Building an older commit
+
+A build sometimes needs an older commit of the default branch, for example while a newer Salesforce change waits for its deploy. Split the work, so no build code runs with the login:
+
+1. **Plan**, with no login. Check out the commit to build, and write the list of reads to a file.
+2. **Read**. Check out the run's own commit, then run `gate --read --default-branch` with the list as a [data param](#data-params), and `op`. The `tree` check needs the run's own commit here.
+3. **Build**, with no login. Check out the commit to build, run [`glassops evidence verify-results --default-branch`](cli.md#glassops-evidence-verify-results), and build from the files.
+
+To record which commit was built, give the operation a second param with the pattern `[0-9a-f]{40}`. The PERMIT and the results statement then both hold it.
 
 ### The read-only proof
 
@@ -344,9 +374,9 @@ A param with `data: true` takes a file of at most `max_bytes` that holds JSON. T
 
 ### Using and verifying a read PERMIT
 
-A read PERMIT can authorize a read operation and nothing else. `deploy`, an exec step that carries its own `run`, `gate --ops` and an operation that is not a read operation each refuse it by name, and an operations or deploy PERMIT cannot run a read operation. `permit verify` checks a read PERMIT without a plan, and `permit verify --pr <n>` also requires the pull request number. Sigstore verification pins the workflow identity, so a PERMIT made by another workflow fails.
+A read PERMIT can authorize a read operation and nothing else. `deploy`, an exec step that carries its own `run`, `gate --ops` and an operation that is not a read operation each refuse it by name, and an operations or deploy PERMIT cannot run a read operation. `permit verify` checks a read PERMIT without a plan, and `permit verify --pr <n>` also requires the pull request number. `permit verify --default-branch` requires a PERMIT for the default branch made in this GitHub Actions run, and exits 2 where the run is not known. Without the flag, such a PERMIT must still be this run's own on GitHub Actions, and anywhere else a `permit.run` check with status `skipped` says the run was not checked. Sigstore verification pins the workflow identity, so a PERMIT made by another workflow fails.
 
-Rego rules see `permit.kind` as `read`, and the facts `ops.names`, `read.login`, `read.pr.number`, `read.pr.fork`, `read.objects_writable`, `read.code` (a list such as `apex:SiteExportResource`) and `read.reserve_left`.
+Rego rules see `permit.kind` as `read`, and the facts `ops.names`, `read.login`, `read.for` (`pull_request` or `default_branch`), `read.pr.number`, `read.pr.fork`, `read.objects_writable`, `read.code` (a list such as `apex:SiteExportResource`) and `read.reserve_left`. A read for the default branch has no `read.pr.number` and no `read.pr.fork`, so a rule that needs one should check `read.for` first. Its event is in `ci.event`.
 
 An operation stopped because the API reserve was reached exits with code 3, a refusal to start, and still writes its result file.
 
@@ -362,10 +392,13 @@ The command writes into a fresh folder, `op.<name>.out` in the results directory
 | `permit` | The read PERMIT's `id`, `kind`, and `sha256`, the SHA-256 of the bytes its signature covers. Through it the statement binds everything the PERMIT binds |
 | `request` | `argv_sha256`, the command digest the PERMIT binds, and `params`, each param's value with its `blob` or `sha256` as the PERMIT records it, so a reader can match a request file directly |
 | `target` | The target `name`, its org `id` from the PERMIT, which the guard checked the login against, and the `login` name from `glassops.yaml`. Never the login's username |
-| `pull_request` | The `number` and `head_sha` the PERMIT is for, the `run_id` of the pull request's workflow run that requested the read, which the PERMIT binds, and its `run_attempt`, from the `workflow_run` event GitHub wrote for the job. The PERMIT does not bind the attempt |
+| `pull_request` | The `number` and `head_sha` the PERMIT is for, the `run_id` of the pull request's workflow run that requested the read, which the PERMIT binds, and its `run_attempt`, from the `workflow_run` event GitHub wrote for the job. The PERMIT does not bind the attempt. Absent for a read for the default branch |
+| `default_branch` | For a read for the default branch, in place of `pull_request`. The branch `name`, the `commit` the PERMIT binds and the `event` that started the run. `run` is then always set |
 | `run` | The run the read itself ran in: `ci`, `repository`, `id` and `attempt` |
 | `started_at`, `finished_at`, `exit_code` | When the command ran, and its exit code, always 0 |
 | `files` | Every file in the output folder: `path` (with `/`), `sha256` and `size`, sorted by path |
+
+Its `schema` is `glassops.op-results/v1` for a pull request and `glassops.op-results/v2` for the default branch, so a GlassOps older than v1.11 refuses the second by name.
 
 The file holds exactly the signed bytes, as JSON with sorted keys and no spaces, and is described by [`schemas/op-results.json`](https://github.com/glassops-platform/glassops/blob/main/schemas/op-results.json). The bundle is `op.<name>.results.sigstore.json`, and `cosign verify-blob` checks it like a PERMIT's. Only the statement's hash and the signing certificate go to the public log.
 

@@ -82,7 +82,7 @@ type Permit struct {
 	// Kind says what the PERMIT may authorize. Empty means a deploy, as every PERMIT before v1.3
 	// was. KindOperations is made by gate --ops and authorizes only the exec steps that run the
 	// operations it lists. KindRead is made by gate --read and authorizes only read operations,
-	// for one pull request. A reader older than v1.3 refuses a PERMIT that carries a kind.
+	// for one pull request or one run on the default branch. A reader older than v1.3 refuses a PERMIT that carries a kind.
 	Kind      string    `json:"kind,omitempty"`
 	Allow     bool      `json:"allow"`
 	IssuedAt  time.Time `json:"issued_at"`
@@ -118,14 +118,18 @@ type Permit struct {
 	// PullRequest is the pull request a read PERMIT was made for. It is set only on a read
 	// PERMIT. A reader older than the release that added the read kind refuses it.
 	PullRequest *PullRequest `json:"pull_request,omitempty"`
+	// DefaultBranch is set in place of PullRequest on a read PERMIT made for a build of the
+	// default branch, with Run, the run it was made in. A read PERMIT has exactly one of the
+	// two. A reader older than v1.11 refuses a PERMIT that carries it.
+	DefaultBranch *DefaultBranch `json:"default_branch,omitempty"`
 	// ReadOnly is the proof gate read that the login a read PERMIT runs as is read only. It is
 	// set only on a read PERMIT.
 	ReadOnly *ReadOnly `json:"read_only,omitempty"`
 	// Reserve is the API requests left on the target when a read PERMIT was made. It is set
 	// only on a read PERMIT whose target or login has a reserve.
 	Reserve *ReserveReading `json:"reserve,omitempty"`
-	// Run is the CI run an operations PERMIT was made in. gate --ops records it on GitHub
-	// Actions, and an op step refuses the PERMIT in any other run. The run attempt is not
+	// Run is the CI run an operations PERMIT was made in, or a read PERMIT for the default
+	// branch. gate records it on GitHub Actions, and an op step refuses the PERMIT in any other run. The run attempt is not
 	// recorded, so re-running a failed job of the same run still uses it. A reader older than
 	// v1.6.0-rc.5 refuses a PERMIT that carries it.
 	Run *Run `json:"run,omitempty"`

@@ -286,7 +286,7 @@ Named commands for a long lived target that are not part of a deploy, such as a 
 | `params` | no | The values a list `run` takes. See [Operation params](#operation-params) |
 | `login` | no | One of the target's [named logins](#targets). It must be defined under `targets.<target>.logins`. `gate --ops` and `op` both log in as it. Operations gated together must share one login |
 | `writes` | no | `true` when the command may change records. It is evidence only, because GlassOps cannot see what a command does to the org |
-| `schedule_ok` | no | `true` when the operation may run with no person approving at run time, such as from a cron job. The reviewed config on the default branch is its approval |
+| `schedule_ok` | no | `true` when the operation may run with no person approving at run time, such as from a cron job. The reviewed config on the default branch is its approval. A [read operation](#read-operations-and-read-only-logins) needs it for a read [for the default branch](permit-and-rules.md#a-read-for-the-default-branch), and not for a read for a pull request |
 
 ```yaml
 operations:
