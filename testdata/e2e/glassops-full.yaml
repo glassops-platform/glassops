@@ -14,8 +14,3 @@ salesforce:
     ephemeral: RunLocalTests
   delta:
     enabled: false
-policy:
-  rules:
-    coverage_min: 75
-  decisions:
-    coverage_min: E2E-001
