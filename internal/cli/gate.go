@@ -80,10 +80,13 @@ type gateOptions struct {
 	// <op>.<param>=<value>, or <param>=<value> when one operation is named.
 	params []string
 	// read names the read operations of a read PERMIT, from --read. With prNumber and prHead
-	// it makes a read PERMIT for one pull request.
-	read     []string
-	prNumber int
-	prHead   string
+	// it makes a read PERMIT for one pull request, and with defaultBranch for this run on the
+	// default branch. prGiven is true when --pr or --pr-head was given at all, even empty.
+	read          []string
+	prNumber      int
+	prHead        string
+	prGiven       bool
+	defaultBranch bool
 }
 
 func newGateCommand(app *App, g *globals) *cobra.Command {
@@ -113,6 +116,9 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"request. It needs Sigstore signing. It logs in with the read operation's read-only\n" +
 			"login and its inspector, proves the login is read only, checks the pull request and\n" +
 			"the API reserve, and binds the data params the pull request's job produced.\n" +
+			"With --read and --default-branch the read PERMIT is for this run on the default branch\n" +
+			"instead. Each operation needs schedule_ok: true, and a push, a schedule or\n" +
+			"workflow_dispatch must have started the run. Only this run can use the PERMIT.\n" +
 			"The deploy PERMIT records the test level for the target's tier, the tier's first\n" +
 			"salesforce.test_level or the level --test-level picks from its list, and deploy and\n" +
 			"verify use that level. A validation binds only at the same level.\n" +
@@ -124,6 +130,7 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 			"for coding agents and records what it finds. That never changes the verdict.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			o.prGiven = cmd.Flags().Changed("pr") || cmd.Flags().Changed("pr-head")
 			return app.gate(cmd.Context(), g, o)
 		},
 	}
@@ -135,7 +142,8 @@ func newGateCommand(app *App, g *globals) *cobra.Command {
 	f.StringVar(&o.deployCommand, "deploy-command", "", `provider exec only: the command deploy -- will run, as a JSON array of strings such as '["./deploy.sh","--prod"]'. The PERMIT binds its sha256, never the text`)
 	f.StringArrayVar(&o.execCommands, "exec-command", nil, "the run text of a pipeline exec step that may run with a session on the target, exactly as written. Repeat for each step. The PERMIT binds its sha256, never the text")
 	f.StringSliceVar(&o.ops, "ops", nil, "operation names from glassops.yaml, comma separated, to make an operations PERMIT with no plan")
-	f.StringSliceVar(&o.read, "read", nil, "read operation names from glassops.yaml, comma separated, to make a read PERMIT for one pull request. Needs --pr and --pr-head")
+	f.StringSliceVar(&o.read, "read", nil, "read operation names from glassops.yaml, comma separated, to make a read PERMIT. Needs --pr and --pr-head for a pull request, or --default-branch")
+	f.BoolVar(&o.defaultBranch, "default-branch", false, "with --read, make the PERMIT for this run on the default branch and not for a pull request. Each operation needs schedule_ok: true, and a push, a schedule or workflow_dispatch must have started the run")
 	f.IntVar(&o.prNumber, "pr", 0, "with --read, the number of the pull request the reads are for")
 	f.StringVar(&o.prHead, "pr-head", "", "with --read, the head commit of that pull request. The PERMIT is made only when the pull request is still at this commit")
 	f.StringArrayVar(&o.opsPermits, "ops-permit", nil, "an operations PERMIT file that gate --ops wrote earlier in the run. Repeat for each. Each is verified and the deploy PERMIT lists its Id, and a missing or failing one denies")
@@ -200,6 +208,9 @@ func (app *App) gate(ctx context.Context, g *globals, o *gateOptions) error {
 	}
 	if o.prNumber != 0 || o.prHead != "" {
 		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--pr and --pr-head belong to --read")}
+	}
+	if o.defaultBranch {
+		return &exitcode.ExitError{Code: exitcode.Error, Err: errors.New("--default-branch belongs to --read")}
 	}
 	if len(o.ops) > 0 {
 		return app.gateOps(ctx, g, o, c, proj, loaded)

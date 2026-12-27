@@ -106,7 +106,7 @@ func TestReadOpSignsAResultsStatement(t *testing.T) {
 		t.Fatalf("request: %+v", st.Request)
 	case st.Target != opresults.Target{Name: "prod", ID: p.Target.ID, Login: "site-build"}:
 		t.Fatalf("target: %+v", st.Target)
-	case st.PullRequest != opresults.PullRequest{Number: readPR, HeadSHA: readPRHead, RunID: "4242", RunAttempt: "2"}:
+	case st.PullRequest == nil || *st.PullRequest != opresults.PullRequest{Number: readPR, HeadSHA: readPRHead, RunID: "4242", RunAttempt: "2"}:
 		t.Fatalf("pull request: %+v", st.PullRequest)
 	case st.Run == nil || st.Run.ID != gateRunID || st.Run.Attempt != "3":
 		t.Fatalf("run: %+v", st.Run)

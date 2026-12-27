@@ -395,6 +395,8 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 			OperationConfig: &op,
 			Now:             app.Now(),
 			MaxTTL:          proj.cfg.Policy.Reads.TTLDuration(),
+			// A PERMIT for the default branch runs only in the run that asked for it.
+			Run: currentRun(c),
 		})
 	} else {
 		err = permit.VerifyOperations(pm, verifier, permit.ExpectOps{
@@ -422,7 +424,7 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 	}
 	detail := fmt.Sprintf("operations PERMIT %s binds operation %s for %s at %s", pm.ID, s.Op, t.Name, short(commit))
 	if op.Read {
-		detail = fmt.Sprintf("read PERMIT %s binds operation %s for %s at %s, for pull request %d", pm.ID, s.Op, t.Name, short(commit), pm.PullRequest.Number)
+		detail = fmt.Sprintf("read PERMIT %s binds operation %s for %s at %s, for %s", pm.ID, s.Op, t.Name, short(commit), readSubject(pm))
 	}
 	if len(params) > 0 {
 		detail += ", with " + paramsText(params)
@@ -457,8 +459,8 @@ func (app *App) verifyOpsPermit(g *globals, c ci.CI, proj *project, t providers.
 }
 
 // readLogins is the login and guard of an op step that runs a read operation. First, with no
-// login, the PERMIT must carry a read-only proof, its pull request is checked again, and the
-// login must be read only in the config. Then the inspector logs in and passes the full guard,
+// login, the PERMIT must carry a read-only proof, its pull request, or for the default branch the
+// event of this run, is checked again, and the login must be read only in the config. Then the inspector logs in and passes the full guard,
 // and the read login is guarded through it, as connectRead says: a least-privilege read login
 // often cannot read the target's own record. It returns both sessions, which the caller closes,
 // and adds each check to res.
@@ -470,7 +472,12 @@ func (app *App) readLogins(ctx context.Context, c ci.CI, proj *project, t provid
 	if pm.ReadOnly == nil {
 		return fail("read_only", errors.New("the PERMIT records no read-only proof"))
 	}
-	if err := app.recheckPullRequest(ctx, c, proj.cfg, pm, res); err != nil {
+	if pm.DefaultBranch != nil {
+		err = recheckReadEvent(c, pm, res)
+	} else {
+		err = app.recheckPullRequest(ctx, c, proj.cfg, pm, res)
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 	if !isReadOnlyLogin(proj.cfg, t) {
