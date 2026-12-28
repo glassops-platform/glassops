@@ -102,6 +102,8 @@ The 1.0 line is frozen. v1.0.2 is its last release, and fixes go to the newest m
 | Changed: [`gate --ops`](cli.md#glassops-gate) guards a [read-only login](config.md#targets) through its inspector, as `op` does, and records the inspector's guard as the check `guard.inspector`. The step needs the inspector's credentials too. It used to deny a read-only login that cannot read the org's own record | v1.10.0-rc.3 |
 | [`gate --read --default-branch`](permit-and-rules.md#a-read-for-the-default-branch), a read PERMIT for a build of the default branch with no pull request, for read operations with `schedule_ok: true`. The PERMIT carries `default_branch` and `run`, and its results statement is `glassops.op-results/v2`. A reader older than v1.11 refuses both. `permit verify` and `evidence verify-results` take `--default-branch`, and [Rego rules](rego-rules.md) see `read.for` | v1.11.0-rc.1 |
 | The [evidence index](cli.md#glassops-evidence-pack) schema listing `run_id` under `read.pull_request`, which the index already held | v1.11.0-rc.1 |
+| Fix: `validate`, `deploy` and `verify` read a result again when the connection drops while `sf project deploy report` runs. One dropped read used to end the run with exit 2, although the org was still working or had already succeeded | unreleased |
+| Fix: the temporary source of scratch org settings, seeds and agent releases no longer picks up the checkout's `.forceignore` when the temporary directory is inside the checkout. The settings deploy then sent nothing, and an agent release could leave the agent out with no message. An agent that converts to no components now stops `validate` and `deploy` | unreleased |
 
 ## Release tags
 
