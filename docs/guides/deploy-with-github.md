@@ -259,7 +259,7 @@ Signing still needs the transparency log to answer at the start of the run. Set 
 
 ### Notes
 
-- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.10.0` or a commit SHA, and set the `image` input to a version tag such as `1.10.0` or to an image digest.
+- The references say `@v1`. `@v1` follows the latest 1.x release, and the `:v1` image tag moves with it. For a reproducible run, pin a release tag such as `@v1.11.0` or a commit SHA, and set the `image` input to a version tag such as `1.11.0` or to an image digest.
 - Separation of duties needs the rule in `glassops.yaml`. When the person who merges is also the pull request author, the rule fails unless an approval satisfies it. Set `approval.environment: glassops-deploy` so an approval of the environment satisfies the rule. See [PERMIT and rules](../reference/permit-and-rules.md#separation_of_duties).
 - The container runs as root, so files it writes under `.glassops/` are owned by root on the runner.
 - `deploy` records its `tag` check as `skipped`, because the runner step pushes the tag. With an image older than v1.9.0 it also warns on every deploy that the tag was not pushed, and that warning is expected.
@@ -325,8 +325,8 @@ The reusable workflows run each pipeline in one container, so they need none of 
 - uses: actions/cache@v6
   with:
     path: ${{ runner.temp }}/glassops-sf
-    key: glassops-sf-${{ runner.os }}-1.10.0-${{ hashFiles('glassops.yaml') }}
-- uses: glassops-platform/glassops@v1.10.0
+    key: glassops-sf-${{ runner.os }}-1.11.0-${{ hashFiles('glassops.yaml') }}
+- uses: glassops-platform/glassops@v1.11.0
   with:
     command: setup
 ```
