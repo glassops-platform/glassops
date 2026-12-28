@@ -413,7 +413,7 @@ For Salesforce it does not run `sf org create scratch`. It creates a `ScratchOrg
 | `--shape` | `environments.<target>.shape` | Source org Id for an org shape. A `$VAR` is read from the environment |
 | `--env-file` | `<dir>/.glassops/env/<target>/env.json` | Where to write `env.json` |
 
-**How later steps use the org.** `env create` writes `env.json` and a login file. `env.json` records the environment name, Id, expiry and the path of the login file, and holds no secret. The login file holds an `sfdx-url` login, is readable only by the current user, and lives in the operating system's temporary directory. When each command runs in its own container, set `TMPDIR` to a mount they share. A folder inside the checkout works, such as one under `.glassops`. Up to v1.11.0-rc.1 it had to be outside the checkout, because `sf` then applied the checkout's `.forceignore` to the temporary source and could skip it. A later command that resolves a target named under `environments`, such as `validate --target ephemeral`, finds `env.json` and logs in with that file instead of the `$VAR` settings. With no `env.json`, the target falls back to its `targets` entry, and `--fallback-target` applies if that is not configured. Once `env.json` exists the target is configured, so a failed login to it stops `validate` with exit 2 and does not use the fallback. An `env.json` that records a failed create (`ready: false`) counts as not configured. On GitHub, `env create` also sets the step outputs `env_id`, `env_file` and `auth_file`.
+**How later steps use the org.** `env create` writes `env.json` and a login file. `env.json` records the environment name, Id, expiry and the path of the login file, and holds no secret. The login file holds an `sfdx-url` login, is readable only by the current user, and lives in the operating system's temporary directory. When each command runs in its own container, set `TMPDIR` to a mount they share. A folder inside the checkout works, such as one under `.glassops`. Before v1.11.0 it had to be outside the checkout, because `sf` then applied the checkout's `.forceignore` to the temporary source and could skip it. A later command that resolves a target named under `environments`, such as `validate --target ephemeral`, finds `env.json` and logs in with that file instead of the `$VAR` settings. With no `env.json`, the target falls back to its `targets` entry, and `--fallback-target` applies if that is not configured. Once `env.json` exists the target is configured, so a failed login to it stops `validate` with exit 2 and does not use the fallback. An `env.json` that records a failed create (`ready: false`) counts as not configured. On GitHub, `env create` also sets the step outputs `env_id`, `env_file` and `auth_file`.
 
 **Dev Hub reserve.** When `environments.<target>.reserve` is set, `env create` reads the hub's limits once, after the login and the guard and before it creates anything. For Salesforce that is one `sf org list limits` call, which counts as one API request. It refuses, and creates nothing, when `DailyApiRequests` remaining is below the reserve, when `DailyScratchOrgs` or `ActiveScratchOrgs` has none left, or when the hub refuses the read because its daily API cap is spent. The refusal is the check `reserve`, with status `fail`, and the result facts `env.reserve.api_remaining`, `env.reserve.api_max`, `env.reserve.api_reserve`, `env.reserve.scratch_daily_remaining`, `env.reserve.scratch_daily_max`, `env.reserve.scratch_active_remaining` and `env.reserve.scratch_active_max`. They are counts only. A limits read that fails for another reason, or whose answer lacks one of the three figures, is an error and never a pass. Without `reserve`, `env create` makes no limits call.
 
@@ -746,14 +746,14 @@ Every release is on the [releases page](https://github.com/glassops-platform/gla
 
 | Route | What you get | What you need |
 |---|---|---|
-| Published image `ghcr.io/glassops-platform/glassops:v1`, or `1.10.0` for a fixed release | The release binary with Node 26, the Salesforce CLI and `sfdx-git-delta` | Docker |
+| Published image `ghcr.io/glassops-platform/glassops:v1`, or `1.11.0` for a fixed release | The release binary with Node 26, the Salesforce CLI and `sfdx-git-delta` | Docker |
 | `go build -o glassops ./cmd/glassops` | The current binary | Go 1.27.5 or later, and the host tools below |
 | `docker build -t glassops .` | The current binary in an image with the tools, plus `cosign` and `opa` | Docker. Add `docker build -f Dockerfile.analyzer -t glassops-analyzer .` for `analyze` |
 
 A built Linux binary also runs inside the published image. Mount it over the image's own:
 
 ```bash
-docker run --rm -v "$PWD:/work" -w /work -v "$PWD/glassops:/usr/local/bin/glassops"   ghcr.io/glassops-platform/glassops:1.10.0 doctor
+docker run --rm -v "$PWD:/work" -w /work -v "$PWD/glassops:/usr/local/bin/glassops"   ghcr.io/glassops-platform/glassops:1.11.0 doctor
 ```
 
 **Host prerequisites for `go build`.** `git` always. For a Salesforce project also the Salesforce CLI `sf` and its `sfdx-git-delta` plugin:
