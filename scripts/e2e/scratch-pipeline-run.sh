@@ -25,8 +25,14 @@ cp "$ROOT/testdata/e2e/scratch-def.json" "$REPO/config/e2e-scratch-def.json"
 cp "$HERE/scratch-settings-check.sh" "$REPO/scratch-settings-check.sh"
 sed -i 's|^    - step: report$|    - step: report --summary .glassops/summary.md|' "$REPO/glassops.yaml"
 
+# The temp dir is a dot folder inside the checkout, and the test project has a .forceignore. sf
+# would ignore GlassOps' temp source there if that source had no .forceignore of its own, and
+# the settings check would then fail.
+[ -f "$REPO/.forceignore" ] || { echo "scratch-pipeline-run: the test project has no .forceignore" >&2; exit 1; }
+mkdir -p "$REPO/.glassops/tmp"
+
 set +e
-docker run --rm -e SF_JWT_KEY -e SF_CLIENT_ID -e SF_USERNAME -e SF_DEVHUB_ORG_ID -e GLASSOPS_PERMIT_KEY \
+docker run --rm -e TMPDIR=/work/.glassops/tmp -e SF_JWT_KEY -e SF_CLIENT_ID -e SF_USERNAME -e SF_DEVHUB_ORG_ID -e GLASSOPS_PERMIT_KEY \
   -v "$REPO:/work" -w /work \
   "$IMAGE" run e2e --ci local
 code=$?

@@ -7,7 +7,8 @@ import (
 	"time"
 )
 
-// retryPolicy controls how a login is retried. Tests replace loginRetry to skip the waits.
+// retryPolicy controls how a login or a deploy report is retried. Tests replace loginRetry
+// and reportRetry to skip the waits.
 type retryPolicy struct {
 	// Attempts is the total number of tries, including the first.
 	Attempts int

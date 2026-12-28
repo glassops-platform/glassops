@@ -365,3 +365,30 @@ func TestExtractTarSkipsLinks(t *testing.T) {
 		t.Fatalf("file %q %v", data, err)
 	}
 }
+
+// A base ref with no .forceignore still gives the seed project one, so sf never takes the
+// checkout's.
+func TestSeedProjectAlwaysHasItsOwnForceIgnore(t *testing.T) {
+	dir, base := seedRepo(t)
+	p := New()
+	p.tempDir = t.TempDir()
+	proj, _, err := p.seedProject(context.Background(), dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(proj, ".forceignore")); err != nil || string(data) != "**/jsconfig.json\n" {
+		t.Errorf("base ref's .forceignore: %q, %v", data, err)
+	}
+	for _, args := range [][]string{{"rm", "-q", ".forceignore"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "no ignore file"}} {
+		if _, err := p.git(context.Background(), dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	proj, _, err = p.seedProject(context.Background(), dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(proj, ".forceignore")); err != nil || len(data) != 0 {
+		t.Errorf("want an empty .forceignore: %q, %v", data, err)
+	}
+}

@@ -79,6 +79,9 @@ func (p *Provider) nativeValidate(ctx context.Context, s providers.Session, cs p
 		if body, err = p.readValidateReport(ctx, sess, dir, id, true); err != nil {
 			return providers.ValidateResult{}, err
 		}
+		if !finalDeployStatus(body.Status) {
+			return providers.ValidateResult{}, fmt.Errorf("salesforce: validate %s has not finished, status %s", id, body.Status)
+		}
 	}
 	if body.CheckOnly == nil || !*body.CheckOnly {
 		return providers.ValidateResult{}, ErrNotCheckOnly
@@ -100,12 +103,11 @@ func finalDeployStatus(s string) bool {
 // as a failure envelope that still holds the body, so that body is read too. Without wait,
 // any failure is an error.
 func (p *Provider) readValidateReport(ctx context.Context, sess *session, dir, id string, wait bool) (deployBody, error) {
-	args := []string{"project", "deploy", "report", "--job-id", id}
+	minutes := ""
 	if wait {
-		args = append(args, "--wait", validateWaitMinutes)
+		minutes = validateWaitMinutes
 	}
-	args = append(args, "--target-org", sess.alias)
-	rep, err := p.sf(ctx, sess, dir, args...)
+	rep, err := p.deployReport(ctx, sess, dir, id, minutes)
 	if err != nil {
 		if !wait {
 			return deployBody{}, fmt.Errorf("salesforce: read validate result %s: %w", id, err)

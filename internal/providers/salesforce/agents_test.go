@@ -339,6 +339,8 @@ type orgScript struct {
 	failReadsAfterSwitch bool
 	testDeployFail       bool
 	testsDeployed        bool
+	convertEmpty         bool
+	ownIgnore            bool
 }
 
 func (o *orgScript) exec(_ context.Context, c Cmd) (Output, error) {
@@ -358,6 +360,16 @@ func (o *orgScript) exec(_ context.Context, c Cmd) (Output, error) {
 	case strings.HasPrefix(key, "org display"):
 		return ok(`{"apiVersion":"66.0","id":"00D000000000001AAA"}`)
 	case strings.HasPrefix(key, "project convert source"):
+		members := `<types><members>Shop_Hours_Test</members><name>AiEvaluationDefinition</name></types>`
+		if o.convertEmpty {
+			members = ""
+		}
+		_, err := os.Stat(filepath.Join(filepath.Dir(argValue(c.Args, "--source-dir")), ".forceignore"))
+		o.ownIgnore = err == nil
+		md := argValue(c.Args, "--output-dir")
+		if err := writeFile(filepath.Join(md, "package.xml"), []byte(`<Package>`+members+`<version>66.0</version></Package>`)); err != nil {
+			return Output{}, err
+		}
 		return ok(`{}`)
 	case strings.HasPrefix(key, "project deploy start"):
 		if !strings.Contains(key, "--test-level NoTestRun") {
@@ -441,6 +453,9 @@ func TestReleaseAgentSwitchesAfterTheTestsPass(t *testing.T) {
 	if err != nil || !res.Switched || res.TestsRun != 1 || res.TestsFailed != 0 || len(res.Problems) != 0 {
 		t.Fatalf("res %+v, err %v", res, err)
 	}
+	if !o.ownIgnore {
+		t.Error("the agent tests folder had no .forceignore of its own")
+	}
 	if o.active != 2 {
 		t.Errorf("active = %d", o.active)
 	}
@@ -472,6 +487,22 @@ func TestReleaseAgentDoesNotSwitchWhenItsTestsDoNotDeploy(t *testing.T) {
 		if strings.Contains(c, "activation") || strings.Contains(c, "ai-evaluations") {
 			t.Errorf("called after the tests did not deploy: %s", c)
 		}
+	}
+}
+
+// sf can exit 0 and convert nothing. The tests then never reach the target, so the new version
+// must not start serving.
+func TestReleaseAgentDoesNotSwitchWhenItsTestsConvertToNothing(t *testing.T) {
+	o := &orgScript{active: 1, versions: []int{1, 2}, testResult: passingResults, convertEmpty: true}
+	res, err := releaseWith(t, o)
+	if err == nil && (len(res.Problems) != 1 || !strings.Contains(res.Problems[0], "returned no components")) {
+		t.Fatalf("res %+v", res)
+	}
+	if err != nil && !strings.Contains(err.Error(), "returned no components") {
+		t.Fatalf("err %v", err)
+	}
+	if res.Switched || o.testsDeployed || o.active != 1 {
+		t.Fatalf("res %+v, tests deployed %v, active %d", res, o.testsDeployed, o.active)
 	}
 }
 
@@ -532,6 +563,7 @@ func TestAgentMetadataDirMergesTheCopies(t *testing.T) {
 	}
 	var botSeen string
 	testsInAgentCopy := false
+	agentMembers := `<types><members>Shop_Agent</members><name>Bot</name></types>`
 	exec := func(_ context.Context, c Cmd) (Output, error) {
 		out := argValue(c.Args, "--output-dir")
 		if src := argValue(c.Args, "--source-dir"); src != "" {
@@ -540,8 +572,13 @@ func TestAgentMetadataDirMergesTheCopies(t *testing.T) {
 			}
 			data, _ := os.ReadFile(filepath.Join(src, "bots", "Shop_Agent", "Shop_Agent.bot-meta.xml"))
 			botSeen = string(data)
-			writeTestFile(t, filepath.Join(out, "bots", "Shop_Agent.bot"), "bot")
-			writeTestFile(t, filepath.Join(out, "package.xml"), `<Package><types><members>Shop_Agent</members><name>Bot</name></types><version>66.0</version></Package>`)
+			if _, err := os.Stat(filepath.Join(src, "..", "..", ".forceignore")); err != nil {
+				t.Errorf("the agent copy has no .forceignore of its own above it: %v", err)
+			}
+			if agentMembers != "" {
+				writeTestFile(t, filepath.Join(out, "bots", "Shop_Agent.bot"), "bot")
+			}
+			writeTestFile(t, filepath.Join(out, "package.xml"), `<Package>`+agentMembers+`<version>66.0</version></Package>`)
 		} else {
 			writeTestFile(t, filepath.Join(out, "classes", "HoursAction.cls"), "class")
 			writeTestFile(t, filepath.Join(out, "package.xml"), `<Package><types><members>HoursAction</members><name>ApexClass</name></types><version>65.0</version></Package>`)
@@ -569,6 +606,13 @@ func TestAgentMetadataDirMergesTheCopies(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(md, filepath.FromSlash(f))); err != nil {
 			t.Errorf("missing %s", f)
 		}
+	}
+
+	// sf exits 0 with an empty package.xml when it ignores the copy. The main change set still
+	// has members here, so without its own check the agent would drop out in silence.
+	agentMembers = ""
+	if _, _, err := p.agentMetadataDir(context.Background(), sess, dir, cs, map[string]string{"Shop_Agent": "agent@example.com"}); err == nil || !strings.Contains(err.Error(), "agent Shop_Agent: the convert to metadata format returned no components") {
+		t.Errorf("an agent that converted to nothing passed: %v", err)
 	}
 
 	if _, _, err := p.agentMetadataDir(context.Background(), sess, dir, cs, map[string]string{"Shop_Agent": "other@example.com"}); err == nil || !strings.Contains(err.Error(), "Plan again") {

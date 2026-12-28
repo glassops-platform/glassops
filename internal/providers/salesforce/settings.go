@@ -276,6 +276,9 @@ func (p *Provider) deploySettings(ctx context.Context, sess *session, files []se
 		return "", &SettingsError{cause: fmt.Errorf("create the settings project dir: %w", err)}
 	}
 	defer os.RemoveAll(proj)
+	if err := ownForceIgnore(proj); err != nil {
+		return "", &SettingsError{cause: fmt.Errorf("write the settings project: %w", err)}
+	}
 	project := `{"packageDirectories":[{"path":"` + settingsPkgDir + `","default":true}]}` + "\n"
 	if err := os.WriteFile(filepath.Join(proj, ProjectFile), []byte(project), 0o644); err != nil {
 		return "", &SettingsError{cause: fmt.Errorf("write the settings project: %w", err)}
