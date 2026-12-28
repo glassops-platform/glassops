@@ -282,7 +282,7 @@ func (p *Provider) readDeployRequest(ctx context.Context, sess *session, id stri
 // readDeployReport reads the deploy's result body with deploy report, for its component
 // successes. sf can exit non-zero for a failed deploy and still print the body.
 func (p *Provider) readDeployReport(ctx context.Context, sess *session, dir, id string) (reportBody, error) {
-	env, err := p.sf(ctx, sess, dir, "project", "deploy", "report", "--job-id", id, "--target-org", sess.alias)
+	env, err := p.deployReport(ctx, sess, dir, id, "")
 	var body reportBody
 	if len(env.Result) == 0 || json.Unmarshal(env.Result, &body) != nil || body.ID == "" {
 		if err != nil {

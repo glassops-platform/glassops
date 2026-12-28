@@ -84,7 +84,7 @@ func (p *Provider) nativeDeploy(ctx context.Context, s providers.Session, cs pro
 		// deploy resume has no --target-org. It finds the org in sf's local deploy cache,
 		// which lives in the home of the session that started the deploy and is gone in a new
 		// run. deploy report takes the org and a wait, and returns the same body.
-		env, err := p.sf(ctx, sess, dir, "project", "deploy", "report", "--job-id", opts.ResumeID, "--wait", wait, "--target-org", sess.alias)
+		env, err := p.deployReport(ctx, sess, dir, opts.ResumeID, wait)
 		return p.readDeploy(ctx, sess, dir, env, err, false, nil)
 	}
 
@@ -180,7 +180,7 @@ func (p *Provider) readDeploy(ctx context.Context, sess *session, dir string, en
 			}
 			return providers.DeployResult{}, errors.New("salesforce: deploy reported no result body")
 		}
-		rep, err := p.sf(ctx, sess, dir, "project", "deploy", "report", "--job-id", id, "--target-org", sess.alias)
+		rep, err := p.deployReport(ctx, sess, dir, id, "")
 		if err == nil || rep.Result != nil {
 			body, ok = parseDeployBody(rep.Result)
 		}
