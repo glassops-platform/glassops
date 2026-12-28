@@ -79,6 +79,9 @@ func (p *Provider) nativeValidate(ctx context.Context, s providers.Session, cs p
 		if body, err = p.readValidateReport(ctx, sess, dir, id, true); err != nil {
 			return providers.ValidateResult{}, err
 		}
+		if !finalDeployStatus(body.Status) {
+			return providers.ValidateResult{}, fmt.Errorf("salesforce: validate %s has not finished, status %s", id, body.Status)
+		}
 	}
 	if body.CheckOnly == nil || !*body.CheckOnly {
 		return providers.ValidateResult{}, ErrNotCheckOnly

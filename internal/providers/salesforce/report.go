@@ -22,7 +22,8 @@ var reportNow = time.Now
 //
 // Only a failure that can heal and that brought no answer is repeated. A report that holds a
 // deploy body is the org's answer, whatever words it uses. With wait, the tries
-// share one limit: a later one waits only for the minutes that are left.
+// share one limit: a later one waits only for the whole minutes that are left, and there is no
+// later one with less than a minute left.
 func (p *Provider) deployReport(ctx context.Context, sess *session, dir, id, wait string) (envelope, error) {
 	var limit time.Duration
 	if wait != "" {
@@ -33,12 +34,13 @@ func (p *Provider) deployReport(ctx context.Context, sess *session, dir, id, wai
 		limit = time.Duration(m) * time.Minute
 	}
 	start := reportNow()
+	left := func() time.Duration { return limit - reportNow().Sub(start) }
 	var env envelope
 	var last error
 	spent := false
 	err := reportRetry.do(ctx, func(err error) bool {
 		var sfErr *SFError
-		if spent || !errors.As(err, &sfErr) {
+		if spent || (limit > 0 && left() < time.Minute) || !errors.As(err, &sfErr) {
 			return false
 		}
 		if _, ok := parseDeployBody(env.Result); ok {
@@ -51,12 +53,17 @@ func (p *Provider) deployReport(ctx context.Context, sess *session, dir, id, wai
 	}, func() error {
 		args := []string{"project", "deploy", "report", "--job-id", id}
 		if limit > 0 {
-			left := limit - reportNow().Sub(start)
-			if last != nil && left <= 0 {
-				spent = true
-				return last
+			minutes := wait
+			if last != nil {
+				// Whole minutes that are left, rounded down, so the tries never pass the limit.
+				m := int(left() / time.Minute)
+				if m < 1 {
+					spent = true
+					return last
+				}
+				minutes = strconv.Itoa(m)
 			}
-			args = append(args, "--wait", waitMinutes(left))
+			args = append(args, "--wait", minutes)
 		}
 		args = append(args, "--target-org", sess.alias)
 		env, last = p.sf(ctx, sess, dir, args...)

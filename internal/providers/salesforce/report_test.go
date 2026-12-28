@@ -142,27 +142,56 @@ func TestDeployReportDoesNotRepeatAnAnswer(t *testing.T) {
 	}
 }
 
-// The tries share one wait. Each later one asks sf for the minutes that are left, and none
-// starts once they are gone.
+// The tries share one wait. Each later one asks sf for the whole minutes that are left, and
+// with less than a minute left there is no later one and no sleep before giving up.
 func TestDeployReportSharesOneWait(t *testing.T) {
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	old := reportNow
-	reportNow = func() time.Time { return now }
-	t.Cleanup(func() { reportNow = old })
-	p, seq, s, _ := reportSetup(t, nil, dropped())
-	seq.onCall = func() { now = now.Add(25 * time.Minute) }
-	_, err := p.deployReport(context.Background(), s, t.TempDir(), "0Af000000000003AAA", "60")
-	var sfErr *SFError
-	if !errors.As(err, &sfErr) || !strings.Contains(err.Error(), "fetch failed") {
+	for _, tc := range []struct {
+		name, wait string
+		each       time.Duration
+		// sleep is what one wait between tries takes off the clock.
+		sleep time.Duration
+		want  []string
+		waits int
+	}{
+		{"whole minutes", "60", 25 * time.Minute, 0, []string{"60", "35", "10"}, 2},
+		{"seconds left", "10", 9*time.Minute + 50*time.Second, 0, []string{"10"}, 0},
+		{"rounds down", "10", 4*time.Minute + 30*time.Second, 0, []string{"10", "5", "1"}, 2},
+		{"spent while sleeping", "10", 8*time.Minute + 50*time.Second, 16 * time.Second, []string{"10"}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			old := reportNow
+			reportNow = func() time.Time { return now }
+			t.Cleanup(func() { reportNow = old })
+			p, seq, s, waits := reportSetup(t, nil, dropped())
+			seq.onCall = func() { now = now.Add(tc.each) }
+			record := reportRetry.Sleep
+			reportRetry.Sleep = func(ctx context.Context, d time.Duration) error {
+				now = now.Add(tc.sleep)
+				return record(ctx, d)
+			}
+			_, err := p.deployReport(context.Background(), s, t.TempDir(), "0Af000000000003AAA", tc.wait)
+			var sfErr *SFError
+			if !errors.As(err, &sfErr) || !strings.Contains(err.Error(), "fetch failed") {
+				t.Fatalf("err %v", err)
+			}
+			var got []string
+			for _, c := range seq.cmds {
+				got = append(got, argValue(strings.Fields(c), "--wait"))
+			}
+			if !reflect.DeepEqual(got, tc.want) || len(*waits) != tc.waits {
+				t.Errorf("waits asked of sf %v, want %v, slept %d times, want %d", got, tc.want, len(*waits), tc.waits)
+			}
+		})
+	}
+}
+
+// A wait that ends while the validate still runs is an error, never a failed validate.
+func TestValidateStillRunningAfterTheWaitIsAnError(t *testing.T) {
+	p, _, s, _ := reportSetup(t, map[string]fakeReply{validatePrefix: {Stdout: fixture(t, "deploy-start-timeout.json"), ExitCode: 1}}, fakeReply{Stdout: inProgressValidate})
+	_, err := p.Validate(context.Background(), s, testChangeSet(), providers.ValidateOptions{Dir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "has not finished, status InProgress") {
 		t.Fatalf("err %v", err)
-	}
-	var got []string
-	for _, c := range seq.cmds {
-		f := strings.Fields(c)
-		got = append(got, argValue(f, "--wait"))
-	}
-	if want := []string{"60", "35", "10"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("waits asked of sf %v, want %v", got, want)
 	}
 }
 
