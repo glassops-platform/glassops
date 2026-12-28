@@ -18,7 +18,9 @@ STATE="$GLASSOPS_RESULTS_DIR/env-create.json"
 AUTH=$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String((r.facts||{})["env.auth_file"]||""))' "$STATE")
 [ -n "$AUTH" ] && [ -f "$AUTH" ] || { echo "settings-check: env create recorded no usable auth file" >&2; exit 1; }
 
-WORK=$(mktemp -d)
+# Outside the checkout. The pipeline's TMPDIR is inside it, where sf would apply the checkout's
+# .forceignore to what this check retrieves.
+WORK=$(TMPDIR=/tmp mktemp -d)
 HOME=$WORK/home
 export HOME
 mkdir -p "$HOME" "$WORK/proj"

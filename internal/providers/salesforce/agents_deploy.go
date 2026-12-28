@@ -40,6 +40,9 @@ func (p *Provider) agentMetadataDir(ctx context.Context, sess *session, dir stri
 			root = ""
 		}
 	}()
+	if err := ownForceIgnore(root); err != nil {
+		return "", "", err
+	}
 	mdDir = filepath.Join(root, "md")
 	if err := os.MkdirAll(mdDir, 0o755); err != nil {
 		return "", "", err
@@ -85,6 +88,9 @@ func (p *Provider) agentMetadataDir(ctx context.Context, sess *session, dir stri
 		out := filepath.Join(root, "agent-"+rel.Bot)
 		if _, err := p.sf(ctx, sess, dir, "project", "convert", "source", "--source-dir", src, "--output-dir", out); err != nil {
 			return "", "", fmt.Errorf("salesforce: convert agent %s to metadata format: %w", rel.Bot, err)
+		}
+		if err := convertedSomething(out); err != nil {
+			return "", "", fmt.Errorf("salesforce: agent %s: %w", rel.Bot, err)
 		}
 		if err := mergeMetadata(out, mdDir, &merged); err != nil {
 			return "", "", err
@@ -136,6 +142,9 @@ func (p *Provider) deployAgentTests(ctx context.Context, sess *session, dir stri
 		return "", err
 	}
 	defer os.RemoveAll(root)
+	if err := ownForceIgnore(root); err != nil {
+		return "", err
+	}
 	src := filepath.Join(root, "src")
 	if err := copyAgentTree(filepath.Join(dir, filepath.FromSlash(clean), agentTestsFolder), filepath.Join(src, agentTestsFolder), nil); err != nil {
 		return "", fmt.Errorf("salesforce: agent %s tests: %w", rel.Bot, err)
@@ -143,6 +152,9 @@ func (p *Provider) deployAgentTests(ctx context.Context, sess *session, dir stri
 	md := filepath.Join(root, "md")
 	if _, err := p.sf(ctx, sess, dir, "project", "convert", "source", "--source-dir", src, "--output-dir", md); err != nil {
 		return "", fmt.Errorf("salesforce: convert agent %s tests to metadata format: %w", rel.Bot, err)
+	}
+	if err := convertedSomething(md); err != nil {
+		return "", fmt.Errorf("salesforce: agent %s tests: %w", rel.Bot, err)
 	}
 	env, runErr := p.sf(ctx, sess, dir, "project", "deploy", "start",
 		"--metadata-dir", md,
@@ -164,6 +176,20 @@ func (p *Provider) deployAgentTests(ctx context.Context, sess *session, dir stri
 		return res.ID, fmt.Errorf("the deploy of its tests (%s) failed: %s", res.ID, strings.Join(res.Problems, "; "))
 	}
 	return res.ID, nil
+}
+
+// convertedSomething is an error when a convert wrote no components. sf exits 0 with an empty
+// package.xml when it ignores everything it was given, and going on would leave the agent out
+// of the validate and the deploy with nothing to say so.
+func convertedSomething(mdDir string) error {
+	pkg, err := readManifest(filepath.Join(mdDir, "package.xml"))
+	if err != nil {
+		return err
+	}
+	if pkg.memberCount() == 0 {
+		return errors.New("the convert to metadata format returned no components, so nothing of it would be deployed")
+	}
+	return nil
 }
 
 // checkAgentUsers requires a username for every agent in cs whose digest is the plan's.

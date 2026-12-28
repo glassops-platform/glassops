@@ -220,6 +220,10 @@ func TestCreateEnvDeploysSettingsToTheNewOrg(t *testing.T) {
 			data, _ := os.ReadFile(filepath.Join(c.Dir, ProjectFile))
 			project = string(data)
 			deployed = map[string]string{}
+			// Without its own .forceignore, sf would use one from a folder above this project.
+			if _, err := os.Stat(filepath.Join(c.Dir, ".forceignore")); err != nil {
+				t.Errorf("the settings project has no .forceignore: %v", err)
+			}
 			_ = filepath.Walk(filepath.Join(c.Dir, settingsPkgDir), func(p string, fi os.FileInfo, err error) error {
 				if err == nil && !fi.IsDir() {
 					rel, _ := filepath.Rel(c.Dir, p)

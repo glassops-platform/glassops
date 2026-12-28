@@ -177,7 +177,7 @@ func sortedSet(set map[string]bool) []string {
 }
 
 // seedProject writes the project as it was at ref into a new temp dir: sfdx-project.json,
-// .forceignore when there is one, and every package directory. It returns the dir and the
+// .forceignore (an empty one when there was none), and every package directory. It returns the dir and the
 // package directories.
 func (p *Provider) seedProject(ctx context.Context, dir, ref string) (string, []string, error) {
 	proj, err := os.MkdirTemp(p.tempDir, "glassops-seed-")
@@ -204,6 +204,8 @@ func (p *Provider) seedProject(ctx context.Context, dir, ref string) (string, []
 		if err := os.WriteFile(filepath.Join(proj, ".forceignore"), data, 0o644); err != nil {
 			return fail(err)
 		}
+	} else if err := ownForceIgnore(proj); err != nil {
+		return fail(err)
 	}
 
 	args := append([]string{"archive", "--format=tar", ref, "--"}, pkgDirs...)
@@ -354,4 +356,12 @@ func (p *Provider) seedDeploy(ctx context.Context, sess *session, proj string, a
 	}
 	problems := out.body.toResult(out.body.ID).Problems
 	return out, fmt.Errorf("salesforce: seed deploy %s: %s", out.body.Status, scrub(strings.Join(problems, " / "), nil))
+}
+
+// ownForceIgnore writes an empty .forceignore at the root of a temp source folder. sf looks
+// upwards from the source for that file. When the temp dir is inside a checkout, it would
+// find the checkout's, whose rules and sf's own rule against dot folders such as .glassops
+// then drop the temp source without a word.
+func ownForceIgnore(root string) error {
+	return os.WriteFile(filepath.Join(root, ".forceignore"), nil, 0o644)
 }
