@@ -2,7 +2,7 @@
   "name": "@salesforce/cli",
   "dependencies": {
     "@salesforce/plugin-code-analyzer": "^5.17.0",
-    "sfdx-git-delta": "^6.45.1"
+    "sfdx-git-delta": "^7.9.1"
   },
   "oclif": {
     "plugins": [
